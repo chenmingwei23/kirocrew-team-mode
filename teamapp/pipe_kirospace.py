@@ -83,14 +83,17 @@ def create_doc(title: str, room: str, header: dict) -> str:
     p = _ks(["tee", f"{FOLDER}/{name}"], stdin=json.dumps(header) + "\n")
     if p.returncode != 0:
         raise RuntimeError(f"ks tee: {p.stderr.strip()[:200]}")
-    rows = _ks(["ls", "--json", FOLDER], timeout=30).stdout
-    for line in rows.splitlines():
-        try:
-            row = json.loads(line)
-        except ValueError:
-            continue
-        if row.get("name") == name and str(row.get("id", "")).startswith("art_"):
-            return row["id"]
+    for wait in (0, 1, 2, 3, 5, 8):  # the library listing can lag the write by a few seconds
+        time.sleep(wait)
+        rows = _ks(["ls", "--json", FOLDER], timeout=30).stdout
+        for line in rows.splitlines():
+            try:
+                row = json.loads(line)
+            except ValueError:
+                continue
+            # Kiro Space has no JSONL type: it keeps the file as plain text named `<name>.txt`
+            if row.get("name") in (name, name + ".txt") and str(row.get("id", "")).startswith("art_"):
+                return row["id"]
     raise RuntimeError("ks ls: the new document is not listed")
 
 
