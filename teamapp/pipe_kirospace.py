@@ -79,7 +79,8 @@ def create_doc(title: str, room: str, header: dict) -> str:
     safe = "".join(c if c.isalnum() or c in "-_" else "-" for c in title)[:40].strip("-") or "group"
     name = f"{safe}-{room}.jsonl"
     _ks(["mkdir", "-p", FOLDER], timeout=30)
-    p = _ks(["tee", "--type", "application/x-ndjson", f"{FOLDER}/{name}"], stdin=json.dumps(header) + "\n")
+    # the type comes from the .jsonl name (an explicit application/x-ndjson is refused)
+    p = _ks(["tee", f"{FOLDER}/{name}"], stdin=json.dumps(header) + "\n")
     if p.returncode != 0:
         raise RuntimeError(f"ks tee: {p.stderr.strip()[:200]}")
     rows = _ks(["ls", "--json", FOLDER], timeout=30).stdout
