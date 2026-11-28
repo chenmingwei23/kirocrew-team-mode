@@ -9,7 +9,9 @@ stop a storm. On top of that, taken from Joe's multi-Bot plan v3:
   then no Bot posts in that group until a person speaks. Both markers are cut from
   every stored and sent text.
 * One count both owners get. At most ``POST_LIMIT`` Bot posts after the newest message
-  from a person (either owner), and ``POSTS_PER_HOUR`` Bot posts a group an hour. The
+  from a person (either owner), and ``POSTS_PER_HOUR`` Bot posts a group an hour. An
+  answer to an @ (take / result) is not counted and not held: the @ that asked counted,
+  and each assignment takes at most one take and one result. The
   mirror is a row-for-row copy, so both gateways count the same rows.
 * Labels. Who said a message is written by the app (``wake._wrap``: ``speaker=owner|
   other_owner|own_bot|outside_bot``), never read from the text. Square brackets in a
@@ -67,6 +69,8 @@ def counts(rows: list[dict], now: float) -> dict:
         if is_person(r["by"]):
             since, waiting, paused = 0, False, False
         elif str(r["by"]).startswith("lead:"):
+            if d.get("answers"):
+                continue  # take / result on an @: bounded by the @ (which counts) and the assignment limits
             since += 1
             hour += 1 if now - r["ts"] < 3600 else 0
             waiting = waiting or bool(d.get("ask_human"))

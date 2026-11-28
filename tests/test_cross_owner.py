@@ -207,6 +207,14 @@ def test_markers_limit_and_labels(tmp_path):
         assert send.post(s.a, bot, channel_id=s.g, text=f"step {i}")["status"] in ("accepted", "held")
     assert send.post(s.a, s.sage, channel_id=s.g, text="one more")["reason"] == "post_limit"
     assert ledger.read(s.a, fold.channel_file(s.g))[-1]["data"]["kind"] == "pause"
+    # an answer to an @ still goes through at the limit (the @ was counted)
+    owner_ask = send.post(s.a, "owner", channel_id=s.g, text="Iris, a quick check", mentions=[s.iris])
+    for i in range(shared_rules.POST_LIMIT):
+        send.post(s.a, (s.sage, s.iris)[i % 2], channel_id=s.g, text=f"more {i}")
+    aid = [a for a, x in fold.fold_channel(s.a, s.g)["assignments"].items() if x["to"] == s.iris][-1]
+    assert send.post(s.a, s.iris, channel_id=s.g, text="Checked", answers=aid, response="take")["status"] \
+        in ("accepted", "held"), owner_ask
+    assert send.post(s.a, s.sage, channel_id=s.g, text="still more")["reason"] == "post_limit"
     _pass((s.ca, s.cb), (s.a, s.b), s.pipe)
     # B counts the same rows, so B refuses its own Bot locally too
     assert send.post(s.b, s.rivet, channel_id=s.g, text="hi")["reason"] == "post_limit"

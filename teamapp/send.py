@@ -315,7 +315,8 @@ def post(root: Path, sender: str, *, text: str, channel_id: str | None = None, t
             if mark == "pass":
                 return {"status": "accepted", "passed": True, "advice": "nothing was posted; end this turn"}
             if not is_owner:
-                why = shared_rules.refusal(rows, now)
+                # an answer to an @ (take / result) is not held back: the @ itself was counted
+                why = "" if answers is not None else shared_rules.refusal(rows, now)
                 if why:
                     if why != "waiting_for_person" and not shared_rules.counts(rows, now)["paused"]:
                         ledger.append(root, file, "message/posted", "app",
@@ -599,7 +600,7 @@ def _post_to_hub(root: Path, sender: str, channel_id: str, *, text: str, thread,
         for who in mentions + cc:
             if who not in ch["members"]:
                 return _refused("not_a_member", who=who)
-        why = shared_rules.refusal(rows, time.time())
+        why = "" if answers is not None else shared_rules.refusal(rows, time.time())
         if why:
             return _refused(why, advice="a person must speak in this group first; end this turn")
         out_id = peer.queue(root, channel_id, "post", {
