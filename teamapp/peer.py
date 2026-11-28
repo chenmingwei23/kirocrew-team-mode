@@ -3,8 +3,9 @@
 A group stays on the gateway of the owner who made it (the hub): that ledger is the
 only real copy, and ``send.post`` there decides every message, hop and limit as it
 always has. Another owner's gateway keeps a mirror (the same ``channels/G-*.jsonl``,
-row for row) written only from rows the hub signed. The two talk through a pipe
-(``pipe_slack.py``) by envelopes this module signs and checks.
+row for row) written only from rows the hub signed. The two talk through a pipe by
+envelopes this module signs and checks: by default one private Kiro Space JSONL
+document per group (``pipe_kirospace.py``), or a Slack channel (``pipe_slack.py``).
 
 Rules this module holds (DESIGN.md section 6):
 
@@ -27,7 +28,8 @@ Rules this module holds (DESIGN.md section 6):
 * ``room/joined`` {room, hub, hub_pubkey, hub_name, title, bots}  (mirror) ; ``room/left`` {room}
 * ``outbox/queued`` {out_id, room, kind, data} ; ``outbox/sent`` / ``outbox/refused`` {out_id, ...}
 * ``room/published`` {room, upto}                 -- hub: rows up to here are out
-* ``pipe/cursor`` {ts}                            -- last pipe message read
+* ``pipe/cursor`` {ts, key?}                      -- last pipe message read, per pipe (key "" = Slack)
+* ``room/doc`` {room, doc}                        -- the Kiro Space document that carries this group
 * ``envelope/dropped`` {peer, room, reason, sample}
 
 The private key and the Slack token live in files next to the ledger (0600), never in
@@ -58,6 +60,9 @@ _PEER_RE = re.compile(r"^P-[0-9a-f]{8}$")
 _ROOM_RE = re.compile(r"^G-[0-9a-f]{8}$")
 _NAME_RE = re.compile(r"^[A-Za-z0-9_-]{1,20}$")
 _CHANNEL_RE = re.compile(r"^[CG][A-Z0-9]{6,20}$")
+_DOC_RE = re.compile(r"^art_[0-9a-f]{32}$")
+#: The pipe a gateway uses: a Kiro Space document per group (default), or one Slack channel.
+PIPE_KIROSPACE, PIPE_SLACK = "kirospace", "slack"
 CODE_PREFIX = "tmi1."
 WIRE_PREFIX = "tm1:"
 
@@ -145,19 +150,30 @@ def encode(env: dict) -> str:
     return WIRE_PREFIX + base64.urlsafe_b64encode(raw).decode()
 
 
+def encode_line(env: dict) -> str:
+    """One envelope as one JSONL line (the Kiro Space pipe): readable in the document."""
+    return json.dumps(env, separators=(",", ":"), ensure_ascii=False)
+
+
 def decode(text: str) -> dict | None:
     """The envelope in one pipe message, or None for anything else (people may talk there)."""
     if not isinstance(text, str):
         return None
-    at = text.find(WIRE_PREFIX)
-    if at < 0:
-        return None
-    blob = re.match(r"[A-Za-z0-9_=-]+", text[at + len(WIRE_PREFIX):])
-    try:
-        env = json.loads(zlib.decompress(base64.urlsafe_b64decode(blob.group(0) if blob else ""),
-                                         bufsize=1 << 16))
-    except Exception:  # noqa: BLE001 - not ours, or damaged
-        return None
+    if text.lstrip().startswith("{"):
+        try:  # a JSON line: the Kiro Space pipe's form (encode_line)
+            env = json.loads(text)
+        except ValueError:
+            return None
+    else:
+        at = text.find(WIRE_PREFIX)
+        if at < 0:
+            return None
+        blob = re.match(r"[A-Za-z0-9_=-]+", text[at + len(WIRE_PREFIX):])
+        try:
+            env = json.loads(zlib.decompress(base64.urlsafe_b64decode(blob.group(0) if blob else ""),
+                                             bufsize=1 << 16))
+        except Exception:  # noqa: BLE001 - not ours, or damaged
+            return None
     ok = (isinstance(env, dict) and env.get("app") == "team-mode" and env.get("v") == VERSION
           and env.get("kind") in KINDS and isinstance(env.get("data"), dict)
           and isinstance(env.get("from"), str) and _PEER_RE.match(env["from"])
@@ -172,11 +188,14 @@ def fold(root: Path) -> dict:
     """Everything ``peers.jsonl`` says, folded."""
     st = {"name": "", "channel": "", "hosted": set(), "invites": {}, "requests": {}, "admitted": {},
           "removed": set(), "trusted": set(), "pending": {}, "joined": {}, "outbox": {},
-          "published": {}, "cursor": "", "dropped": []}
+          "published": {}, "cursor": "", "cursors": {}, "dropped": [], "pipe": PIPE_KIROSPACE, "docs": {}}
     for row in ledger.read(root, PEERS):
         t, d = row["type"], row["data"]
         if t == "self/configured":
             st["name"], st["channel"] = d.get("name", ""), d.get("channel", "")
+            st["pipe"] = PIPE_SLACK if st["channel"] else PIPE_KIROSPACE
+        elif t == "room/doc":
+            st["docs"][d["room"]] = d["doc"]
         elif t == "room/hosted":
             st["hosted"].add(d["room"])
         elif t == "invite/created":
@@ -218,7 +237,9 @@ def fold(root: Path) -> dict:
         elif t == "room/published":
             st["published"][d["room"]] = int(d["upto"])
         elif t == "pipe/cursor":
-            st["cursor"] = d["ts"]
+            st["cursors"][d.get("key", "")] = d["ts"]
+            if not d.get("key"):
+                st["cursor"] = d["ts"]
         elif t == "envelope/dropped":
             st["dropped"].append({**d, "ts": row["ts"]})
     return st
@@ -241,14 +262,17 @@ def mirror_open(st: dict, room: str) -> bool:
     return st["joined"].get(room, {}).get("state") == "joined"
 
 
-def configure(root: Path, name: str, channel: str) -> None:
+def configure(root: Path, name: str, channel: str = "") -> None:
+    """``channel`` empty = the default Kiro Space pipe (one document per group); a Slack
+    channel id = the Slack pipe (one channel for every group)."""
     if not isinstance(name, str) or not _NAME_RE.match(name):
         raise PeerError("bad_name")
-    if not isinstance(channel, str) or not _CHANNEL_RE.match(channel):
+    channel = channel or ""
+    if not isinstance(channel, str) or (channel and not _CHANNEL_RE.match(channel)):
         raise PeerError("bad_channel")
     with ledger.transaction(root):
         self_id(root)  # make the key now, so the page can show this gateway's id
-        if not fold(root)["cursor"]:
+        if channel and not fold(root)["cursor"]:
             ledger.append(root, PEERS, "pipe/cursor", "app", {"ts": f"{time.time():.6f}"})
         ledger.append(root, PEERS, "self/configured", "owner", {"name": name, "channel": channel})
 
@@ -256,8 +280,9 @@ def configure(root: Path, name: str, channel: str) -> None:
 # --------------------------------------------------------------------------- invites
 
 
-def make_invite(root: Path, room: str, title: str, now: float | None = None) -> str:
-    """A one-time code the hub owner sends the other owner through a person's channel."""
+def make_invite(root: Path, room: str, title: str, now: float | None = None, doc: str = "") -> str:
+    """A one-time code the hub owner sends the other owner through a person's channel.
+    On the Kiro Space pipe ``doc`` is the group's document (made by the caller)."""
     now = time.time() if now is None else now
     with ledger.transaction(root):
         st = fold(root)
@@ -266,6 +291,12 @@ def make_invite(root: Path, room: str, title: str, now: float | None = None) -> 
         if room in st["joined"]:
             raise PeerError("not_your_group")
         rows = []
+        if st["pipe"] == PIPE_KIROSPACE:
+            doc = doc or st["docs"].get(room, "")
+            if not _DOC_RE.match(doc):
+                raise PeerError("no_group_doc")
+            if st["docs"].get(room) != doc:
+                rows.append((PEERS, "room/doc", "owner", {"room": room, "doc": doc}))
         if room not in st["hosted"]:
             rows.append((PEERS, "room/hosted", "owner", {"room": room}))
             # in the group's own file, so every mirror copies it too (shared_rules.py)
@@ -276,6 +307,7 @@ def make_invite(root: Path, room: str, title: str, now: float | None = None) -> 
         ledger.append_many(root, rows, now=now)
     body = {"v": VERSION, "invite": invite_id, "room": room, "title": title[:80], "hub": self_id(root),
             "hub_pubkey": public_b64(root), "hub_name": st["name"], "channel": st["channel"],
+            "pipe": st["pipe"], "doc": doc if st["pipe"] == PIPE_KIROSPACE else "",
             "secret": secret, "expires": now + INVITE_SECS}
     return CODE_PREFIX + base64.urlsafe_b64encode(json.dumps(body, separators=(",", ":")).encode()).decode()
 
@@ -287,7 +319,9 @@ def read_invite(code: str) -> dict:
         body = json.loads(base64.urlsafe_b64decode(code.strip()[len(CODE_PREFIX):]))
         ok = (body.get("v") == VERSION and _ROOM_RE.match(body.get("room", ""))
               and peer_id(body["hub_pubkey"]) == body.get("hub") and _NAME_RE.match(body.get("hub_name", ""))
-              and _CHANNEL_RE.match(body.get("channel", "")) and re.match(r"^[0-9a-f]{32}$", body.get("secret", ""))
+              and (_DOC_RE.match(body.get("doc", "")) if body.get("pipe", PIPE_SLACK) == PIPE_KIROSPACE
+                   else _CHANNEL_RE.match(body.get("channel", "")))
+              and re.match(r"^[0-9a-f]{32}$", body.get("secret", ""))
               and re.match(r"^I-[0-9a-f]{8}$", body.get("invite", "")))
     except Exception:  # noqa: BLE001 - any malformed code is one refusal
         ok = False

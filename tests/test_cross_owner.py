@@ -8,6 +8,7 @@ the Bot post limit after a person, labels, and removal."""
 from __future__ import annotations
 
 import asyncio
+import json
 import sys
 from pathlib import Path
 from types import SimpleNamespace
@@ -234,6 +235,71 @@ def test_dev_file_pipe_has_the_slack_pipe_interface(tmp_path):
     assert float(t2) > float(t1)
     assert [m["text"] for m in _run(pipe.read("0"))] == ["one", "two"]
     assert [m["text"] for m in _run(pipe.read(t1))] == ["two"]
+
+
+def _ks_setup(tmp_path, monkeypatch):
+    """Two gateways on the default Kiro Space pipe, over the fake `ks`."""
+    from teamapp import pipe_kirospace
+
+    fake = APP / "tests" / "fake_ks.py"
+    fake.chmod(0o755)
+    monkeypatch.setenv("TEAM_MODE_KS", str(fake))
+    monkeypatch.setenv("FAKE_KS_DIR", str(tmp_path / "space"))
+    monkeypatch.setenv("TEAM_MODE_NO_WATCH", "1")
+    a, b = tmp_path / "a" / "ledger", tmp_path / "b" / "ledger"
+    ca, cb = _ctx(), _ctx()
+    peer.configure(a, "alice")
+    peer.configure(b, "bob")
+    sage = identity.register_bot(a, "sage", "member-sage")
+    iris = identity.register_bot(a, "iris", "member-iris")
+    rivet = identity.register_bot(b, "rivet", "member-rivet")
+    g = send.open_group(a, "owner", "Launch plan", [sage, iris])["channel_id"]
+    doc = pipe_kirospace.create_doc("Launch plan", g, {"team_mode": "group", "room": g})
+    code = peer.make_invite(a, g, "Launch plan", doc=doc)
+    crossowner.join(b, code, [rivet])
+    made: dict = {}
+
+    def pipe_for_root(root):
+        def pf(kind, key):
+            return made.setdefault((str(root), key), pipe_kirospace.KiroSpacePipe(root.parent, key))
+        return pf
+
+    def run(n=3):
+        for _ in range(n):
+            for c, r in ((ca, a), (cb, b)):
+                _run(crossowner.tick(c, r, crossowner.pipes_for(peer.fold(r), pipe_for_root(r))))
+    run()
+    return SimpleNamespace(a=a, b=b, ca=ca, cb=cb, g=g, doc=doc, sage=sage, rivet=rivet, run=run,
+                           doc_file=tmp_path / "space" / f"{doc}.txt")
+
+
+def test_kirospace_pipe_end_to_end_and_tamper(tmp_path, monkeypatch):
+    s = _ks_setup(tmp_path, monkeypatch)
+    assert peer.fold(s.b)["docs"][s.g] == s.doc  # the invite names the group's document
+    assert crossowner.admit(s.a, peer.self_id(s.b), s.g)["status"] == "accepted"
+    s.run()
+    send.post(s.a, s.sage, channel_id=s.g, text="Please check the notes", mentions=[s.rivet])
+    s.run()
+    aid = next(iter(fold.fold_channel(s.b, s.g)["assignments"]))
+    send.post(s.b, s.rivet, channel_id=s.g, text="Taking it", answers=aid, response="take")
+    s.run()
+    send.post(s.b, s.rivet, channel_id=s.g, text="Done: two typos fixed", answers=aid, response="result")
+    s.run()
+    assert fold.fold_channel(s.a, s.g)["assignments"][aid]["state"] == "closed"
+    assert fold.fold_channel(s.b, s.g)["assignments"][aid]["state"] == "closed"
+    # every line in the document is one signed JSON envelope (after the header)
+    lines = s.doc_file.read_text().splitlines()
+    envs = [json.loads(l) for l in lines[1:]]
+    assert all(e["app"] == "team-mode" and e["sig"] for e in envs)
+    # someone rewrites an accepted line in the shared document: both sides flag it, nobody acts on it
+    lines[2] = lines[2].replace('"v":1', '"v":1,"x":1')
+    s.doc_file.write_text("\n".join(lines) + "\n")
+    before = ledger.tail_seq(s.a, fold.channel_file(s.g))
+    s.run()
+    reasons = [d["reason"] for d in peer.fold(s.a)["dropped"]]
+    assert "line_removed_or_changed" in reasons and "line_inserted_above_accepted" in reasons
+    assert ledger.tail_seq(s.a, fold.channel_file(s.g)) == before
+    assert any(d[0] == "cross_owner_message" for d in s.ca.untrusted.dropped)
 
 
 def test_remove_peer_and_scrub_outbound(tmp_path):

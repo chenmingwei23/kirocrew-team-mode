@@ -1,0 +1,245 @@
+"""A Kiro Space JSONL document as the chat room of one cross-owner group (default pipe).
+
+One group = one private Kiro Space document, ``/Team Mode groups/<title>-<G-id>.jsonl``.
+The owner who made the group owns it and shares it with the other owner as Editor
+(in Kiro Space's own Share dialog: a person decides who may write). Each line is one
+signed envelope (``peer.encode_line``). Lines are only ever appended.
+
+Everything goes through ``ks``, the Kiro Space command the Kiro Space app installs, so
+the app holds no Kiro Space credential of its own: ``ks`` uses the owner's own sign-in.
+
+* write: ``ks tee -a`` (one line at the end; the collab tier appends it in one
+  transaction under the document's single lease). A refusal is retried after a
+  fresh read, up to ``POST_TRIES`` times.
+* live: ``ks watch --json`` is a y-websocket peer on the collab tier; any ``update``
+  marks the document dirty. Without it (or if it dies) a full read runs every
+  ``BACKSTOP_SECS`` anyway, so nothing depends on the socket staying up.
+* read / catch-up: ``ks cat`` returns the whole live text; lines are numbered by
+  this gateway's own copy, so a reconnect simply reads again and nothing is missed.
+
+The local copy (``<data dir>/kirospace/<doc>.jsonl``, one ``{n, sha, line}`` per
+accepted line) is what makes tampering visible. On every read the live text must
+still hold every accepted line, in order. A line that is gone or changed, or a new
+line that appears BEFORE the last accepted one, is reported by :meth:`take_tamper`
+and never handed to the app. Signatures are checked above this layer (``peer.verify``).
+"""
+
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import json
+import logging
+import os
+import pwd
+import random
+import shutil
+import subprocess
+import time
+from pathlib import Path
+
+log = logging.getLogger("kirocrew.app.team-mode")
+
+FOLDER = "/Team Mode groups"
+POST_TRIES = 6
+BACKSTOP_SECS = 20.0
+KS_TIMEOUT = 60
+#: Kiro Space refuses a document past 16 MiB (``COLLAB_MAX_DOC_BYTES``). Past this the
+#: hub tells its owner to start a new group (see the PR's "document size" section).
+WARN_BYTES = 8 * 1024 * 1024
+
+
+def find_ks() -> str | None:
+    """The Kiro Space app's ``ks`` launcher: on PATH, else ``~/.local/bin/ks`` of this user."""
+    for cand in (os.environ.get("TEAM_MODE_KS"), shutil.which("ks"),
+                 str(Path(pwd.getpwuid(os.getuid()).pw_dir) / ".local" / "bin" / "ks")):
+        if cand and Path(cand).is_file() and os.access(cand, os.X_OK):
+            return cand
+    return None
+
+
+def _ks(args: list[str], stdin: str | None = None, timeout: int = KS_TIMEOUT) -> subprocess.CompletedProcess:
+    ks = find_ks()
+    if ks is None:
+        raise RuntimeError("ks not installed (Kiro Space app's command-line tool)")
+    return subprocess.run([ks, *args], input=stdin, capture_output=True, text=True, timeout=timeout)
+
+
+def web_url(doc: str) -> str:
+    try:
+        cfg = _ks(["config"], timeout=20).stdout
+        web = next((l.split("=", 1)[1] for l in cfg.splitlines() if l.startswith("web=")), "")
+    except Exception:  # noqa: BLE001 - a link is a convenience
+        web = ""
+    return f"{web.rstrip('/')}/artifact/{doc}" if web else ""
+
+
+def create_doc(title: str, room: str, header: dict) -> str:
+    """Make the group's private JSONL document; returns its ``art_`` id."""
+    safe = "".join(c if c.isalnum() or c in "-_" else "-" for c in title)[:40].strip("-") or "group"
+    name = f"{safe}-{room}.jsonl"
+    _ks(["mkdir", "-p", FOLDER], timeout=30)
+    p = _ks(["tee", "--type", "application/x-ndjson", f"{FOLDER}/{name}"], stdin=json.dumps(header) + "\n")
+    if p.returncode != 0:
+        raise RuntimeError(f"ks tee: {p.stderr.strip()[:200]}")
+    rows = _ks(["ls", "--json", FOLDER], timeout=30).stdout
+    for line in rows.splitlines():
+        try:
+            row = json.loads(line)
+        except ValueError:
+            continue
+        if row.get("name") == name and str(row.get("id", "")).startswith("art_"):
+            return row["id"]
+    raise RuntimeError("ks ls: the new document is not listed")
+
+
+class KiroSpacePipe:
+    """``ready`` / ``post`` / ``read`` like ``SlackPipe``, on one group document."""
+
+    def __init__(self, data_dir: Path, doc: str):
+        self.doc = doc
+        self.key = doc
+        self._copy = Path(data_dir) / "kirospace" / f"{doc}.jsonl"
+        self._dirty = True
+        self._last_read = 0.0
+        self._watch: asyncio.subprocess.Process | None = None
+        self._watch_task: asyncio.Task | None = None
+        self._tamper: list[dict] = []
+        self.size = 0
+
+    # ---------------------------------------------------------------- helpers
+
+    def ready(self) -> bool:
+        return find_ks() is not None
+
+    @staticmethod
+    def encode(env: dict) -> str:
+        from . import peer
+        return peer.encode_line(env)
+
+    def _accepted(self) -> list[dict]:
+        try:
+            return [json.loads(l) for l in self._copy.read_text().splitlines() if l.strip()]
+        except FileNotFoundError:
+            return []
+
+    def _keep(self, rows: list[dict]) -> None:
+        self._copy.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        fd = os.open(self._copy, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
+        try:
+            os.write(fd, "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows).encode())
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+
+    def take_tamper(self) -> list[dict]:
+        out, self._tamper = self._tamper, []
+        return out
+
+    # ---------------------------------------------------------------- write
+
+    def _append(self, line: str) -> str:
+        if "\n" in line:
+            raise ValueError("one envelope is one line")
+        err = ""
+        for n in range(POST_TRIES):
+            p = _ks(["tee", "-a", self.doc], stdin=line + "\n")
+            if p.returncode == 0:
+                return f"try-{n + 1}"
+            err = p.stderr.strip()[:200]
+            _ks(["cat", self.doc])  # a fresh read, so the next try is expressed against it
+            time.sleep(random.uniform(0.2, 0.8) * (n + 1))
+        raise RuntimeError(f"ks tee -a refused {POST_TRIES} times: {err}")
+
+    async def post(self, text: str) -> str:
+        out = await asyncio.to_thread(self._append, text)
+        self._dirty = True
+        return out
+
+    # ---------------------------------------------------------------- live
+
+    async def _watch_loop(self) -> None:
+        ks = find_ks()
+        while ks:
+            try:
+                self._watch = await asyncio.create_subprocess_exec(
+                    ks, "watch", "--json", self.doc, stdout=asyncio.subprocess.PIPE,
+                    stderr=asyncio.subprocess.DEVNULL)
+                async for raw in self._watch.stdout:
+                    if b'"event":"update"' in raw or b'"event":"sync"' in raw:
+                        self._dirty = True
+                await self._watch.wait()
+            except asyncio.CancelledError:
+                raise
+            except Exception:  # noqa: BLE001 - the backstop read still runs
+                log.exception("team-mode: ks watch failed")
+            self._dirty = True  # a reconnect may have missed updates: read again
+            await asyncio.sleep(5)
+
+    def _ensure_watch(self) -> None:
+        if os.environ.get("TEAM_MODE_NO_WATCH"):  # tests: every read is a full read anyway
+            return
+        if self._watch_task is None or self._watch_task.done():
+            try:
+                self._watch_task = asyncio.get_running_loop().create_task(self._watch_loop())
+            except RuntimeError:
+                pass
+
+    def close(self) -> None:
+        if self._watch_task:
+            self._watch_task.cancel()
+        if self._watch and self._watch.returncode is None:
+            self._watch.terminate()
+
+    # ---------------------------------------------------------------- read
+
+    def _sync(self) -> list[dict]:
+        p = _ks(["cat", self.doc])
+        if p.returncode != 0:
+            raise RuntimeError(f"ks cat: {p.stderr.strip()[:200]}")
+        self.size = len(p.stdout.encode())
+        live = [l for l in p.stdout.splitlines() if l.strip()]
+        acc = self._accepted()
+        flagged = {a.get("sha") for a in acc if a.get("flag")}
+        pos = 0
+        for a in acc:
+            if a.get("flag"):
+                continue
+            k = next((i for i in range(pos, len(live)) if _sha(live[i]) == a["sha"]), None)
+            if k is None:
+                self._report(a["sha"], "line_removed_or_changed", a.get("line", ""), flagged)
+                continue
+            for extra in live[pos:k]:  # new text above a line already accepted
+                self._report(_sha(extra), "line_inserted_above_accepted", extra, flagged)
+            pos = k + 1
+        n = sum(1 for a in acc if not a.get("flag"))
+        new = []
+        for line in live[pos:]:
+            n += 1
+            new.append({"n": n, "sha": _sha(line), "line": line})
+        if new:
+            self._keep(new)
+        return new
+
+    def _report(self, sha: str, reason: str, line: str, flagged: set) -> None:
+        if sha in flagged:
+            return
+        flagged.add(sha)
+        self._keep([{"sha": sha, "flag": reason}])
+        self._tamper.append({"reason": reason, "line": line[:200]})
+
+    async def read(self, after_ts: str) -> list[dict]:
+        """Accepted lines after the cursor ``ks:<n>``: ``[{ts, text}]``, oldest first."""
+        self._ensure_watch()
+        now = time.monotonic()
+        if self._dirty or os.environ.get("TEAM_MODE_NO_WATCH") or now - self._last_read >= BACKSTOP_SECS:
+            self._dirty = False
+            self._last_read = now
+            await asyncio.to_thread(self._sync)
+        after = int(after_ts[3:]) if isinstance(after_ts, str) and after_ts.startswith("ks:") else 0
+        return [{"ts": f"ks:{a['n']}", "text": a["line"]} for a in self._accepted()
+                if not a.get("flag") and a["n"] > after]
+
+
+def _sha(line: str) -> str:
+    return hashlib.sha256(line.encode()).hexdigest()

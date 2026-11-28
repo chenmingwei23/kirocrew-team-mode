@@ -103,7 +103,8 @@ def join(root: Path, code: str, bots: list[str]) -> dict:
         st = peer.fold(root)
         if not st["name"]:
             raise peer.PeerError("not_configured")
-        if body["channel"] != st["channel"]:
+        if body.get("pipe", peer.PIPE_SLACK) != st["pipe"] or (
+                st["pipe"] == peer.PIPE_SLACK and body["channel"] != st["channel"]):
             raise peer.PeerError("different_channel")
         if body["hub"] == peer.self_id(root) or body["room"] in st["hosted"]:
             raise peer.PeerError("own_group")
@@ -121,6 +122,8 @@ def join(root: Path, code: str, bots: list[str]) -> dict:
         ledger.append(root, peer.PEERS, "room/joined", "owner",
                       {"room": body["room"], "hub": body["hub"], "hub_pubkey": body["hub_pubkey"],
                        "hub_name": body["hub_name"], "title": body["title"], "bots": mine})
+        if body.get("doc"):
+            ledger.append(root, peer.PEERS, "room/doc", "owner", {"room": body["room"], "doc": body["doc"]})
         pub = peer.public_b64(root)
         peer.queue(root, body["room"], "join", {
             "invite": body["invite"], "name": st["name"], "pubkey": pub, "bots": mine,
@@ -377,8 +380,15 @@ def _wire_row(ctx: Any, row: dict) -> dict:
     return {**row, "data": data}
 
 
-async def _publish(ctx: Any, root: Path, pipe: Any, st: dict) -> None:
+def _wire(pipe: Any, env: dict) -> str:
+    """One envelope as the pipe carries it: a JSON line on the Kiro Space pipe, ``tm1:`` on Slack."""
+    return getattr(pipe, "encode", peer.encode)(env)
+
+
+async def _publish(ctx: Any, root: Path, pipe: Any, st: dict, rooms: set | None = None) -> None:
     for room in sorted(st["hosted"]):
+        if rooms is not None and room not in rooms:
+            continue
         if not any(r == room for (_, r) in st["admitted"]):
             continue
         rows = ledger.read(root, fold.channel_file(room))[st["published"].get(room, 0):]
@@ -392,7 +402,7 @@ async def _publish(ctx: Any, root: Path, pipe: Any, st: dict) -> None:
                     break
                 batch.append(wire)
             env = peer.sign(root, "rows", room, {"rows": batch, "roster": _roster(root, room, st)})
-            await pipe.post(peer.encode(env))
+            await pipe.post(_wire(pipe, env))
             ledger.append(root, peer.PEERS, "room/published", "app", {"room": room, "upto": batch[-1]["seq"]})
             rows = rows[len(batch):]
 
@@ -501,8 +511,9 @@ def _ask_resync(root: Path, st: dict, room: str, from_seq: int) -> None:
 # --------------------------------------------------------------------------- loop
 
 
-async def _flush_outbox(ctx: Any, root: Path, pipe: Any, st: dict) -> None:
-    for out in sorted((o for o in st["outbox"].values() if o["state"] == "queued"), key=lambda o: o["ts"]):
+async def _flush_outbox(ctx: Any, root: Path, pipe: Any, st: dict, rooms: set | None = None) -> None:
+    for out in sorted((o for o in st["outbox"].values() if o["state"] == "queued"
+                       and (rooms is None or o["room"] in rooms)), key=lambda o: o["ts"]):
         data = dict(out["data"])
         if out["kind"] in ("post", "say"):
             data["out_id"] = out["out_id"]  # the hub's nack names it (a nack's own out_id is the post's)
@@ -514,20 +525,46 @@ async def _flush_outbox(ctx: Any, root: Path, pipe: Any, st: dict) -> None:
             ledger.append(root, peer.PEERS, "outbox/refused", "app", {"out_id": out["out_id"], "reason": "scrub_failed"})
             continue
         env = peer.sign(root, out["kind"], out["room"], data)
-        ts = await pipe.post(peer.encode(env))
+        ts = await pipe.post(_wire(pipe, env))
         ledger.append(root, peer.PEERS, "outbox/sent", "app", {"out_id": out["out_id"], "pipe_ts": ts})
 
 
-async def tick(ctx: Any, root: Path, pipe: Any) -> int:
-    """One pass. Returns the number of envelopes read."""
+def pipes_for(st: dict, pipe_for) -> list[tuple[Any, set | None]]:
+    """``[(pipe, rooms)]`` for this pass. Slack: one channel for every group (rooms None).
+    Kiro Space: one document per group, so one pipe per group that has a document."""
+    if not st["name"]:
+        return []
+    if st["pipe"] == peer.PIPE_SLACK:
+        return [(pipe_for(peer.PIPE_SLACK, st["channel"]), None)] if st["channel"] else []
+    live = set(st["hosted"]) | {r for r, j in st["joined"].items() if j["state"] == "joined"}
+    return [(pipe_for(peer.PIPE_KIROSPACE, st["docs"][r]), {r}) for r in sorted(live) if st["docs"].get(r)]
+
+
+async def tick(ctx: Any, root: Path, pipes: Any) -> int:
+    """One pass over every pipe. ``pipes`` is ``[(pipe, rooms)]`` (or one pipe, which then
+    carries every group). Returns the number of envelopes read."""
+    if not isinstance(pipes, list):
+        pipes = [(pipes, None)]
+    n = 0
+    for pipe, rooms in pipes:
+        n += await _tick_one(ctx, root, pipe, rooms)
+    return n
+
+
+async def _tick_one(ctx: Any, root: Path, pipe: Any, rooms: set | None) -> int:
     st = peer.fold(root)
     if not st["name"] or pipe is None or not pipe.ready() or limits.stopped(root):
         return 0
-    await _flush_outbox(ctx, root, pipe, st)
-    await _publish(ctx, root, pipe, peer.fold(root))
+    key = getattr(pipe, "key", "")
+    await _flush_outbox(ctx, root, pipe, st, rooms)
+    await _publish(ctx, root, pipe, peer.fold(root), rooms)
     me = peer.self_id(root)
     n = 0
-    for msg in await pipe.read(st["cursor"]):
+    msgs = await pipe.read(st["cursors"].get(key, ""))
+    for ev in getattr(pipe, "take_tamper", list)():
+        # a line someone changed or removed in the shared document: logged, and never acted on
+        _drop(ctx, root, ev.get("peer", ""), next(iter(rooms)) if rooms else "", ev["reason"], ev.get("line", ""))
+    for msg in msgs:
         env = peer.decode(msg.get("text", ""))
         if env is not None and env["from"] != me:
             n += 1
@@ -541,21 +578,21 @@ async def tick(ctx: Any, root: Path, pipe: Any) -> int:
                 raise
             except Exception:  # noqa: BLE001 - one bad envelope must not stall the pipe
                 log.exception("team-mode: envelope %s from %s failed", env.get("kind"), env.get("from"))
-        ledger.append(root, peer.PEERS, "pipe/cursor", "app", {"ts": msg["ts"]})
+        ledger.append(root, peer.PEERS, "pipe/cursor", "app", {"ts": msg["ts"], **({"key": key} if key else {})})
     if n:
         # replies the hub just admitted go out in this same pass
-        await _publish(ctx, root, pipe, peer.fold(root))
-        await _flush_outbox(ctx, root, pipe, peer.fold(root))
+        await _publish(ctx, root, pipe, peer.fold(root), rooms)
+        await _flush_outbox(ctx, root, pipe, peer.fold(root), rooms)
     return n
 
 
 async def run_loop(ctx: Any, root: Path, pipe_for, stop: asyncio.Event, interval: float = LOOP_SECS) -> None:
-    """``pipe_for(channel)`` builds the pipe once the owner has configured one."""
+    """``pipe_for(kind, key)`` builds (and keeps) the pipe for a Slack channel or a group document."""
     while not stop.is_set():
         try:
-            st = peer.fold(root)
-            if st["channel"]:
-                await tick(ctx, root, pipe_for(st["channel"]))
+            pipes = pipes_for(peer.fold(root), pipe_for)
+            if pipes:
+                await tick(ctx, root, pipes)
         except Exception:  # noqa: BLE001 - keep the loop alive; the next pass retries
             log.exception("team-mode: cross-owner pass failed")
         try:

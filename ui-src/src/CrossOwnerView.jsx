@@ -72,6 +72,10 @@ export default function CrossOwnerView({ state, leads }) {
   )
 }
 
+function DocLink({ cross, doc }) {
+  return <a className="tm-link" href={`${cross.doc_base}${doc}`} target="_blank" rel="noreferrer" data-testid="tm-cross-doc">room document in Kiro Space</a>
+}
+
 function SetupCard({ cross, busy, act, api }) {
   const [name, setName] = useState(cross.name || '')
   const [channel, setChannel] = useState(cross.channel || '')
@@ -82,13 +86,18 @@ function SetupCard({ cross, busy, act, api }) {
         {cross.self && <span className="tm-mono tm-muted" title="This gateway's id in shared groups">{cross.self}</span>}</div>
       <label className="tm-field"><span>Your short name (others see your Bots as Name.yourname)</span>
         <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="bob" data-testid="tm-cross-name" /></label>
-      <label className="tm-field"><span>Slack private channel id both owners share</span>
-        <Input value={channel} onChange={(e) => setChannel(e.target.value)} placeholder="C0123456789" data-testid="tm-cross-channel" /></label>
-      <label className="tm-field"><span>Bot token of your own Slack app (chat:write, groups:history) {cross.token_set && <Badge variant="ok">saved</Badge>}</span>
-        <Input type="password" value={token} onChange={(e) => setToken(e.target.value)} placeholder={cross.token_set ? 'saved; paste to replace' : 'xoxb-…'} data-testid="tm-cross-token" /></label>
-      <Btn primary disabled={busy || !name || !channel} data-testid="tm-cross-save"
+      <div className="tm-note is-info" style={{ margin: '6px 0' }} data-testid="tm-cross-pipe">
+        <span>Chat room: each shared group is one private Kiro Space document (JSONL, one signed message per line), signed in as you through <code>ks</code>. {cross.ks_ready ? <Badge variant="ok">ks ready</Badge> : <Badge variant="err">ks not installed</Badge>}</span>
+      </div>
+      <details style={{ margin: '4px 0 8px' }}>
+        <summary className="tm-muted">Use a Slack channel instead (optional)</summary>
+        <label className="tm-field"><span>Slack private channel id both owners share</span>
+          <Input value={channel} onChange={(e) => setChannel(e.target.value)} placeholder="C0123456789" data-testid="tm-cross-channel" /></label>
+        <label className="tm-field"><span>Bot token of your own Slack app (chat:write, groups:history) {cross.token_set && <Badge variant="ok">saved</Badge>}</span>
+          <Input type="password" value={token} onChange={(e) => setToken(e.target.value)} placeholder={cross.token_set ? 'saved; paste to replace' : 'xoxb-…'} data-testid="tm-cross-token" /></label>
+      </details>
+      <Btn primary disabled={busy || !name} data-testid="tm-cross-save"
         onClick={() => act(() => api.post(`${BASE}/cross/setup`, { name, channel, ...(token ? { token } : {}) }), 'Saved').then(() => setToken(''))}>Save</Btn>
-      <div className="tm-muted" style={{ marginTop: 6 }}>The token is stored in this app's data folder (0600) and never shown again.</div>
     </div>
   )
 }
@@ -96,6 +105,7 @@ function SetupCard({ cross, busy, act, api }) {
 function HostCard({ cross, groups, busy, act, api }) {
   const [room, setRoom] = useState('')
   const [code, setCode] = useState('')
+  const [doc, setDoc] = useState('')
   const hosted = new Map(cross.hosted.map((h) => [h.room, h]))
   return (
     <div className="tm-card" data-testid="tm-cross-host">
@@ -106,11 +116,12 @@ function HostCard({ cross, groups, busy, act, api }) {
           {groups.map((g) => <option key={g.id} value={g.id}>#{g.title}</option>)}
         </select>
         <Btn disabled={busy || !room || !cross.name} data-testid="tm-cross-invite"
-          onClick={() => act(() => api.post(`${BASE}/cross/invite`, { channel_id: room })).then((r) => r && setCode(r.code))}>Make invite code</Btn>
+          onClick={() => act(() => api.post(`${BASE}/cross/invite`, { channel_id: room })).then((r) => { if (r) { setCode(r.code); setDoc(r.doc || '') } })}>Make invite code</Btn>
       </div>
       {code && (
         <div className="tm-note is-info" style={{ marginTop: 8 }} data-testid="tm-cross-code">
-          <span>Send this one-time code to the other owner yourself (not through a Bot). It works once, for 24 hours.</span>
+          {doc && <span>1. In Kiro Space, share <DocLink cross={cross} doc={doc} /> with the other owner as <b>Editor</b> (Share button on the document). </span>}
+          <span>{doc ? '2. ' : ''}Send this one-time code to the other owner yourself (not through a Bot). It works once, for 24 hours.</span>
           <code className="tm-mono tm-break" style={{ display: 'block', marginTop: 6 }}>{code}</code>
           <Btn onClick={() => navigator.clipboard?.writeText(code)}><Copy size={13} />Copy</Btn>
         </div>
@@ -118,7 +129,7 @@ function HostCard({ cross, groups, busy, act, api }) {
       {[...hosted.values()].map((h) => (
         <div key={h.room} className="tm-bot-row" data-testid="tm-cross-hosted">
           <div className="tm-bot-main">
-            <div style={{ fontWeight: 600 }}>#{h.title} <Badge variant="info">shared</Badge></div>
+            <div style={{ fontWeight: 600 }}>#{h.title} <Badge variant="info">shared</Badge> {h.doc && <DocLink cross={cross} doc={h.doc} />}</div>
             {h.peers.length === 0 && h.requests.length === 0 && <div className="tm-muted">Nobody joined yet.</div>}
             {h.requests.map((q) => (
               <div key={q.peer} className="tm-cross-line" data-testid="tm-cross-request">
@@ -172,7 +183,7 @@ function JoinedCard({ cross, busy, act, api }) {
       <div className="tm-card-title"><Users size={15} />Groups I joined</div>
       {cross.joined.map((j) => (
         <div key={j.room} className="tm-cross-line" data-testid="tm-cross-joined-row">
-          <b>#{j.title}</b> · host {j.hub_name} · {j.bots.join(', ')} · <Badge variant={j.state === 'joined' ? (j.synced ? 'ok' : 'warn') : 'err'}>
+          <b>#{j.title}</b> · host {j.hub_name} · {j.bots.join(', ')}{j.doc && <> · <DocLink cross={cross} doc={j.doc} /></>} · <Badge variant={j.state === 'joined' ? (j.synced ? 'ok' : 'warn') : 'err'}>
             {j.state === 'joined' && !j.synced ? 'waiting for the host to admit' : label[j.state]}</Badge>
           {j.state === 'joined' && <Btn disabled={busy} onClick={() => act(() => api.post(`${BASE}/cross/rooms/${j.room}/leave`, {}), 'Left the group')}><LogOut size={13} />Leave</Btn>}
         </div>

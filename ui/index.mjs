@@ -409,6 +409,9 @@ function CrossOwnerView({ state, leads }) {
     ] })
   ] });
 }
+function DocLink({ cross, doc }) {
+  return /* @__PURE__ */ jsx("a", { className: "tm-link", href: `${cross.doc_base}${doc}`, target: "_blank", rel: "noreferrer", "data-testid": "tm-cross-doc", children: "room document in Kiro Space" });
+}
 function SetupCard({ cross, busy, act, api }) {
   const [name2, setName] = useState(cross.name || "");
   const [channel, setChannel] = useState(cross.channel || "");
@@ -424,33 +427,42 @@ function SetupCard({ cross, busy, act, api }) {
       /* @__PURE__ */ jsx("span", { children: "Your short name (others see your Bots as Name.yourname)" }),
       /* @__PURE__ */ jsx(Input, { value: name2, onChange: (e) => setName(e.target.value), placeholder: "bob", "data-testid": "tm-cross-name" })
     ] }),
-    /* @__PURE__ */ jsxs("label", { className: "tm-field", children: [
-      /* @__PURE__ */ jsx("span", { children: "Slack private channel id both owners share" }),
-      /* @__PURE__ */ jsx(Input, { value: channel, onChange: (e) => setChannel(e.target.value), placeholder: "C0123456789", "data-testid": "tm-cross-channel" })
-    ] }),
-    /* @__PURE__ */ jsxs("label", { className: "tm-field", children: [
-      /* @__PURE__ */ jsxs("span", { children: [
-        "Bot token of your own Slack app (chat:write, groups:history) ",
-        cross.token_set && /* @__PURE__ */ jsx(Badge, { variant: "ok", children: "saved" })
+    /* @__PURE__ */ jsx("div", { className: "tm-note is-info", style: { margin: "6px 0" }, "data-testid": "tm-cross-pipe", children: /* @__PURE__ */ jsxs("span", { children: [
+      "Chat room: each shared group is one private Kiro Space document (JSONL, one signed message per line), signed in as you through ",
+      /* @__PURE__ */ jsx("code", { children: "ks" }),
+      ". ",
+      cross.ks_ready ? /* @__PURE__ */ jsx(Badge, { variant: "ok", children: "ks ready" }) : /* @__PURE__ */ jsx(Badge, { variant: "err", children: "ks not installed" })
+    ] }) }),
+    /* @__PURE__ */ jsxs("details", { style: { margin: "4px 0 8px" }, children: [
+      /* @__PURE__ */ jsx("summary", { className: "tm-muted", children: "Use a Slack channel instead (optional)" }),
+      /* @__PURE__ */ jsxs("label", { className: "tm-field", children: [
+        /* @__PURE__ */ jsx("span", { children: "Slack private channel id both owners share" }),
+        /* @__PURE__ */ jsx(Input, { value: channel, onChange: (e) => setChannel(e.target.value), placeholder: "C0123456789", "data-testid": "tm-cross-channel" })
       ] }),
-      /* @__PURE__ */ jsx(Input, { type: "password", value: token, onChange: (e) => setToken(e.target.value), placeholder: cross.token_set ? "saved; paste to replace" : "xoxb-…", "data-testid": "tm-cross-token" })
+      /* @__PURE__ */ jsxs("label", { className: "tm-field", children: [
+        /* @__PURE__ */ jsxs("span", { children: [
+          "Bot token of your own Slack app (chat:write, groups:history) ",
+          cross.token_set && /* @__PURE__ */ jsx(Badge, { variant: "ok", children: "saved" })
+        ] }),
+        /* @__PURE__ */ jsx(Input, { type: "password", value: token, onChange: (e) => setToken(e.target.value), placeholder: cross.token_set ? "saved; paste to replace" : "xoxb-…", "data-testid": "tm-cross-token" })
+      ] })
     ] }),
     /* @__PURE__ */ jsx(
       Btn,
       {
         primary: true,
-        disabled: busy || !name2 || !channel,
+        disabled: busy || !name2,
         "data-testid": "tm-cross-save",
         onClick: () => act(() => api.post(`${BASE$1}/cross/setup`, { name: name2, channel, ...token ? { token } : {} }), "Saved").then(() => setToken("")),
         children: "Save"
       }
-    ),
-    /* @__PURE__ */ jsx("div", { className: "tm-muted", style: { marginTop: 6 }, children: "The token is stored in this app's data folder (0600) and never shown again." })
+    )
   ] });
 }
 function HostCard({ cross, groups, busy, act, api }) {
   const [room, setRoom] = useState("");
   const [code, setCode] = useState("");
+  const [doc, setDoc] = useState("");
   const hosted = new Map(cross.hosted.map((h) => [h.room, h]));
   return /* @__PURE__ */ jsxs("div", { className: "tm-card", "data-testid": "tm-cross-host", children: [
     /* @__PURE__ */ jsxs("div", { className: "tm-card-title", children: [
@@ -470,13 +482,28 @@ function HostCard({ cross, groups, busy, act, api }) {
         {
           disabled: busy || !room || !cross.name,
           "data-testid": "tm-cross-invite",
-          onClick: () => act(() => api.post(`${BASE$1}/cross/invite`, { channel_id: room })).then((r) => r && setCode(r.code)),
+          onClick: () => act(() => api.post(`${BASE$1}/cross/invite`, { channel_id: room })).then((r) => {
+            if (r) {
+              setCode(r.code);
+              setDoc(r.doc || "");
+            }
+          }),
           children: "Make invite code"
         }
       )
     ] }),
     code && /* @__PURE__ */ jsxs("div", { className: "tm-note is-info", style: { marginTop: 8 }, "data-testid": "tm-cross-code", children: [
-      /* @__PURE__ */ jsx("span", { children: "Send this one-time code to the other owner yourself (not through a Bot). It works once, for 24 hours." }),
+      doc && /* @__PURE__ */ jsxs("span", { children: [
+        "1. In Kiro Space, share ",
+        /* @__PURE__ */ jsx(DocLink, { cross, doc }),
+        " with the other owner as ",
+        /* @__PURE__ */ jsx("b", { children: "Editor" }),
+        " (Share button on the document). "
+      ] }),
+      /* @__PURE__ */ jsxs("span", { children: [
+        doc ? "2. " : "",
+        "Send this one-time code to the other owner yourself (not through a Bot). It works once, for 24 hours."
+      ] }),
       /* @__PURE__ */ jsx("code", { className: "tm-mono tm-break", style: { display: "block", marginTop: 6 }, children: code }),
       /* @__PURE__ */ jsxs(Btn, { onClick: () => navigator.clipboard?.writeText(code), children: [
         /* @__PURE__ */ jsx(Copy, { size: 13 }),
@@ -488,7 +515,9 @@ function HostCard({ cross, groups, busy, act, api }) {
         "#",
         h.title,
         " ",
-        /* @__PURE__ */ jsx(Badge, { variant: "info", children: "shared" })
+        /* @__PURE__ */ jsx(Badge, { variant: "info", children: "shared" }),
+        " ",
+        h.doc && /* @__PURE__ */ jsx(DocLink, { cross, doc: h.doc })
       ] }),
       h.peers.length === 0 && h.requests.length === 0 && /* @__PURE__ */ jsx("div", { className: "tm-muted", children: "Nobody joined yet." }),
       h.requests.map((q) => /* @__PURE__ */ jsxs("div", { className: "tm-cross-line", "data-testid": "tm-cross-request", children: [
@@ -584,6 +613,10 @@ function JoinedCard({ cross, busy, act, api }) {
       j.hub_name,
       " · ",
       j.bots.join(", "),
+      j.doc && /* @__PURE__ */ jsxs(Fragment, { children: [
+        " · ",
+        /* @__PURE__ */ jsx(DocLink, { cross, doc: j.doc })
+      ] }),
       " · ",
       /* @__PURE__ */ jsx(Badge, { variant: j.state === "joined" ? j.synced ? "ok" : "warn" : "err", children: j.state === "joined" && !j.synced ? "waiting for the host to admit" : label[j.state] }),
       j.state === "joined" && /* @__PURE__ */ jsxs(Btn, { disabled: busy, onClick: () => act(() => api.post(`${BASE$1}/cross/rooms/${j.room}/leave`, {}), "Left the group"), children: [

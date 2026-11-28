@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import subprocess
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -23,6 +24,8 @@ from aiohttp import web
 from . import bot_wake, identity, ledger, lifecycle, limits, models, send, state, wake
 
 MAX_BODY = 64 * 1024
+#: Where the page links a group's Kiro Space document (``<base><art_id>``).
+DOC_BASE = "https://space.kiro.aws.dev/artifact/"
 
 
 @dataclass(frozen=True)
@@ -279,13 +282,14 @@ def _cross_view(ctx: Any, root: Path) -> dict:
     hosted = []
     for room in sorted(st["hosted"]):
         hosted.append({
-            "room": room, "title": title(room),
+            "room": room, "title": title(room), "doc": st["docs"].get(room, ""),
             "peers": [{"peer": p, "name": names.get(p, ""), "trusted": p in st["trusted"],
                        "bots": [l["handle"] for l in leads.values() if l.get("peer") == p and l["active"]]}
                       for (p, r) in st["admitted"] if r == room],
             "requests": [{"peer": p, "name": q["name"], "bots": [b["handle"] for b in q["bots"]]}
                          for (p, r), q in st["requests"].items() if r == room and q["state"] == "requested"]})
     joined = [{"room": room, "title": j.get("title", ""), "hub_name": j.get("hub_name", ""), "state": j["state"],
+               "doc": st["docs"].get(room, ""),
                "bots": [b["handle"] for b in j.get("bots", [])], "synced": ledger.tail_seq(root, fold.channel_file(room))}
               for room, j in sorted(st["joined"].items())]
     pending = [{"pending_id": k, "name": names.get(p["peer"], ""), "room": p["room"], "title": title(p["room"]),
@@ -297,7 +301,9 @@ def _cross_view(ctx: Any, root: Path) -> dict:
         me = peer.self_id(root) if st["name"] else ""
     except peer.PeerError:
         me = ""
-    return {"self": me, "name": st["name"], "channel": st["channel"],
+    from . import pipe_kirospace
+    return {"self": me, "name": st["name"], "channel": st["channel"], "pipe": st["pipe"],
+            "ks_ready": pipe_kirospace.find_ks() is not None, "doc_base": DOC_BASE,
             "token_set": pipe_slack.token_path(Path(ctx.data_dir)).exists(),
             "hosted": hosted, "joined": joined, "pending": pending, "outbox": outbox,
             "dropped": [{k: d.get(k) for k in ("peer", "room", "reason", "sample", "ts")}
@@ -353,8 +359,19 @@ async def _cross_invite(request, ctx, root):
         return web.json_response({"status": "refused", "reason": "no_such_channel"}, status=409)
     if ch["kind"] != "group" or ch.get("closed") or ledger.is_mirror(root, fold.channel_file(room)):
         return web.json_response({"status": "refused", "reason": "not_your_group"}, status=409)
-    code = await asyncio.to_thread(peer.make_invite, root, room, ch["title"])
-    return web.json_response({"status": "accepted", "code": code})
+    st = peer.fold(root)
+    doc = st["docs"].get(room, "")
+    if st["pipe"] == peer.PIPE_KIROSPACE and not doc:
+        from . import pipe_kirospace
+        try:
+            doc = await asyncio.to_thread(pipe_kirospace.create_doc, ch["title"], room,
+                                          {"team_mode": "group", "room": room, "title": ch["title"],
+                                           "hub": peer.self_id(root), "hub_name": st["name"]})
+        except (RuntimeError, OSError, subprocess.SubprocessError) as exc:
+            return web.json_response({"status": "refused", "reason": "kirospace_unavailable",
+                                      "detail": str(exc)[:200]}, status=409)
+    code = await asyncio.to_thread(peer.make_invite, root, room, ch["title"], None, doc)
+    return web.json_response({"status": "accepted", "code": code, "doc": doc})
 
 
 @_cross("cross.join")
@@ -437,6 +454,7 @@ def register_routes(ctx: Any) -> list[Route]:
 
 
 _tasks: dict[str, tuple[asyncio.Task, asyncio.Event]] = {}
+_pipes: dict[str, dict] = {}
 
 
 def _dev_pipe(ctx: Any, channel: str):
@@ -466,16 +484,24 @@ async def on_startup(ctx: Any) -> None:
 
     pipes: dict[str, Any] = {}
 
-    def pipe_for(channel: str):
-        if channel not in pipes:
-            pipes[channel] = _dev_pipe(ctx, channel) or pipe_slack.SlackPipe(Path(ctx.data_dir), channel)
-        return pipes[channel]
+    def pipe_for(kind: str, key: str):
+        if (kind, key) not in pipes:
+            if kind == "slack":
+                pipes[(kind, key)] = _dev_pipe(ctx, key) or pipe_slack.SlackPipe(Path(ctx.data_dir), key)
+            else:
+                from . import pipe_kirospace
+                pipes[(kind, key)] = pipe_kirospace.KiroSpacePipe(Path(ctx.data_dir), key)
+        return pipes[(kind, key)]
+    _pipes[str(root)] = pipes
     cross = asyncio.create_task(crossowner.run_loop(ctx, root, pipe_for, stop), name="team-mode-cross-owner")
     _tasks[str(root) + "#cross"] = (cross, stop)
 
 
 async def on_shutdown(ctx: Any) -> None:
     root = ledger_root(ctx)
+    for p in (_pipes.pop(str(root), {}) or {}).values():
+        if hasattr(p, "close"):
+            p.close()  # stops a Kiro Space pipe's `ks watch` peer
     for key in (str(root), str(root) + "#cross"):
         entry = _tasks.pop(key, None)
         if entry is None:
