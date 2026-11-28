@@ -1,6 +1,7 @@
 """A Kiro Space JSONL document as the chat room of one cross-owner group (default pipe).
 
-One group = one private Kiro Space document, ``/Team Mode groups/<title>-<G-id>.jsonl``.
+One group = one private Kiro Space document, ``/Team Mode groups/<title>-<G-id>.room.txt``,
+holding JSONL (one JSON envelope per line).
 The owner who made the group owns it and shares it with the other owner as Editor
 (in Kiro Space's own Share dialog: a person decides who may write). Each line is one
 signed envelope (``peer.encode_line``). Lines are only ever appended.
@@ -77,7 +78,9 @@ def web_url(doc: str) -> str:
 def create_doc(title: str, room: str, header: dict) -> str:
     """Make the group's private JSONL document; returns its ``art_`` id."""
     safe = "".join(c if c.isalnum() or c in "-_" else "-" for c in title)[:40].strip("-") or "group"
-    name = f"{safe}-{room}.jsonl"
+    # JSONL content, but a `.txt` name: Kiro Space stores `x.jsonl` as `x.jsonl.txt` and shows
+    # that as a read-only session backup, while `.txt` opens the live editor (the room, live)
+    name = f"{safe}-{room}.room.txt"
     _ks(["mkdir", "-p", FOLDER], timeout=30)
     # the type comes from the .jsonl name (an explicit application/x-ndjson is refused)
     p = _ks(["tee", f"{FOLDER}/{name}"], stdin=json.dumps(header) + "\n")
@@ -91,8 +94,7 @@ def create_doc(title: str, room: str, header: dict) -> str:
                 row = json.loads(line)
             except ValueError:
                 continue
-            # Kiro Space has no JSONL type: it keeps the file as plain text named `<name>.txt`
-            if row.get("name") in (name, name + ".txt") and str(row.get("id", "")).startswith("art_"):
+            if row.get("name") == name and str(row.get("id", "")).startswith("art_"):
                 return row["id"]
     raise RuntimeError("ks ls: the new document is not listed")
 
