@@ -119,9 +119,9 @@ function HostCard({ cross, groups, busy, act, api }) {
           onClick={() => act(() => api.post(`${BASE}/cross/invite`, { channel_id: room })).then((r) => { if (r) { setCode(r.code); setDoc(r.doc || '') } })}>Make invite code</Btn>
       </div>
       {code && (
-        <div className="tm-note is-info" style={{ marginTop: 8 }} data-testid="tm-cross-code">
-          {doc && <span>1. In Kiro Space, share <DocLink cross={cross} doc={doc} /> with the other owner as <b>Editor</b> (Share button on the document). </span>}
-          <span>{doc ? '2. ' : ''}Send this one-time code to the other owner yourself (not through a Bot). It works once, for 24 hours.</span>
+        <div className="tm-note is-info" style={{ marginTop: 8, display: 'block' }} data-testid="tm-cross-code">
+          {doc && <div>1. In Kiro Space, share the <DocLink cross={cross} doc={doc} /> with the other owner as <b>Editor</b> (Share button on the document).</div>}
+          <div>{doc ? '2. ' : ''}Send this one-time code to the other owner yourself (not through a Bot). It works once, for 24 hours.</div>
           <code className="tm-mono tm-break" style={{ display: 'block', marginTop: 6 }}>{code}</code>
           <Btn onClick={() => navigator.clipboard?.writeText(code)}><Copy size={13} />Copy</Btn>
         </div>

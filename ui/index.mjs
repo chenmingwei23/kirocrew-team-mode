@@ -492,15 +492,15 @@ function HostCard({ cross, groups, busy, act, api }) {
         }
       )
     ] }),
-    code && /* @__PURE__ */ jsxs("div", { className: "tm-note is-info", style: { marginTop: 8 }, "data-testid": "tm-cross-code", children: [
-      doc && /* @__PURE__ */ jsxs("span", { children: [
-        "1. In Kiro Space, share ",
+    code && /* @__PURE__ */ jsxs("div", { className: "tm-note is-info", style: { marginTop: 8, display: "block" }, "data-testid": "tm-cross-code", children: [
+      doc && /* @__PURE__ */ jsxs("div", { children: [
+        "1. In Kiro Space, share the ",
         /* @__PURE__ */ jsx(DocLink, { cross, doc }),
         " with the other owner as ",
         /* @__PURE__ */ jsx("b", { children: "Editor" }),
-        " (Share button on the document). "
+        " (Share button on the document)."
       ] }),
-      /* @__PURE__ */ jsxs("span", { children: [
+      /* @__PURE__ */ jsxs("div", { children: [
         doc ? "2. " : "",
         "Send this one-time code to the other owner yourself (not through a Bot). It works once, for 24 hours."
       ] }),
