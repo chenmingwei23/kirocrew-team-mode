@@ -2471,8 +2471,8 @@ function DecisionCard({ d, state, leads, left, busy, stopped, onOpen, onAnswer, 
     stopped && /* @__PURE__ */ jsx("div", { className: "tm-muted", style: { marginTop: 6 }, children: "Emergency stop is on. Resume to answer." })
   ] });
 }
-function Meter({ label, used, cap, suffix, fullOk }) {
-  const pct = cap ? Math.min(100, Math.round(used / cap * 100)) : 0;
+function Meter({ label, used, cap: cap2, suffix, fullOk }) {
+  const pct = cap2 ? Math.min(100, Math.round(used / cap2 * 100)) : 0;
   return /* @__PURE__ */ jsxs("div", { className: "tm-meter", children: [
     /* @__PURE__ */ jsxs("div", { className: "tm-meter-row", children: [
       /* @__PURE__ */ jsx("span", { children: label }),
@@ -2481,12 +2481,12 @@ function Meter({ label, used, cap, suffix, fullOk }) {
         " ",
         /* @__PURE__ */ jsxs("span", { className: "tm-muted", children: [
           "/ ",
-          cap,
+          cap2,
           suffix || ""
         ] })
       ] })
     ] }),
-    /* @__PURE__ */ jsx("div", { className: "tm-bar", role: "progressbar", "aria-valuenow": used, "aria-valuemin": 0, "aria-valuemax": cap, "aria-label": label, children: /* @__PURE__ */ jsx("i", { className: fullOk ? "" : pct >= 100 ? "is-full" : pct >= 80 ? "is-hot" : "", style: { width: `${pct}%` } }) })
+    /* @__PURE__ */ jsx("div", { className: "tm-bar", role: "progressbar", "aria-valuenow": used, "aria-valuemin": 0, "aria-valuemax": cap2, "aria-label": label, children: /* @__PURE__ */ jsx("i", { className: fullOk ? "" : pct >= 100 ? "is-full" : pct >= 80 ? "is-hot" : "", style: { width: `${pct}%` } }) })
   ] });
 }
 function BudgetCard({ state, leads, api, write, busy }) {
@@ -3359,8 +3359,19 @@ function speaker(by, room, leads, people) {
   }
   return { kind: "app", name: "Team Mode" };
 }
+function cap(name2) {
+  const s = String(name2 || "");
+  return s ? s[0].toUpperCase() + s.slice(1) : s;
+}
 function botLine(b) {
-  return b.owner ? `${b.owner}'s Bot` : "Bot";
+  return b.owner ? `${cap(b.owner)}'s Bot` : "Bot";
+}
+const HELD = {
+  hop_limit: "Held: Bots answered each other too many times. A person must speak.",
+  channel_cooling: "Held: the room is busy. It will go out soon."
+};
+function heldText(reason) {
+  return HELD[reason] || "Held back";
 }
 function steps(room) {
   const done = [true, (room?.invited || []).length > 0, (room?.bots || []).some((b) => b.mine)];
@@ -3700,7 +3711,7 @@ function InviteCard({ inv, v, bots, api, act, busy, onJoined, onHide }) {
   };
   return /* @__PURE__ */ jsxs("div", { className: "tms-invite", "data-testid": "tms-invite-card", children: [
     /* @__PURE__ */ jsxs("div", { className: "tms-invite-say", children: [
-      /* @__PURE__ */ jsx("b", { children: inv.from }),
+      /* @__PURE__ */ jsx("b", { children: cap(inv.from) }),
       " invited you to ",
       /* @__PURE__ */ jsx("b", { children: inv.title }),
       ".",
@@ -3730,7 +3741,7 @@ function Name({ who }) {
     ] });
   }
   return /* @__PURE__ */ jsxs("span", { className: "tms-name", children: [
-    /* @__PURE__ */ jsx("b", { children: who.name }),
+    /* @__PURE__ */ jsx("b", { children: cap(who.name) }),
     who.you && /* @__PURE__ */ jsx("span", { className: "tms-owner", children: "(you)" })
   ] });
 }
@@ -3745,7 +3756,7 @@ function RoomView({ room, v, state, leads, bots, api, act, busy }) {
         /* @__PURE__ */ jsx("span", { className: "tms-title", children: room.title }),
         !room.host && /* @__PURE__ */ jsxs("span", { className: "tms-owner", children: [
           "made by ",
-          room.host_name
+          cap(room.host_name)
         ] }),
         room.state === "joining" && /* @__PURE__ */ jsx("span", { className: "tms-pill", children: "Joining…" }),
         room.state === "removed" && /* @__PURE__ */ jsx("span", { className: "tms-pill is-warn", children: "You were taken out" }),
@@ -3796,7 +3807,16 @@ function Messages({ folded, room, leads, people }) {
     folded.main.map((m) => {
       const who = speaker(m.by, room, leads, people);
       if (who.kind === "app" || m.kind === "system" || m.kind === "pause") {
-        return /* @__PURE__ */ jsx("div", { className: "tms-note", role: "note", children: m.text }, m.seq);
+        return /* @__PURE__ */ jsx(
+          "div",
+          {
+            className: `tms-note ${/^Warning:|was held back/.test(m.text || "") ? "is-warn" : ""}`,
+            role: "note",
+            "data-testid": "tms-note",
+            children: m.text
+          },
+          m.seq
+        );
       }
       const answer = m.answers?.response;
       return /* @__PURE__ */ jsxs("div", { className: `tms-msg is-${who.kind}`, "data-testid": "tms-msg", "data-kind": who.kind, children: [
@@ -3810,7 +3830,7 @@ function Messages({ folded, room, leads, people }) {
               "Result"
             ] }),
             answer === "take" && /* @__PURE__ */ jsx("span", { className: "tms-pill", children: "On it" }),
-            m.held && /* @__PURE__ */ jsx("span", { className: "tms-pill is-warn", children: "Held back" })
+            m.held && /* @__PURE__ */ jsx("span", { className: "tms-pill is-warn", "data-testid": "tms-held", children: heldText(m.held_reason) })
           ] }),
           /* @__PURE__ */ jsx("div", { className: "tms-bubble", children: /* @__PURE__ */ jsx(Text, { text: m.text, room }) }),
           m.assignments.length > 0 && /* @__PURE__ */ jsx("div", { className: "tms-work", children: m.assignments.map((a) => {

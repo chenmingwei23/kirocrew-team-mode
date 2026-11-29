@@ -273,7 +273,8 @@ class KiroSpacePipe:
             return
         flagged.add(sha)
         self._keep([{"sha": sha, "flag": reason}])
-        self._tamper.append({"reason": reason, "line": line[:200]})
+        # whole line: the alarm reads who wrote it (the audit row keeps only a sample)
+        self._tamper.append({"reason": reason, "line": line})
 
     async def read(self, after_ts: str) -> list[dict]:
         """Accepted lines after the cursor ``ks:<n>``: ``[{ts, text}]``, oldest first."""

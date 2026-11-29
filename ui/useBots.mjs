@@ -496,6 +496,7 @@ const css = `/* Team Mode page. Every colour, radius and font reads a host desig
 .tms-small-link { font-size: 12px; color: var(--muted); display: inline-flex; align-items: center; gap: 4px; }
 .tms-scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 14px 18px; display: flex; flex-direction: column; gap: 12px; }
 .tms-note { align-self: center; font-size: 12px; color: var(--muted); background: var(--bg-elevated); border-radius: 999px; padding: 2px 10px; }
+.tms-note.is-warn { color: var(--warn-text, var(--warn)); background: var(--warn-subtle); border-radius: var(--radius-md); padding: 6px 12px; max-width: 90%; text-align: center; }
 .tms-msg { display: flex; gap: 10px; align-items: flex-start; }
 .tms-msg-body { min-width: 0; display: flex; flex-direction: column; gap: 4px; }
 .tms-msg-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }

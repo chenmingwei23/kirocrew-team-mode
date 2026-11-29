@@ -465,10 +465,13 @@ def post(root: Path, sender: str, *, text: str, channel_id: str | None = None, t
                 return _refused("duplicate_text")
             if not limits.bucket_ok(_sender_post_ts(root, sender), now):
                 return _refused("sender_rate")
-            # hops and backstops
+            # hops and backstops; a post that @s no Bot wakes nobody, so it is no hop (next_hops skips it)
+            loops = kind != "notice" and limits.wakes_a_bot(
+                {"mentions": mentions, "cc": cc, "everyone": everyone, "answers": answers}, ch)
             h = limits.next_hops(rows, ch, sender, timelines)
-            hops = 0 if kind == "notice" else h["hops"]  # a notice is not a hop (next_hops skips it too)
-            if h["chain_len"] + 1 > limits.BACKSTOP_CHAIN or h["same_node"] + 1 >= limits.BACKSTOP_SAME_NODE:
+            hops = h["hops"] if loops else 0
+            if loops and (h["chain_len"] + 1 > limits.BACKSTOP_CHAIN
+                          or h["same_node"] + 1 >= limits.BACKSTOP_SAME_NODE):
                 ledger.append(root, file, "alert/backstop", "app",
                               {"sender": sender, "chain_len": h["chain_len"] + 1,
                                "same_node": h["same_node"] + 1, "thread_id": thread_id}, now=now)

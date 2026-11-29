@@ -214,6 +214,7 @@ def _apply(state: dict, row: dict) -> None:
             "also_main": bool(d.get("also_main")), "hops": int((d.get("chain") or {}).get("hops", 0)),
             "ts": row["ts"], "held": False, "kind": d.get("kind", "message"),
             "reply_to": d.get("reply_to"), "mentions": list(d.get("mentions") or []),
+            "cc": list(d.get("cc") or []), "answers": d.get("answers"),
             "everyone": bool(d.get("everyone")), "digest": hashlib.sha256(d.get("text", "").encode()).hexdigest()[:16],
             "meeting": isinstance(d.get("meeting"), dict),
             "sealed_key": (d.get("meeting") or {}).get("sealed_key") if isinstance(d.get("meeting"), dict) else None,

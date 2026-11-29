@@ -11,7 +11,7 @@ import FullPage, { useTeamState } from './App.jsx'
 import { addBody, CHAT_TOOLS, chatToolsBody, chatToolsSwitch } from './botSource.js'
 import { useBots } from './useBots.js'
 import { fmtClock, foldChannel, leadIndex, parseOwnerMentions, splitMentions } from './model.js'
-import { WORK, botLine, errorText, speaker, steps } from './simpleModel.js'
+import { WORK, botLine, cap, errorText, heldText, speaker, steps } from './simpleModel.js'
 
 const BASE = '/api/apps/team-mode'
 const DOC = 'https://space.kiro.aws.dev/artifact/'
@@ -234,7 +234,7 @@ function InviteCard({ inv, v, bots, api, act, busy, onJoined, onHide }) {
   }
   return (
     <div className="tms-invite" data-testid="tms-invite-card">
-      <div className="tms-invite-say"><b>{inv.from}</b> invited you to <b>{inv.title}</b>.
+      <div className="tms-invite-say"><b>{cap(inv.from)}</b> invited you to <b>{inv.title}</b>.
         <button className="tms-x" style={{ float: 'right' }} aria-label="Not now" title="Not now" onClick={onHide}><X size={14} /></button></div>
       {!v.name && <label className="tms-field"><span>Your name</span>
         <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="bob" data-testid="tms-join-name" /></label>}
@@ -257,7 +257,7 @@ function Name({ who }) {
   if (who.kind === 'bot') {
     return <span className="tms-name"><b>{who.name}</b><span className="tms-bot-tag">Bot</span>{who.owner && <span className="tms-owner">· {botLine(who)}</span>}</span>
   }
-  return <span className="tms-name"><b>{who.name}</b>{who.you && <span className="tms-owner">(you)</span>}</span>
+  return <span className="tms-name"><b>{cap(who.name)}</b>{who.you && <span className="tms-owner">(you)</span>}</span>
 }
 
 function RoomView({ room, v, state, leads, bots, api, act, busy }) {
@@ -270,7 +270,7 @@ function RoomView({ room, v, state, leads, bots, api, act, busy }) {
       <section className="tms-center">
         <div className="tms-head">
           <span className="tms-title">{room.title}</span>
-          {!room.host && <span className="tms-owner">made by {room.host_name}</span>}
+          {!room.host && <span className="tms-owner">made by {cap(room.host_name)}</span>}
           {room.state === 'joining' && <span className="tms-pill">Joining…</span>}
           {room.state === 'removed' && <span className="tms-pill is-warn">You were taken out</span>}
           <span className="tm-spacer" />
@@ -309,7 +309,8 @@ function Messages({ folded, room, leads, people }) {
       {folded.main.map((m) => {
         const who = speaker(m.by, room, leads, people)
         if (who.kind === 'app' || m.kind === 'system' || m.kind === 'pause') {
-          return <div key={m.seq} className="tms-note" role="note">{m.text}</div>
+          return <div key={m.seq} className={`tms-note ${/^Warning:|was held back/.test(m.text || '') ? 'is-warn' : ''}`}
+            role="note" data-testid="tms-note">{m.text}</div>
         }
         const answer = m.answers?.response
         return (
@@ -319,7 +320,7 @@ function Messages({ folded, room, leads, people }) {
               <div className="tms-msg-head"><Name who={who} /><span className="tms-time">{fmtClock(m.ts)}</span>
                 {answer === 'result' && <span className="tms-pill is-ok"><Check size={12} />Result</span>}
                 {answer === 'take' && <span className="tms-pill">On it</span>}
-                {m.held && <span className="tms-pill is-warn">Held back</span>}
+                {m.held && <span className="tms-pill is-warn" data-testid="tms-held">{heldText(m.held_reason)}</span>}
               </div>
               <div className="tms-bubble"><Text text={m.text} room={room} /></div>
               {m.assignments.length > 0 && <div className="tms-work">

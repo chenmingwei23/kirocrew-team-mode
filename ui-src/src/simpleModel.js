@@ -30,9 +30,24 @@ export function speaker(by, room, leads, people) {
   return { kind: 'app', name: 'Team Mode' }
 }
 
-/** "Sage · alice's Bot" */
+/** A person's name as people write it: "alice" -> "Alice". */
+export function cap(name) {
+  const s = String(name || '')
+  return s ? s[0].toUpperCase() + s.slice(1) : s
+}
+
+/** "Sage · Alice's Bot" */
 export function botLine(b) {
-  return b.owner ? `${b.owner}'s Bot` : 'Bot'
+  return b.owner ? `${cap(b.owner)}'s Bot` : 'Bot'
+}
+
+/** Why a message is held, on its tag. */
+export const HELD = {
+  hop_limit: 'Held: Bots answered each other too many times. A person must speak.',
+  channel_cooling: 'Held: the room is busy. It will go out soon.',
+}
+export function heldText(reason) {
+  return HELD[reason] || 'Held back'
 }
 
 /** The three setup steps of a room this gateway hosts: which are done, which is next. */

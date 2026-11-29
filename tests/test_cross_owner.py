@@ -306,7 +306,9 @@ def test_kirospace_pipe_end_to_end_and_tamper(tmp_path, monkeypatch):
     s.run()
     reasons = [d["reason"] for d in peer.fold(s.a)["dropped"]]
     assert "line_removed_or_changed" in reasons and "line_inserted_above_accepted" in reasons
-    assert ledger.tail_seq(s.a, fold.channel_file(s.g)) == before
+    # nothing from the changed lines is acted on; the only new row is the alarm for people
+    new = ledger.read(s.a, fold.channel_file(s.g))[before:]
+    assert [(r["data"].get("kind"), r["data"]["text"].startswith("Warning:")) for r in new] == [("system", True)]
     assert any(d[0] == "cross_owner_message" for d in s.ca.untrusted.dropped)
 
 
