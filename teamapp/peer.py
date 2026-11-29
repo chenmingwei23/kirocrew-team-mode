@@ -61,6 +61,8 @@ _ROOM_RE = re.compile(r"^G-[0-9a-f]{8}$")
 _NAME_RE = re.compile(r"^[A-Za-z0-9_-]{1,20}$")
 _CHANNEL_RE = re.compile(r"^[CG][A-Z0-9]{6,20}$")
 _DOC_RE = re.compile(r"^art_[0-9a-f]{32}$")
+#: A Kiro Space person: an alias or an email.
+_PERSON_RE = re.compile(r"^[A-Za-z0-9._+-]{2,40}(@[A-Za-z0-9.-]{2,60})?$")
 #: The pipe a gateway uses: a Kiro Space document per group (default), or one Slack channel.
 PIPE_KIROSPACE, PIPE_SLACK = "kirospace", "slack"
 CODE_PREFIX = "tmi1."
@@ -280,35 +282,63 @@ def configure(root: Path, name: str, channel: str = "") -> None:
 # --------------------------------------------------------------------------- invites
 
 
-def make_invite(root: Path, room: str, title: str, now: float | None = None, doc: str = "") -> str:
-    """A one-time code the hub owner sends the other owner through a person's channel.
-    On the Kiro Space pipe ``doc`` is the group's document (made by the caller)."""
-    now = time.time() if now is None else now
+def _host_rows(root: Path, st: dict, room: str, doc: str) -> list[tuple]:
+    """The rows that make this gateway the hub of ``room`` (none when it already is)."""
+    rows = []
+    if st["pipe"] == PIPE_KIROSPACE:
+        if not _DOC_RE.match(doc or ""):
+            raise PeerError("no_group_doc")
+        if st["docs"].get(room) != doc:
+            rows.append((PEERS, "room/doc", "owner", {"room": room, "doc": doc}))
+    if room not in st["hosted"]:
+        rows.append((PEERS, "room/hosted", "owner", {"room": room}))
+        # in the group's own file, so every mirror copies it too (shared_rules.py)
+        rows.append((f"channels/{room}.jsonl", "channel/shared", "owner", {"hub": self_id(root)}))
+    return rows
+
+
+def host(root: Path, room: str, doc: str) -> None:
+    """Make this gateway the hub of ``room``, carried by the Kiro Space document ``doc``."""
     with ledger.transaction(root):
         st = fold(root)
         if not st["name"]:
             raise PeerError("not_configured")
         if room in st["joined"]:
             raise PeerError("not_your_group")
-        rows = []
-        if st["pipe"] == PIPE_KIROSPACE:
-            doc = doc or st["docs"].get(room, "")
-            if not _DOC_RE.match(doc):
-                raise PeerError("no_group_doc")
-            if st["docs"].get(room) != doc:
-                rows.append((PEERS, "room/doc", "owner", {"room": room, "doc": doc}))
-        if room not in st["hosted"]:
-            rows.append((PEERS, "room/hosted", "owner", {"room": room}))
-            # in the group's own file, so every mirror copies it too (shared_rules.py)
-            rows.append((f"channels/{room}.jsonl", "channel/shared", "owner", {"hub": self_id(root)}))
+        rows = _host_rows(root, st, room, doc)
+        if rows:
+            ledger.append_many(root, rows)
+
+
+def make_invite(root: Path, room: str, title: str, now: float | None = None, doc: str = "",
+                for_person: str = "") -> str:
+    """A one-time code the hub owner sends the other owner through a person's channel.
+    On the Kiro Space pipe ``doc`` is the group's document (made by the caller).
+
+    ``for_person`` (the first version's page, ``simple.py``): the owner invited this
+    person by name, so the code is written into the group's document for them and their
+    join is admitted without a second click, and their @s need no card (``auto``)."""
+    now = time.time() if now is None else now
+    if for_person and not _PERSON_RE.match(for_person):
+        raise PeerError("bad_person")
+    with ledger.transaction(root):
+        st = fold(root)
+        if not st["name"]:
+            raise PeerError("not_configured")
+        if room in st["joined"]:
+            raise PeerError("not_your_group")
+        doc = doc or st["docs"].get(room, "")
+        rows = _host_rows(root, st, room, doc)
         invite_id, secret = "I-" + secrets.token_hex(4), secrets.token_hex(16)
-        rows.append((PEERS, "invite/created", "owner",
-                     {"invite_id": invite_id, "room": room, "secret": secret, "expires": now + INVITE_SECS}))
+        invite = {"invite_id": invite_id, "room": room, "secret": secret, "expires": now + INVITE_SECS}
+        if for_person:
+            invite.update({"for": for_person, "auto": True})
+        rows.append((PEERS, "invite/created", "owner", invite))
         ledger.append_many(root, rows, now=now)
     body = {"v": VERSION, "invite": invite_id, "room": room, "title": title[:80], "hub": self_id(root),
             "hub_pubkey": public_b64(root), "hub_name": st["name"], "channel": st["channel"],
             "pipe": st["pipe"], "doc": doc if st["pipe"] == PIPE_KIROSPACE else "",
-            "secret": secret, "expires": now + INVITE_SECS}
+            "secret": secret, "expires": now + INVITE_SECS, **({"for": for_person} if for_person else {})}
     return CODE_PREFIX + base64.urlsafe_b64encode(json.dumps(body, separators=(",", ":")).encode()).decode()
 
 

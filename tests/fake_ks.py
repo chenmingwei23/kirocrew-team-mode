@@ -25,6 +25,9 @@ def doc_file(ref):
 
 args = sys.argv[1:]
 cmd = args[0]
+if cmd == "whoami":
+    print(os.environ.get("FAKE_KS_USER", "tester"))
+    sys.exit(0)
 if cmd in ("mkdir", "config"):
     print("web=https://space.example") if cmd == "config" else None
     sys.exit(0)

@@ -99,6 +99,57 @@ def create_doc(title: str, room: str, header: dict) -> str:
     raise RuntimeError("ks ls: the new document is not listed")
 
 
+def append_line(doc: str, line: str) -> str:
+    """Add one line at the end of ``doc``; retried after a fresh read when refused."""
+    if "\n" in line:
+        raise ValueError("one envelope is one line")
+    err = ""
+    for n in range(POST_TRIES):
+        p = _ks(["tee", "-a", doc], stdin=line + "\n")
+        if p.returncode == 0:
+            return f"try-{n + 1}"
+        err = p.stderr.strip()[:200]
+        _ks(["cat", doc])  # a fresh read, so the next try is expressed against it
+        time.sleep(random.uniform(0.2, 0.8) * (n + 1))
+    raise RuntimeError(f"ks tee -a refused {POST_TRIES} times: {err}")
+
+
+def whoami() -> str:
+    """The Kiro Space user ``ks`` is signed in as, or "" when it cannot tell."""
+    try:
+        p = _ks(["whoami"], timeout=20)
+    except Exception:  # noqa: BLE001 - not signed in or no ks: the page asks for a name
+        return ""
+    out = p.stdout.strip().splitlines()
+    return out[0].strip() if p.returncode == 0 and out else ""
+
+
+def room_docs() -> list[dict]:
+    """Every group document this user can open: their own ``FOLDER`` and ``/.shared``
+    (documents another owner shared with them). ``[{id, name}]``."""
+    out: dict[str, dict] = {}
+    for folder in (FOLDER, "/.shared"):
+        try:
+            p = _ks(["ls", "--json", folder], timeout=30)
+        except Exception:  # noqa: BLE001 - a folder that cannot be read lists nothing
+            continue
+        for line in p.stdout.splitlines() if p.returncode == 0 else []:
+            try:
+                row = json.loads(line)
+            except ValueError:
+                continue
+            if str(row.get("name", "")).endswith(".room.txt") and str(row.get("id", "")).startswith("art_"):
+                out[row["id"]] = {"id": row["id"], "name": row["name"]}
+    return list(out.values())
+
+
+def read_text(doc: str) -> str:
+    p = _ks(["cat", doc])
+    if p.returncode != 0:
+        raise RuntimeError(f"ks cat: {p.stderr.strip()[:200]}")
+    return p.stdout
+
+
 class KiroSpacePipe:
     """``ready`` / ``post`` / ``read`` like ``SlackPipe``, on one group document."""
 
@@ -145,17 +196,7 @@ class KiroSpacePipe:
     # ---------------------------------------------------------------- write
 
     def _append(self, line: str) -> str:
-        if "\n" in line:
-            raise ValueError("one envelope is one line")
-        err = ""
-        for n in range(POST_TRIES):
-            p = _ks(["tee", "-a", self.doc], stdin=line + "\n")
-            if p.returncode == 0:
-                return f"try-{n + 1}"
-            err = p.stderr.strip()[:200]
-            _ks(["cat", self.doc])  # a fresh read, so the next try is expressed against it
-            time.sleep(random.uniform(0.2, 0.8) * (n + 1))
-        raise RuntimeError(f"ks tee -a refused {POST_TRIES} times: {err}")
+        return append_line(self.doc, line)
 
     async def post(self, text: str) -> str:
         out = await asyncio.to_thread(self._append, text)

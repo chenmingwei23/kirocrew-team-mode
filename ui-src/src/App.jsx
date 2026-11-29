@@ -62,7 +62,7 @@ const plural = (n, one, many) => `${n} ${n === 1 ? one : (many || `${one}s`)}`
 
 // ───────────────────────────────────────────────────────────── data
 
-function useTeamState() {
+export function useTeamState() {
   const api = useAppApi()
   const [state, setState] = useState(null)
   const [error, setError] = useState(null)

@@ -323,12 +323,29 @@ def _on_say(ctx: Any, root: Path, src: str, room: str, d: dict) -> None:
         if ch.get("closed") or limits.stopped(root):
             peer.queue(root, room, "nack", {**nack, "reason": "group_closed"})
             return
-        ledger.append_many(root, [
-            (fold.channel_file(room), "message/posted", f"peer:{src}",
-             {"msg_id": "M-" + secrets.token_hex(4), "thread_id": None, "text": shared_rules.clean(text),
-              "kind": "message", "mentions": [], "cc": [], "everyone": False, "also_main": False,
-              "reply_to": None, "answers": None, "chain": None}),
-            (peer.PEERS, "envelope/admitted", "app", {"peer": src, "room": room})])
+        # A person I invited by name may @ a Bot in the room: that opens an assignment
+        # here, and only the Bot's own gateway wakes it (wake.tick skips remote Bots).
+        # Anyone else's @ stays plain text.
+        named = d.get("mentions") if isinstance(d.get("mentions"), list) else []
+        mentions = [m for m in dict.fromkeys(named) if isinstance(m, str) and m in ch["members"]] \
+            if src in peer.fold(root)["trusted"] else []
+        mentions = mentions[:limits.MAX_MENTIONS]
+        file = fold.channel_file(room)
+        msg_seq = ledger.tail_seq(root, file) + 1
+        rows = [(file, "message/posted", f"peer:{src}",
+                 {"msg_id": "M-" + secrets.token_hex(4), "thread_id": None, "text": shared_rules.clean(text),
+                  "kind": "message", "mentions": mentions, "cc": [], "everyone": False, "also_main": False,
+                  "reply_to": None, "answers": None, "chain": None})]
+        mine = {lid for lid, l in identity.active_leads(root).items() if l.get("kind") != "remote"}
+        for who in mentions:
+            aid = "A-" + secrets.token_hex(4)
+            rows.append((file, "assignment/opened", "app", {"assignment_id": aid, "from": f"peer:{src}", "to": who,
+                                                            "msg_seq": msg_seq, "thread_id": None}))
+            if who in mine:
+                rows.append((fold.member_file(who), "todo/assigned", "app",
+                             {"assignment_id": aid, "channel_id": room}))
+        rows.append((peer.PEERS, "envelope/admitted", "app", {"peer": src, "room": room}))
+        ledger.append_many(root, rows)
 
 
 def _on_join(ctx: Any, root: Path, st: dict, env: dict) -> None:
@@ -356,6 +373,13 @@ def _on_join(ctx: Any, root: Path, st: dict, env: dict) -> None:
             (peer.PEERS, "peer/requested", "app", {"peer": src, "room": room, "name": name, "pubkey": pub,
                                                     "bots": [{"lead_id": b["lead_id"], "handle": b["handle"]}
                                                              for b in bots]})])
+        if inv.get("auto"):
+            # the owner invited this person by name (simple.py): inviting is the yes, so
+            # their join is admitted and their @s of my Bots need no card. Screening,
+            # signatures, tamper checks and "whose Bot, whose wake" still apply.
+            res = admit(root, src, room)
+            if res.get("status") == "accepted" and src not in st["trusted"]:
+                ledger.append(root, peer.PEERS, "peer/assign_trusted", "app", {"peer": src})
 
 
 def _roster(root: Path, room: str, st: dict) -> list[dict]:

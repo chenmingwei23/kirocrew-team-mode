@@ -421,8 +421,88 @@ async def _cross_pending(request, ctx, root):
                                            body.get("approve") is True, body.get("trust") is True))
 
 
+# --------------------------------------------------------------------------- the first version's page
+
+
+def _simple(op: str):
+    """Owner-only; a refusal comes back as ``{status: refused, reason}`` with 409."""
+    def wrap(fn):
+        @_owner(op)
+        async def handler(request, ctx, root):
+            from . import peer, simple
+            try:
+                res = await fn(request, ctx, root)
+            except (simple.SimpleError, peer.PeerError, identity.IdentityError) as exc:
+                return web.json_response({"status": "refused", "reason": exc.code}, status=409)
+            return res if isinstance(res, web.Response) else _result(res)
+        return handler
+    return wrap
+
+
+@_simple("simple.view")
+async def _simple_get(request, ctx, root):
+    from . import features, simple
+    return web.json_response({**await asyncio.to_thread(simple.view, root), "full": features.full()})
+
+
+@_simple("simple.room")
+async def _simple_room(request, ctx, root):
+    from . import simple
+    body = await _body(request)
+    _only(body, {"title", "name"})
+    return await asyncio.to_thread(simple.create_room, root, body.get("title"), body.get("name"))
+
+
+@_simple("simple.invite")
+async def _simple_invite(request, ctx, root):
+    from . import simple
+    body = await _body(request)
+    _only(body, {"person"})
+    return await asyncio.to_thread(simple.invite, root, request.match_info["id"], body.get("person"))
+
+
+@_simple("simple.join")
+async def _simple_join(request, ctx, root):
+    from . import simple
+    body = await _body(request)
+    _only(body, {"bots", "name"})
+    bots = await asyncio.to_thread(simple.register_bots, root, body.get("bots"))
+    await asyncio.to_thread(simple._name, root, body.get("name"))
+    return await asyncio.to_thread(simple.join, root, request.match_info["id"], bots)
+
+
+@_simple("simple.bots")
+async def _simple_bots(request, ctx, root):
+    from . import simple
+    body = await _body(request)
+    _only(body, {"add", "remove"})
+    add = await asyncio.to_thread(simple.register_bots, root, body.get("add"))
+    return await asyncio.to_thread(simple.set_bots, root, request.match_info["id"], add, body.get("remove"))
+
+
+@_simple("simple.remove")
+async def _simple_remove(request, ctx, root):
+    from . import simple
+    body = await _body(request)
+    _only(body, {"who"})
+    return await asyncio.to_thread(simple.remove_person, root, request.match_info["id"], body.get("who"))
+
+
+@_simple("simple.leave")
+async def _simple_leave(request, ctx, root):
+    from . import simple
+    return await asyncio.to_thread(simple.leave, root, request.match_info["id"])
+
+
 def register_routes(ctx: Any) -> list[Route]:
     return [
+        Route("GET", "/simple", _simple_get),
+        Route("POST", "/simple/rooms", _simple_room),
+        Route("POST", "/simple/rooms/{id}/invite", _simple_invite),
+        Route("POST", "/simple/rooms/{id}/join", _simple_join),
+        Route("POST", "/simple/rooms/{id}/bots", _simple_bots),
+        Route("POST", "/simple/rooms/{id}/remove", _simple_remove),
+        Route("POST", "/simple/rooms/{id}/leave", _simple_leave),
         Route("GET", "/cross", _cross_get),
         Route("POST", "/cross/setup", _cross_setup),
         Route("POST", "/cross/invite", _cross_invite),

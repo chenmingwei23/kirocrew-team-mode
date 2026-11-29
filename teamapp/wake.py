@@ -24,7 +24,7 @@ import time
 from pathlib import Path
 from typing import Any
 
-from . import fold, identity, ledger, limits
+from . import features, fold, identity, ledger, limits
 
 log = logging.getLogger("kirocrew.app.team-mode")
 
@@ -451,9 +451,10 @@ async def tick(ctx: Any, root: Path, now: float | None = None) -> dict:
     if limits.stopped(root) or not limits.app_running(ledger.read(root, limits.CONTROL)):
         return did
     did["unanswered"] = check_unanswered(root, now)
-    mt = _optional("meeting")
+    full = features.full()  # the first version runs no meeting, bar raiser or secretary
+    mt = _optional("meeting") if full else None
     _meetings(mt, root, now)
-    br = _optional("bar_raiser")
+    br = _optional("bar_raiser") if full else None
     if br is not None:
         try:
             for cid in fold.list_channels(root):
@@ -468,7 +469,7 @@ async def tick(ctx: Any, root: Path, now: float | None = None) -> dict:
         except Exception:  # noqa: BLE001 - one bad pass must not kill the loop
             log.exception("team-mode: bar raiser pass failed")
         _meetings(mt, root, now)  # act on a bar raiser answer in the same tick
-    sec = _optional("secretary")
+    sec = _optional("secretary") if full else None
     away = _batch_pause(root, now)
     for lead_id, lead in identity.active_leads(root).items():
         if limits.stopped(root):
