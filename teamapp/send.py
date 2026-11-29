@@ -146,7 +146,9 @@ def open_group(root: Path, creator: str, title: str, members: list[str],
             return _refused("not_a_lead")
         if any(leads[m].get("kind") == "remote" for m in members):
             return _refused("remote_lead_needs_invite")
-        if not (limits.GROUP_MIN <= len(members) <= limits.GROUP_MAX):
+        # the owner is in the room too, so the owner may open one before picking Bots (simple.py)
+        low = 0 if creator == OWNER else limits.GROUP_MIN
+        if not (low <= len(members) <= limits.GROUP_MAX):
             return _refused("group_size", limit=f"{limits.GROUP_MIN}-{limits.GROUP_MAX} leads")
         # Opening the same group twice reuses it (agent-org-chart PROTOCOL.md "created vs reused").
         same = reusable_group(root, title, members)
@@ -200,7 +202,7 @@ def change_members(root: Path, channel_id: str, add: list[str], remove: list[str
             return _refused("not_a_lead")
         if any(leads[a].get("kind") == "remote" for a in add):
             return _refused("remote_lead_needs_invite")
-        if not (limits.GROUP_MIN <= len(final) <= limits.GROUP_MAX):
+        if not ((0 if by == OWNER else limits.GROUP_MIN) <= len(final) <= limits.GROUP_MAX):
             return _refused("group_size", limit=f"{limits.GROUP_MIN}-{limits.GROUP_MAX} leads")
         rows = [(fold.channel_file(channel_id), "member/added", _by(by), {"who": a, "by": by})
                 for a in add if a not in ch["members"]]
@@ -463,10 +465,13 @@ def post(root: Path, sender: str, *, text: str, channel_id: str | None = None, t
                 return _refused("duplicate_text")
             if not limits.bucket_ok(_sender_post_ts(root, sender), now):
                 return _refused("sender_rate")
-            # hops and backstops
+            # hops and backstops; a post that @s no Bot wakes nobody, so it is no hop (next_hops skips it)
+            loops = kind != "notice" and limits.wakes_a_bot(
+                {"mentions": mentions, "cc": cc, "everyone": everyone, "answers": answers}, ch)
             h = limits.next_hops(rows, ch, sender, timelines)
-            hops = 0 if kind == "notice" else h["hops"]  # a notice is not a hop (next_hops skips it too)
-            if h["chain_len"] + 1 > limits.BACKSTOP_CHAIN or h["same_node"] + 1 >= limits.BACKSTOP_SAME_NODE:
+            hops = h["hops"] if loops else 0
+            if loops and (h["chain_len"] + 1 > limits.BACKSTOP_CHAIN
+                          or h["same_node"] + 1 >= limits.BACKSTOP_SAME_NODE):
                 ledger.append(root, file, "alert/backstop", "app",
                               {"sender": sender, "chain_len": h["chain_len"] + 1,
                                "same_node": h["same_node"] + 1, "thread_id": thread_id}, now=now)
@@ -592,7 +597,9 @@ def _post_to_hub(root: Path, sender: str, channel_id: str, *, text: str, thread,
         rows = ledger.read(root, fold.channel_file(channel_id))
         if sender == OWNER:
             # the other owner is a person here: text only, it resets the Bot post count on both sides
-            out_id = peer.queue(root, channel_id, "say", {"text": text})
+            members = fold.fold_channel(root, channel_id, rows)["members"]
+            named = [m for m in mentions if m in members]
+            out_id = peer.queue(root, channel_id, "say", {"text": text, **({"mentions": named} if named else {})})
             return {"status": "accepted", "queued": True, "out_id": out_id, "channel_id": channel_id}
         ch = fold.fold_channel(root, channel_id, rows)
         if sender not in ch["members"]:

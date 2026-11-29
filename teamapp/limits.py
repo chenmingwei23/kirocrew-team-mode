@@ -346,6 +346,19 @@ def _reset_seq(rows: list[dict], channel: dict, timeline: str) -> int:
     return last
 
 
+def wakes_a_bot(m: dict, channel: dict) -> bool:
+    """A post that @s, cc's or broadcasts to someone, or answers a Bot's @. One that does
+    none of these (an answer to a person, or a post naming nobody) wakes no Bot at once,
+    so it is never a hop and never held for one. It can still ride a batched wake; that
+    path is bounded by ``wake.BATCHED_PER_HOUR`` per Bot, the 180 s batch delay and the budget."""
+    if m.get("mentions") or m.get("cc") or m.get("everyone"):
+        return True
+    ans = m.get("answers")
+    aid = ans.get("assignment_id") if isinstance(ans, dict) else ans if isinstance(ans, str) else None
+    asker = (channel.get("assignments") or {}).get(aid, {}).get("from", "") if aid else ""
+    return str(asker).startswith("L-")
+
+
 def next_hops(rows: list[dict], channel: dict, sender: str, timelines: list[str]) -> dict:
     """Hop count a lead message would carry, and the backstop counters.
 
@@ -362,8 +375,8 @@ def next_hops(rows: list[dict], channel: dict, sender: str, timelines: list[str]
         others = -1
         for m in sorted(channel["messages"].values(), key=lambda m: m["seq"]):
             if m["seq"] <= reset or not _in_timeline(m, tl) or m["held"] or not m["by"].startswith("L-") \
-                    or m.get("kind") == "notice":
-                continue  # a notice is not a hop: it neither carries nor passes one on
+                    or m.get("kind") == "notice" or not wakes_a_bot(m, channel):
+                continue  # a notice, or a post that @s no Bot, is not a hop: it neither carries nor passes one on
             if m["by"] == sender:
                 mine_seq, mine_hops, others = m["seq"], m["hops"], -1
             elif m["seq"] > mine_seq:
@@ -373,11 +386,11 @@ def next_hops(rows: list[dict], channel: dict, sender: str, timelines: list[str]
     # backstops: whole channel since the last person message anywhere, never reset by bar raiser
     last_person = 0
     for row in rows:
-        if row["type"] == "message/posted" and row["by"] == "owner":
-            last_person = row["seq"]
+        if row["type"] == "message/posted" and (row["by"] == "owner" or str(row["by"]).startswith("peer:")):
+            last_person = row["seq"]  # the other owner speaking in a shared room is a person too
     chain = [m for m in channel["messages"].values()
              if m["seq"] > last_person and not m["held"] and m["by"].startswith("L-")
-             and m.get("kind") != "notice"]
+             and m.get("kind") != "notice" and wakes_a_bot(m, channel)]
     if len({m["by"] for m in chain} | {sender}) < 2:
         chain = []  # a monologue is not a loop; the sender bucket bounds it
     same = sum(1 for m in chain if m["by"] == sender)

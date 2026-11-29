@@ -85,8 +85,9 @@ def test_also_main_reply_reaches_main(tmp_path):
 def _pingpong(root, a, b, g, n, t=T0):
     out = []
     for i in range(n):
-        who = a if i % 2 == 0 else b
-        out.append(send.post(root, who, channel_id=g, text=f"turn {i}", now=t + i * 5))
+        who, other = (a, b) if i % 2 == 0 else (b, a)
+        # each turn names the other Bot (cc): a post that wakes no Bot is no hop
+        out.append(send.post(root, who, channel_id=g, text=f"turn {i}", cc=[other], now=t + i * 5))
     return out
 
 
@@ -119,11 +120,11 @@ def test_main_is_one_chain_so_a_new_topic_there_is_held_but_a_thread_is_not(tmp_
     a, b, c, _ = _leads(tmp_path)
     g = send.open_group(tmp_path, a, "room", [a, b, c])["channel_id"]
     _pingpong(tmp_path, a, b, g, 4)
-    assert send.post(tmp_path, a, channel_id=g, text="new topic: release notes",
+    assert send.post(tmp_path, a, channel_id=g, text="new topic: release notes", cc=[b],
                      now=T0 + 100)["status"] == "held"
     root_seq = [r for r in ledger.read(tmp_path, fold.channel_file(g))
                 if r["type"] == "message/posted" and r["data"]["text"] == "turn 0"][0]["seq"]
-    r = send.post(tmp_path, c, channel_id=g, text="release notes, in a thread", thread="new",
+    r = send.post(tmp_path, c, channel_id=g, text="release notes, in a thread", thread="new", cc=[a],
                   root_seq=root_seq, now=T0 + 110)
     assert r["status"] == "accepted" and r["hops"] == 1
 
@@ -135,7 +136,7 @@ def test_hop_count_survives_restart(tmp_path):
     g = send.open_group(tmp_path, a, "room", [a, b, c])["channel_id"]
     _pingpong(tmp_path, a, b, g, 4)
     shutil.rmtree(tmp_path / "cache", ignore_errors=True)
-    assert send.post(tmp_path, a, channel_id=g, text="fifth", now=T0 + 500)["status"] == "held"
+    assert send.post(tmp_path, a, channel_id=g, text="fifth", cc=[b], now=T0 + 500)["status"] == "held"
 
 
 def test_chain_reset_by_bar_raiser_resets_only_its_timeline(tmp_path):
@@ -143,7 +144,7 @@ def test_chain_reset_by_bar_raiser_resets_only_its_timeline(tmp_path):
     g = send.open_group(tmp_path, a, "room", [a, b, c])["channel_id"]
     _pingpong(tmp_path, a, b, g, 4)
     ledger.append(tmp_path, fold.channel_file(g), "chain/reset", "bar_raiser:C-1", {"thread_id": None})
-    assert send.post(tmp_path, b, channel_id=g, text="after reset", now=T0 + 300)["hops"] == 1
+    assert send.post(tmp_path, b, channel_id=g, text="after reset", cc=[a], now=T0 + 300)["hops"] == 1
 
 
 def test_backstop_same_node_refuses(tmp_path):
@@ -154,7 +155,7 @@ def test_backstop_same_node_refuses(tmp_path):
         if i % 2 == 0:
             ledger.append(tmp_path, fold.channel_file(g), "chain/reset", "bar_raiser:C-1", {"thread_id": None})
         who = a if i % 2 == 0 else b
-        r = send.post(tmp_path, who, channel_id=g, text=f"again {i}", now=T0 + i * 40)
+        r = send.post(tmp_path, who, channel_id=g, text=f"again {i}", cc=[b if who == a else a], now=T0 + i * 40)
         if who == a:
             a_results.append(r)
     assert [r["status"] for r in a_results[:9]] == ["accepted"] * 9

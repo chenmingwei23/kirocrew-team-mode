@@ -22,7 +22,7 @@ from pathlib import Path
 APP_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(APP_ROOT))
 
-from teamapp import conclusions, fold, identity, ledger, limits, meeting, offswitch, send, wake  # noqa: E402
+from teamapp import conclusions, features, fold, identity, ledger, limits, meeting, offswitch, send, wake  # noqa: E402
 
 PROTOCOL_VERSION = "2024-11-05"
 ROOT = Path(sys.argv[1]) if len(sys.argv) > 1 and __name__ == "__main__" else APP_ROOT / "data" / "ledger"
@@ -269,7 +269,7 @@ def call(name: str, args: dict, root: Path = None) -> dict:
     root = ROOT if root is None else root
     if offswitch.app_off(root, APP_ROOT):
         raise ToolError(offswitch.REASON)
-    if name not in _SCHEMAS:
+    if name not in _SCHEMAS or not features.tool_on(name):
         raise ToolError(f"unknown tool: {name}")
     args = _check_args(name, args or {})
     label = os.environ.get("KIROCREW_SESSION_LABEL", "")
@@ -421,7 +421,8 @@ def _handle(msg: dict) -> dict | None:
     elif method == "ping":
         result = {}
     elif method == "tools/list":
-        result = {"tools": [{"name": n, "description": d, "inputSchema": s} for n, d, s in TOOLS]}
+        result = {"tools": [{"name": n, "description": d, "inputSchema": s} for n, d, s in TOOLS
+                            if features.tool_on(n)]}
     elif method == "tools/call":
         params = msg.get("params") or {}
         name, args = params.get("name"), params.get("arguments") or {}

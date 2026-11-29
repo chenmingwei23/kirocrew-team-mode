@@ -2,7 +2,7 @@
   "name": "team-mode",
   "version": "0.0.1",
   "displayName": "Team Mode (demo)",
-  "description": "Demo of Swarm Team Mode as an installable app: lead group chat (main, threads, @ assigns, @everyone), direct messages, a secretary brief per lead, a bar raiser per room, and a view of word passed inside one tree through the nearest common parent. Data lives only in this app's own directory; disabling the app removes every tool, page and wake.",
+  "description": "Chat rooms for people and their Bots. Make a room, invite a friend, pick your Bots, then talk: an @ calls a Bot to work and it answers with a result. Each room is one private Kiro Space document. Disabling the app removes every tool, page and wake.",
   "author": "Team Mode demo",
   "tags": ["collaboration", "agents", "demo"],
   "highlights": [

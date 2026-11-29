@@ -1,0 +1,271 @@
+"""The first version's page: make a room, invite a person, pick your Bots, talk, give
+work, take someone out (``features.py`` says what is switched off).
+
+A room is a cross-owner group from the start: one private Kiro Space document carries
+it (``pipe_kirospace.py``), and this gateway hosts it. Inviting a person writes a
+one-time invite for them into that document (``peer.make_invite(for_person=...)``).
+Once the owner has shared the document with that person in Kiro Space, the person's
+own Team Mode finds the invite in ``/.shared`` and shows a Join button; their join is
+admitted at once because the owner already said yes by inviting them by name.
+
+Kiro Space sharing needs a person's own yes (``ks share`` refuses an agent's
+``--yes``), so the app never shares by itself: the page opens the document in Kiro
+Space for the owner to press Share. When both owners are the same Kiro Space user the
+document needs no share.
+"""
+
+from __future__ import annotations
+
+import json
+import threading
+import time
+from pathlib import Path
+from typing import Any
+
+from . import crossowner, fold, identity, ledger, peer, pipe_kirospace, send
+
+SCAN_SECS = 10.0
+INVITE = "invite"
+
+_scan_lock = threading.Lock()
+_scan: dict[str, Any] = {"at": 0.0, "running": False, "whoami": "", "docs": {}}
+
+
+class SimpleError(ValueError):
+    def __init__(self, code: str):
+        super().__init__(code)
+        self.code = code
+
+
+# --------------------------------------------------------------------------- invites in Kiro Space
+
+
+def _parse(text: str) -> dict:
+    """The header and the invite lines of one room document (envelopes are skipped)."""
+    head, invites = {}, []
+    for line in text.splitlines():
+        if '"team_mode"' not in line:
+            continue
+        try:
+            row = json.loads(line)
+        except ValueError:
+            continue
+        if not isinstance(row, dict):
+            continue
+        if row.get("team_mode") == "group" and not head:
+            head = row
+        elif row.get("team_mode") == INVITE and isinstance(row.get("code"), str):
+            invites.append(row)
+    return {"head": head, "invites": invites}
+
+
+def _same_person(a: str, b: str) -> bool:
+    return bool(a and b) and a.split("@")[0].casefold() == b.split("@")[0].casefold()
+
+
+def _run_scan(known: set[str]) -> None:
+    try:
+        me = pipe_kirospace.whoami()
+        docs = dict(_scan["docs"])
+        for d in pipe_kirospace.room_docs():
+            if d["id"] in known:
+                continue
+            try:
+                docs[d["id"]] = _parse(pipe_kirospace.read_text(d["id"]))
+            except Exception:  # noqa: BLE001 - one unreadable document hides only itself
+                continue
+        _scan.update(whoami=me, docs=docs)
+    finally:
+        _scan.update(at=time.monotonic(), running=False)
+
+
+def _kick_scan(known: set[str]) -> None:
+    """Read Kiro Space for invites in the background, at most every ``SCAN_SECS``."""
+    with _scan_lock:
+        if _scan["running"] or time.monotonic() - _scan["at"] < SCAN_SECS:
+            return
+        _scan["running"] = True
+    threading.Thread(target=_run_scan, args=(known,), daemon=True, name="team-mode-invite-scan").start()
+
+
+def invites_for_me(root: Path, st: dict) -> list[dict]:
+    """Invites another owner wrote for me into a room document I can open."""
+    me_id = peer.self_id(root) if st["name"] else ""
+    taken = {r["data"].get("invite") for r in ledger.read(root, peer.PEERS) if r["type"] == "invite/taken"}
+    out = {}
+    for doc, parsed in _scan["docs"].items():
+        for inv in parsed["invites"]:
+            try:
+                body = peer.read_invite(inv["code"])
+            except peer.PeerError:
+                continue
+            if body["hub"] == me_id or body["room"] in st["hosted"] or peer.mirror_open(st, body["room"]):
+                continue
+            if body["expires"] < time.time() or not _same_person(body.get("for", ""), _scan["whoami"]) \
+                    or body["invite"] in taken:
+                continue
+            out[body["room"]] = {"room": body["room"], "title": body["title"], "from": body["hub_name"],
+                                 "doc": doc, "code": inv["code"], "invite": body["invite"]}
+    return list(out.values())
+
+
+# --------------------------------------------------------------------------- the page's view
+
+
+def _names(st: dict) -> dict[str, str]:
+    names = {p: r.get("name", "") for (p, _), r in st["requests"].items()}
+    names.update({j["hub"]: j.get("hub_name", "") for j in st["joined"].values() if j.get("hub")})
+    return names
+
+
+def _bot_name(lead: dict, owner: str) -> str:
+    handle = lead.get("handle", "")
+    if lead.get("kind") == "remote" and owner and handle.endswith(f".{owner}"):
+        return handle[: -len(owner) - 1]
+    return handle
+
+
+def view(root: Path) -> dict:
+    st = peer.fold(root)
+    leads = fold.directory(root)["leads"]
+    names = _names(st)
+    me_name = st["name"]
+    rooms = []
+    for cid in fold.list_channels(root):
+        try:
+            ch = fold.fold_channel(root, cid)
+        except ledger.LedgerError:
+            continue
+        if ch["kind"] != "group":
+            continue
+        joined = st["joined"].get(cid)
+        is_host = not ledger.is_mirror(root, fold.channel_file(cid))
+        if joined:
+            state = "joined" if joined["state"] == "joined" else joined["state"]
+            if state == "joined" and not ledger.tail_seq(root, fold.channel_file(cid)):
+                state = "joining"
+        else:
+            state = "closed" if ch.get("closed") else "open"
+        people = [{"id": fold.OWNER, "name": me_name or "You", "you": True, "host": is_host}]
+        if is_host:
+            people += [{"id": f"peer:{p}", "name": names.get(p, "") or "Guest", "you": False, "host": False}
+                       for (p, r) in st["admitted"] if r == cid]
+        elif joined:
+            people.append({"id": f"peer:{joined['hub']}", "name": joined.get("hub_name", ""), "you": False,
+                           "host": True})
+        bots = []
+        for lid in ch["members"]:
+            lead = leads.get(lid)
+            if not lead or not lead.get("active", True):
+                continue
+            remote = lead.get("kind") == "remote"
+            owner = names.get(lead.get("peer", ""), "") if remote else me_name
+            bots.append({"lead_id": lid, "name": _bot_name(lead, owner),
+                         "owner": owner or ("Guest" if remote else "You"),
+                         "owner_id": f"peer:{lead['peer']}" if remote else fold.OWNER, "mine": not remote})
+        invited = []
+        if is_host:
+            for inv in st["invites"].values():
+                if inv.get("room") == cid and inv.get("for"):
+                    invited.append({"person": inv["for"], "joined": bool(inv["used"])})
+        doc = st["docs"].get(cid, "")
+        rooms.append({"id": cid, "title": ch["title"], "host": is_host, "state": state, "doc": doc,
+                      "host_name": me_name if is_host else (joined or {}).get("hub_name", ""),
+                      "people": people, "bots": bots, "invited": invited})
+    # rooms I am in need no invite scan; a room I was taken out of does (a new invite)
+    _kick_scan({d for r, d in st["docs"].items() if r in st["hosted"] or peer.mirror_open(st, r)})
+    return {"name": me_name, "ks_ready": pipe_kirospace.find_ks() is not None,
+            "ks_user": _scan["whoami"], "rooms": rooms, "invites": invites_for_me(root, st),
+            "people": {f"peer:{p}": n for p, n in names.items()}}
+
+
+# --------------------------------------------------------------------------- actions
+
+
+def _name(root: Path, name: str | None) -> None:
+    st = peer.fold(root)
+    name = (name or "").strip()
+    if name and name != st["name"]:
+        peer.configure(root, name)
+    elif not st["name"]:
+        raise SimpleError("need_name")
+
+
+def create_room(root: Path, title: str, name: str | None) -> dict:
+    if not isinstance(title, str) or not title.strip():
+        raise SimpleError("need_title")
+    if pipe_kirospace.find_ks() is None:
+        raise SimpleError("kirospace_unavailable")
+    _name(root, name)
+    res = send.open_group(root, fold.OWNER, title.strip(), [])
+    if res.get("status") != "accepted":
+        raise SimpleError(res.get("reason", "refused"))
+    room = res["channel_id"]
+    st = peer.fold(root)
+    doc = st["docs"].get(room, "")
+    if not doc:
+        try:
+            doc = pipe_kirospace.create_doc(title.strip(), room, {
+                "team_mode": "group", "room": room, "title": title.strip(), "hub": peer.self_id(root),
+                "hub_name": st["name"]})
+        except Exception as exc:  # noqa: BLE001 - ks missing, signed out or refused
+            raise SimpleError("kirospace_unavailable") from exc
+    peer.host(root, room, doc)
+    return {"status": "accepted", "room": room, "doc": doc}
+
+
+def invite(root: Path, room: str, person: str) -> dict:
+    person = (person or "").strip()
+    st = peer.fold(root)
+    if room not in st["hosted"]:
+        raise SimpleError("not_your_room")
+    doc = st["docs"].get(room, "")
+    title = fold.fold_channel(root, room)["title"]
+    code = peer.make_invite(root, room, title, doc=doc, for_person=person)
+    try:
+        pipe_kirospace.append_line(doc, json.dumps({"team_mode": INVITE, "v": 1, "for": person,
+                                                    "from": st["name"], "code": code}))
+    except Exception as exc:  # noqa: BLE001 - the invite exists; writing it can be retried
+        raise SimpleError("kirospace_unavailable") from exc
+    me = _scan["whoami"] or pipe_kirospace.whoami()
+    return {"status": "accepted", "share_needed": not _same_person(person, me), "doc": doc}
+
+
+def join(root: Path, room: str, bots: list[str]) -> dict:
+    st = peer.fold(root)
+    inv = next((i for i in invites_for_me(root, st) if i["room"] == room), None)
+    if inv is None:
+        raise SimpleError("no_invite")
+    if not st["name"]:
+        raise SimpleError("need_name")
+    res = crossowner.join(root, inv["code"], bots)
+    # an invite works once: after being taken out, only a new one shows a Join card
+    ledger.append(root, peer.PEERS, "invite/taken", "owner", {"invite": inv["invite"]})
+    return {**res, "doc": inv["doc"]}
+
+
+def set_bots(root: Path, room: str, add: list[str], remove: list[str]) -> dict:
+    return send.change_members(root, room, add or [], remove or [])
+
+
+def remove_person(root: Path, room: str, who: str) -> dict:
+    if not isinstance(who, str) or not who.startswith("peer:"):
+        raise SimpleError("not_a_guest")
+    return crossowner.remove(root, who[len("peer:"):], room)
+
+
+def leave(root: Path, room: str) -> dict:
+    return crossowner.leave(root, room)
+
+
+def register_bots(root: Path, bots: list[dict]) -> list[str]:
+    """Add each picked Bot to the team if it is not in it yet; returns their lead ids."""
+    out = []
+    active = identity.active_leads(root)
+    for b in bots or []:
+        if not isinstance(b, dict):
+            raise SimpleError("bad_bots")
+        have = next((lid for lid, l in active.items() if l.get("kind") == "bot" and l.get("bot") == b.get("bot")), None)
+        out.append(have or identity.register_bot(root, b.get("bot"), b.get("slot_key"),
+                                                 b.get("display_name") or "", b.get("project") or ""))
+    return out

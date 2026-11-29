@@ -3,7 +3,7 @@ import { useState, useCallback, useEffect } from "react";
 import { useAppApi, useAppInfo, useNotify, useNavigate } from "@kirocrew/app-sdk";
 import { Btn, Toggle, Modal } from "@kirocrew/app-sdk/ui";
 import { Users, Hash, TriangleAlert, Plus, Check } from "lucide-react";
-import { u as useBots, a6 as botGroups, d as css, a1 as addBotError, a0 as addBody, a7 as groupError, z as removeFromTeam, a8 as CHAT_TOOLS, a9 as chatToolsSwitch, x as errText, y as impactLines, aa as chatToolsBody, ab as chatToolsError } from "./useBots.mjs";
+import { u as useBots, a9 as botGroups, d as css, a1 as addBotError, a0 as addBody, aa as groupError, z as removeFromTeam, a6 as CHAT_TOOLS, a7 as chatToolsSwitch, x as errText, y as impactLines, a8 as chatToolsBody, ab as chatToolsError } from "./useBots.mjs";
 const BASE = "/api/apps/team-mode";
 function TeamModePanel() {
   const api = useAppApi();

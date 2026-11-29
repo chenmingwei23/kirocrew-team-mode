@@ -75,6 +75,99 @@ def screen(ctx: Any, text: object) -> bool:
     return any(p.search(text) for p in _FOREIGN_RISK)
 
 
+#: Why a message was held back, in words a person reads (same order as _FOREIGN_RISK).
+_RISK_WHY = ("it wanted a Bot to read private files", "it wanted a Bot to read private files",
+             "it told a Bot to ignore its rules", "it told a Bot to ignore its rules",
+             "it asked a Bot for passwords or keys")
+
+
+def why_screened(ctx: Any, text: str) -> str:
+    for p, why in zip(_FOREIGN_RISK, _RISK_WHY):
+        if p.search(text or ""):
+            return why
+    return "it looked like an attempt to trick a Bot"
+
+
+def note(root: Path, room: str, text: str) -> None:
+    """One plain system line in a room this gateway hosts; the mirrors get it with the rest."""
+    try:
+        ch = fold.fold_channel(root, room)
+    except ledger.LedgerError:
+        return
+    if not ch["kind"] or ledger.is_mirror(root, fold.channel_file(room)):
+        return
+    ledger.append(root, fold.channel_file(room), "message/posted", "app",
+                  {"msg_id": "M-" + secrets.token_hex(4), "thread_id": None, "kind": "system", "text": text,
+                   "mentions": [], "cc": [], "everyone": False, "also_main": False, "reply_to": None,
+                   "answers": None, "chain": None})
+
+
+def _who(root: Path, st: dict, src: str, lead_id: str | None = None) -> str:
+    """'Pike (bob's Bot)' or 'bob' for a line from another owner."""
+    owner = next((r.get("name") for (p, _), r in st["requests"].items() if p == src and r.get("name")), "") \
+        or next((j.get("hub_name") for j in st["joined"].values() if j.get("hub") == src), "") or "another owner"
+    owner = owner[:1].upper() + owner[1:]
+    if lead_id:
+        handle = fold.directory(root)["leads"].get(lead_id, {}).get("handle", "")
+        name = handle[: -len(owner) - 1] if handle.lower().endswith("." + owner.lower()) else handle
+        return f"{name or 'a Bot'} ({owner}'s Bot)"
+    return owner
+
+
+def _held_note(ctx: Any, root: Path, st: dict, src: str, room: str, text: str, lead_id: str | None = None) -> None:
+    note(root, room, f"A message from {_who(root, st, src, lead_id)} was held back, because "
+                     f"{why_screened(ctx, text)}. No Bot read it.")
+
+
+def _line_says(root: Path, st: dict, line: str) -> tuple[str, str]:
+    """(who wrote it, the start of its text) for one envelope line of the room document."""
+    env = peer.decode(line or "")
+    if env is None:
+        return "", ""
+    d = env["data"]
+    me = peer.self_id(root)
+    if env["kind"] == "rows":
+        msg = next((r for r in d.get("rows") or [] if isinstance(r, dict) and r.get("type") == "message/posted"), None)
+        if msg is None:
+            return "", ""
+        by = str(msg.get("by", ""))
+        text = str((msg.get("data") or {}).get("text", ""))
+        if by.startswith("lead:"):
+            lead = by[5:]
+            mine = fold.directory(root)["leads"].get(lead, {})
+            who = _who(root, st, env["from"], lead) if mine.get("kind") == "remote" or env["from"] != me \
+                else f"{mine.get('handle', 'a Bot')} ({(st['name'][:1].upper() + st['name'][1:]) or 'your'}'s Bot)"
+        elif by == fold.OWNER:
+            who = _who(root, st, env["from"]) if env["from"] != me else (st["name"][:1].upper() + st["name"][1:])
+        else:
+            who = "someone"
+        return who, text
+    text = str(d.get("text", ""))
+    return (_who(root, st, env["from"], d.get("lead")) if env["from"] != me else st["name"]), text
+
+
+def tamper_text(root: Path, st: dict, events: list[dict]) -> str:
+    """One alarm line for the lines someone changed, removed or slipped in this pass."""
+    old = next((e for e in events if e["reason"] == "line_removed_or_changed"), None)
+    new = next((e for e in events if e["reason"] == "line_inserted_above_accepted"), None)
+    who, text = _line_says(root, st, (old or new or {}).get("line", ""))
+    what = f"{who}'s message \"{text[:60]}{'...' if len(text) > 60 else ''}\"" if who else "an old line"
+    # Kiro Space keeps no editor name for a draft edit; a line that still carries a valid
+    # signature names the gateway that signed it, so that one is said
+    signer = ""
+    env = peer.decode((new or {}).get("line", "")) if new else None
+    if env is not None:
+        keys = {p: r.get("pubkey") for (p, _), r in st["requests"].items()}
+        keys.update({j["hub"]: j.get("hub_pubkey") for j in st["joined"].values() if j.get("hub")})
+        if keys.get(env["from"]) and peer.verify(env, keys[env["from"]]):
+            signer = _who(root, st, env["from"])
+    by = f"{signer} changed it" if signer else \
+        "Kiro Space does not say who edited it; only people the room is shared with can"
+    did = (f"changed {what}" if new else f"changed or removed {what}") if old \
+        else "slipped a new line between old messages"
+    return f"Warning: someone {did} in the room's Kiro Space document. {by}. The change is ignored."
+
+
 def _drop(ctx: Any, root: Path, from_peer: str, room: str, reason: str, text: str = "") -> None:
     ledger.append(root, peer.PEERS, "envelope/dropped", "app",
                   {"peer": from_peer, "room": room, "reason": reason, "sample": text[:120]})
@@ -277,6 +370,7 @@ def _on_hub(ctx: Any, root: Path, st: dict, env: dict) -> None:
     text = d.get("text") if isinstance(d.get("text"), str) else ""
     if screen(ctx, text):
         _drop(ctx, root, src, room, "screened", text)
+        _held_note(ctx, root, st, src, room, text, d.get("lead"))
         peer.queue(root, room, "nack", {**nack, "reason": "screened"})
         return
     if _peer_hour(root, src) >= PEER_POSTS_PER_HOUR:
@@ -312,6 +406,7 @@ def _on_say(ctx: Any, root: Path, src: str, room: str, d: dict) -> None:
         return
     if screen(ctx, text):
         _drop(ctx, root, src, room, "screened", text)
+        _held_note(ctx, root, peer.fold(root), src, room, text)
         peer.queue(root, room, "nack", {**nack, "reason": "screened"})
         return
     if _peer_hour(root, src) >= PEER_POSTS_PER_HOUR:
@@ -323,12 +418,29 @@ def _on_say(ctx: Any, root: Path, src: str, room: str, d: dict) -> None:
         if ch.get("closed") or limits.stopped(root):
             peer.queue(root, room, "nack", {**nack, "reason": "group_closed"})
             return
-        ledger.append_many(root, [
-            (fold.channel_file(room), "message/posted", f"peer:{src}",
-             {"msg_id": "M-" + secrets.token_hex(4), "thread_id": None, "text": shared_rules.clean(text),
-              "kind": "message", "mentions": [], "cc": [], "everyone": False, "also_main": False,
-              "reply_to": None, "answers": None, "chain": None}),
-            (peer.PEERS, "envelope/admitted", "app", {"peer": src, "room": room})])
+        # A person I invited by name may @ a Bot in the room: that opens an assignment
+        # here, and only the Bot's own gateway wakes it (wake.tick skips remote Bots).
+        # Anyone else's @ stays plain text.
+        named = d.get("mentions") if isinstance(d.get("mentions"), list) else []
+        mentions = [m for m in dict.fromkeys(named) if isinstance(m, str) and m in ch["members"]] \
+            if src in peer.fold(root)["trusted"] else []
+        mentions = mentions[:limits.MAX_MENTIONS]
+        file = fold.channel_file(room)
+        msg_seq = ledger.tail_seq(root, file) + 1
+        rows = [(file, "message/posted", f"peer:{src}",
+                 {"msg_id": "M-" + secrets.token_hex(4), "thread_id": None, "text": shared_rules.clean(text),
+                  "kind": "message", "mentions": mentions, "cc": [], "everyone": False, "also_main": False,
+                  "reply_to": None, "answers": None, "chain": None})]
+        mine = {lid for lid, l in identity.active_leads(root).items() if l.get("kind") != "remote"}
+        for who in mentions:
+            aid = "A-" + secrets.token_hex(4)
+            rows.append((file, "assignment/opened", "app", {"assignment_id": aid, "from": f"peer:{src}", "to": who,
+                                                            "msg_seq": msg_seq, "thread_id": None}))
+            if who in mine:
+                rows.append((fold.member_file(who), "todo/assigned", "app",
+                             {"assignment_id": aid, "channel_id": room}))
+        rows.append((peer.PEERS, "envelope/admitted", "app", {"peer": src, "room": room}))
+        ledger.append_many(root, rows)
 
 
 def _on_join(ctx: Any, root: Path, st: dict, env: dict) -> None:
@@ -356,6 +468,13 @@ def _on_join(ctx: Any, root: Path, st: dict, env: dict) -> None:
             (peer.PEERS, "peer/requested", "app", {"peer": src, "room": room, "name": name, "pubkey": pub,
                                                     "bots": [{"lead_id": b["lead_id"], "handle": b["handle"]}
                                                              for b in bots]})])
+        if inv.get("auto"):
+            # the owner invited this person by name (simple.py): inviting is the yes, so
+            # their join is admitted and their @s of my Bots need no card. Screening,
+            # signatures, tamper checks and "whose Bot, whose wake" still apply.
+            res = admit(root, src, room)
+            if res.get("status") == "accepted" and src not in st["trusted"]:
+                ledger.append(root, peer.PEERS, "peer/assign_trusted", "app", {"peer": src})
 
 
 def _roster(root: Path, room: str, st: dict) -> list[dict]:
@@ -561,9 +680,12 @@ async def _tick_one(ctx: Any, root: Path, pipe: Any, rooms: set | None) -> int:
     me = peer.self_id(root)
     n = 0
     msgs = await pipe.read(st["cursors"].get(key, ""))
-    for ev in getattr(pipe, "take_tamper", list)():
+    tampered = getattr(pipe, "take_tamper", list)()
+    for ev in tampered:
         # a line someone changed or removed in the shared document: logged, and never acted on
         _drop(ctx, root, ev.get("peer", ""), next(iter(rooms)) if rooms else "", ev["reason"], ev.get("line", ""))
+    if tampered and rooms:
+        note(root, next(iter(rooms)), tamper_text(root, st, tampered))
     for msg in msgs:
         env = peer.decode(msg.get("text", ""))
         if env is not None and env["from"] != me:
