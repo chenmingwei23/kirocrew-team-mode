@@ -93,6 +93,13 @@ def test_room_invite_join_talk_and_remove(tmp_path, monkeypatch):
     assert simple.remove_person(s.a, room, f"peer:{peer.self_id(s.b)}")["status"] == "accepted"
     s.run()
     assert s.pike not in fold.fold_channel(s.a, room)["members"]
+    simple._run_scan(set())
+    assert simple.invites_for_me(s.b, peer.fold(s.b)) == []  # the used invite does not come back
+    simple.invite(s.a, room, "bob")  # a new invite lets him back in
+    simple._run_scan(set())
+    assert simple.join(s.b, room, [s.pike])["status"] == "accepted"
+    s.run()
+    assert s.pike in fold.fold_channel(s.a, room)["members"]
 
 
 def test_an_uninvited_persons_at_is_text_only(tmp_path, monkeypatch):

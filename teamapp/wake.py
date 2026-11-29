@@ -355,9 +355,14 @@ def check_unanswered(root: Path, now: float) -> int:
     with ledger.transaction(root):
         members = {lid: fold.fold_member(root, lid) for lid in identity.active_leads(root)}
         names = fold.handles(root)
+        from . import peer
+        pst = peer.fold(root)
+        people = {f"peer:{p}": r.get("name", "") for (p, _), r in pst["requests"].items()}
 
         def nm(who: str) -> str:  # people read this line: handles, never L-/A- ids (video round 2, S21)
-            return "Owner" if who == fold.OWNER else names.get(who, "a member")
+            if who == fold.OWNER:
+                return pst["name"] or "Owner"
+            return people.get(who) or names.get(who, "a member")
         for cid in fold.list_channels(root):
             if ledger.is_mirror(root, fold.channel_file(cid)):
                 continue  # the host marks late answers in a cross-owner group

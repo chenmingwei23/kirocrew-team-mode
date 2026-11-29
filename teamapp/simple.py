@@ -91,6 +91,7 @@ def _kick_scan(known: set[str]) -> None:
 def invites_for_me(root: Path, st: dict) -> list[dict]:
     """Invites another owner wrote for me into a room document I can open."""
     me_id = peer.self_id(root) if st["name"] else ""
+    taken = {r["data"].get("invite") for r in ledger.read(root, peer.PEERS) if r["type"] == "invite/taken"}
     out = {}
     for doc, parsed in _scan["docs"].items():
         for inv in parsed["invites"]:
@@ -98,12 +99,13 @@ def invites_for_me(root: Path, st: dict) -> list[dict]:
                 body = peer.read_invite(inv["code"])
             except peer.PeerError:
                 continue
-            if body["hub"] == me_id or body["room"] in st["hosted"] or body["room"] in st["joined"]:
+            if body["hub"] == me_id or body["room"] in st["hosted"] or peer.mirror_open(st, body["room"]):
                 continue
-            if body["expires"] < time.time() or not _same_person(body.get("for", ""), _scan["whoami"]):
+            if body["expires"] < time.time() or not _same_person(body.get("for", ""), _scan["whoami"]) \
+                    or body["invite"] in taken:
                 continue
             out[body["room"]] = {"room": body["room"], "title": body["title"], "from": body["hub_name"],
-                                 "doc": doc, "code": inv["code"]}
+                                 "doc": doc, "code": inv["code"], "invite": body["invite"]}
     return list(out.values())
 
 
@@ -170,7 +172,8 @@ def view(root: Path) -> dict:
         rooms.append({"id": cid, "title": ch["title"], "host": is_host, "state": state, "doc": doc,
                       "host_name": me_name if is_host else (joined or {}).get("hub_name", ""),
                       "people": people, "bots": bots, "invited": invited})
-    _kick_scan(set(st["docs"].values()))
+    # rooms I am in need no invite scan; a room I was taken out of does (a new invite)
+    _kick_scan({d for r, d in st["docs"].items() if r in st["hosted"] or peer.mirror_open(st, r)})
     return {"name": me_name, "ks_ready": pipe_kirospace.find_ks() is not None,
             "ks_user": _scan["whoami"], "rooms": rooms, "invites": invites_for_me(root, st),
             "people": {f"peer:{p}": n for p, n in names.items()}}
@@ -236,6 +239,8 @@ def join(root: Path, room: str, bots: list[str]) -> dict:
     if not st["name"]:
         raise SimpleError("need_name")
     res = crossowner.join(root, inv["code"], bots)
+    # an invite works once: after being taken out, only a new one shows a Join card
+    ledger.append(root, peer.PEERS, "invite/taken", "owner", {"invite": inv["invite"]})
     return {**res, "doc": inv["doc"]}
 
 

@@ -20,8 +20,12 @@ export function speaker(by, room, leads, people) {
   if (typeof by === 'string' && by.startsWith('L-')) {
     const b = (room?.bots || []).find((x) => x.lead_id === by)
     if (b) return { kind: 'bot', name: b.name, owner: b.owner, mine: b.mine }
+    // a Bot that has left the room: its owner is me, or the person its gateway belongs to
     const l = leads?.get?.(by)
-    return { kind: 'bot', name: l?.handle || 'Bot', owner: '' }
+    const remote = l?.kind === 'remote'
+    const owner = remote ? (people?.[`peer:${l.peer}`] || '') : ((room?.people || []).find((p) => p.you)?.name || '')
+    const name = remote && owner && l.handle?.endsWith(`.${owner}`) ? l.handle.slice(0, -owner.length - 1) : (l?.handle || 'Bot')
+    return { kind: 'bot', name, owner, mine: !remote }
   }
   return { kind: 'app', name: 'Team Mode' }
 }

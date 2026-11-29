@@ -15,6 +15,7 @@ import { WORK, botLine, errorText, speaker, steps } from './simpleModel.js'
 
 const BASE = '/api/apps/team-mode'
 const DOC = 'https://space.kiro.aws.dev/artifact/'
+const HIDE_KEY = 'kirocrew.team-mode.hidden-invites'
 
 function useSimple(api) {
   const [v, setV] = useState(null)
@@ -62,13 +63,17 @@ function Rooms({ v, api, reload }) {
   }, [notify, reload, poll])
 
   const leads = useMemo(() => leadIndex(state), [state])
-  const blank = rooms.length === 0 && v.invites.length === 0
+  // "Not now" hides an invite on this browser only; it stays in the room document
+  const [hidden, setHidden] = useState(() => { try { return JSON.parse(localStorage.getItem(HIDE_KEY) || '[]') } catch { return [] } })
+  const hide = (id) => { const next = [...hidden, id]; setHidden(next); try { localStorage.setItem(HIDE_KEY, JSON.stringify(next)) } catch { /* private mode */ } }
+  const invites = v.invites.filter((i) => !hidden.includes(i.invite))
+  const blank = rooms.length === 0 && invites.length === 0
   return (
     <div className="tms-body">
       <nav className="tms-rail" aria-label="Rooms">
         <div className="tms-brand">Team Mode</div>
-        {v.invites.map((inv) => <InviteCard key={inv.room} inv={inv} v={v} bots={bots} api={api} act={act} busy={busy}
-          onJoined={() => setCurrent(inv.room)} />)}
+        {invites.map((inv) => <InviteCard key={inv.room} inv={inv} v={v} bots={bots} api={api} act={act} busy={busy}
+          onJoined={() => setCurrent(inv.room)} onHide={() => hide(inv.invite)} />)}
         {rooms.length > 0 && <div className="tms-sec">Rooms</div>}
         {rooms.map((r) => (
           <button key={r.id} className="tms-room" aria-current={r.id === current && !making} onClick={() => { setCurrent(r.id); setMaking(false) }}>
@@ -188,7 +193,7 @@ async function grantTools(api, crews) {
   const view = await api.get(CHAT_TOOLS)
   if (!chatToolsSwitch(view, '').approved) return
   let body = { bots: Array.isArray(view?.bots) ? view.bots : [] }
-  for (const c of crews) if (!body.bots.includes(c)) body = chatToolsBody(body, c, true)
+  for (const c of crews) if (c && !body.bots.includes(c)) body = chatToolsBody(body, c, true)
   await api.put(CHAT_TOOLS, body)
 }
 
@@ -198,7 +203,7 @@ function BotsStep({ room, bots, busy, act, api, done, now }) {
   const go = async () => {
     const rows = bots.filter((b) => picked.includes(b.bot))
     const r = await act(async () => {
-      await grantTools(api, rows.map((b) => b.bot))
+      await grantTools(api, rows.map((b) => b.slug))
       return api.post(`${BASE}/simple/rooms/${room.id}/bots`, { add: rows.map(addBody) })
     }, 'Bots added')
     if (r) setPicked([])
@@ -215,21 +220,22 @@ function BotsStep({ room, bots, busy, act, api, done, now }) {
   )
 }
 
-function InviteCard({ inv, v, bots, api, act, busy, onJoined }) {
+function InviteCard({ inv, v, bots, api, act, busy, onJoined, onHide }) {
   const [picked, setPicked] = useState([])
   const [name, setName] = useState(v.name || v.ks_user || '')
   useEffect(() => { if (!picked.length && bots?.length) setPicked([bots.find((b) => b.slot_key)?.bot].filter(Boolean)) }, [bots]) // eslint-disable-line react-hooks/exhaustive-deps
   const go = async () => {
     const rows = (bots || []).filter((b) => picked.includes(b.bot))
     const r = await act(async () => {
-      await grantTools(api, rows.map((b) => b.bot))
+      await grantTools(api, rows.map((b) => b.slug))
       return api.post(`${BASE}/simple/rooms/${inv.room}/join`, { bots: rows.map(addBody), ...(v.name ? {} : { name: name.trim() }) })
     }, `You joined ${inv.title}`)
     if (r) onJoined()
   }
   return (
     <div className="tms-invite" data-testid="tms-invite-card">
-      <div className="tms-invite-say"><b>{inv.from}</b> invited you to <b>{inv.title}</b>.</div>
+      <div className="tms-invite-say"><b>{inv.from}</b> invited you to <b>{inv.title}</b>.
+        <button className="tms-x" style={{ float: 'right' }} aria-label="Not now" title="Not now" onClick={onHide}><X size={14} /></button></div>
       {!v.name && <label className="tms-field"><span>Your name</span>
         <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="bob" data-testid="tms-join-name" /></label>}
       <div className="tms-hint">Your Bots that come along:</div>
@@ -301,7 +307,7 @@ function Messages({ folded, room, leads, people }) {
     <div className="tms-scroll" ref={ref} data-testid="tms-messages">
       {count === 0 && <div className="tm-empty">No messages yet. Say hi, and type @ to call a Bot.</div>}
       {folded.main.map((m) => {
-        const who = speaker(m.rawBy || m.by, room, leads, people)
+        const who = speaker(m.by, room, leads, people)
         if (who.kind === 'app' || m.kind === 'system' || m.kind === 'pause') {
           return <div key={m.seq} className="tms-note" role="note">{m.text}</div>
         }

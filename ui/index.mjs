@@ -3352,7 +3352,10 @@ function speaker(by, room, leads, people) {
     const b = (room?.bots || []).find((x) => x.lead_id === by);
     if (b) return { kind: "bot", name: b.name, owner: b.owner, mine: b.mine };
     const l = leads?.get?.(by);
-    return { kind: "bot", name: l?.handle || "Bot", owner: "" };
+    const remote = l?.kind === "remote";
+    const owner = remote ? people?.[`peer:${l.peer}`] || "" : (room?.people || []).find((p) => p.you)?.name || "";
+    const name2 = remote && owner && l.handle?.endsWith(`.${owner}`) ? l.handle.slice(0, -owner.length - 1) : l?.handle || "Bot";
+    return { kind: "bot", name: name2, owner, mine: !remote };
   }
   return { kind: "app", name: "Team Mode" };
 }
@@ -3391,6 +3394,7 @@ function errorText(err) {
 const WORK = { open: "Waiting", asked: "Has a question", taken: "Working", declined: "Said no", closed: "Done", unanswered: "No answer" };
 const BASE = "/api/apps/team-mode";
 const DOC = "https://space.kiro.aws.dev/artifact/";
+const HIDE_KEY = "kirocrew.team-mode.hidden-invites";
 function useSimple(api) {
   const [v, setV] = useState(null);
   const [error, setError] = useState("");
@@ -3448,11 +3452,27 @@ function Rooms({ v, api, reload }) {
     }
   }, [notify, reload, poll]);
   const leads = useMemo(() => leadIndex(state), [state]);
-  const blank = rooms.length === 0 && v.invites.length === 0;
+  const [hidden, setHidden] = useState(() => {
+    try {
+      return JSON.parse(localStorage.getItem(HIDE_KEY) || "[]");
+    } catch {
+      return [];
+    }
+  });
+  const hide = (id) => {
+    const next = [...hidden, id];
+    setHidden(next);
+    try {
+      localStorage.setItem(HIDE_KEY, JSON.stringify(next));
+    } catch {
+    }
+  };
+  const invites = v.invites.filter((i) => !hidden.includes(i.invite));
+  const blank = rooms.length === 0 && invites.length === 0;
   return /* @__PURE__ */ jsxs("div", { className: "tms-body", children: [
     /* @__PURE__ */ jsxs("nav", { className: "tms-rail", "aria-label": "Rooms", children: [
       /* @__PURE__ */ jsx("div", { className: "tms-brand", children: "Team Mode" }),
-      v.invites.map((inv) => /* @__PURE__ */ jsx(
+      invites.map((inv) => /* @__PURE__ */ jsx(
         InviteCard,
         {
           inv,
@@ -3461,7 +3481,8 @@ function Rooms({ v, api, reload }) {
           api,
           act,
           busy,
-          onJoined: () => setCurrent(inv.room)
+          onJoined: () => setCurrent(inv.room),
+          onHide: () => hide(inv.invite)
         },
         inv.room
       )),
@@ -3637,7 +3658,7 @@ async function grantTools(api, crews) {
   const view = await api.get(CHAT_TOOLS);
   if (!chatToolsSwitch(view, "").approved) return;
   let body = { bots: Array.isArray(view?.bots) ? view.bots : [] };
-  for (const c of crews) if (!body.bots.includes(c)) body = chatToolsBody(body, c, true);
+  for (const c of crews) if (c && !body.bots.includes(c)) body = chatToolsBody(body, c, true);
   await api.put(CHAT_TOOLS, body);
 }
 function BotsStep({ room, bots, busy, act, api, done, now }) {
@@ -3646,7 +3667,7 @@ function BotsStep({ room, bots, busy, act, api, done, now }) {
   const go = async () => {
     const rows = bots.filter((b) => picked.includes(b.bot));
     const r = await act(async () => {
-      await grantTools(api, rows.map((b) => b.bot));
+      await grantTools(api, rows.map((b) => b.slug));
       return api.post(`${BASE}/simple/rooms/${room.id}/bots`, { add: rows.map(addBody) });
     }, "Bots added");
     if (r) setPicked([]);
@@ -3663,7 +3684,7 @@ function BotsStep({ room, bots, busy, act, api, done, now }) {
     ] })
   ] });
 }
-function InviteCard({ inv, v, bots, api, act, busy, onJoined }) {
+function InviteCard({ inv, v, bots, api, act, busy, onJoined, onHide }) {
   const [picked, setPicked] = useState([]);
   const [name2, setName] = useState(v.name || v.ks_user || "");
   useEffect(() => {
@@ -3672,7 +3693,7 @@ function InviteCard({ inv, v, bots, api, act, busy, onJoined }) {
   const go = async () => {
     const rows = (bots || []).filter((b) => picked.includes(b.bot));
     const r = await act(async () => {
-      await grantTools(api, rows.map((b) => b.bot));
+      await grantTools(api, rows.map((b) => b.slug));
       return api.post(`${BASE}/simple/rooms/${inv.room}/join`, { bots: rows.map(addBody), ...v.name ? {} : { name: name2.trim() } });
     }, `You joined ${inv.title}`);
     if (r) onJoined();
@@ -3682,7 +3703,8 @@ function InviteCard({ inv, v, bots, api, act, busy, onJoined }) {
       /* @__PURE__ */ jsx("b", { children: inv.from }),
       " invited you to ",
       /* @__PURE__ */ jsx("b", { children: inv.title }),
-      "."
+      ".",
+      /* @__PURE__ */ jsx("button", { className: "tms-x", style: { float: "right" }, "aria-label": "Not now", title: "Not now", onClick: onHide, children: /* @__PURE__ */ jsx(X, { size: 14 }) })
     ] }),
     !v.name && /* @__PURE__ */ jsxs("label", { className: "tms-field", children: [
       /* @__PURE__ */ jsx("span", { children: "Your name" }),
@@ -3772,7 +3794,7 @@ function Messages({ folded, room, leads, people }) {
   return /* @__PURE__ */ jsxs("div", { className: "tms-scroll", ref, "data-testid": "tms-messages", children: [
     count === 0 && /* @__PURE__ */ jsx("div", { className: "tm-empty", children: "No messages yet. Say hi, and type @ to call a Bot." }),
     folded.main.map((m) => {
-      const who = speaker(m.rawBy || m.by, room, leads, people);
+      const who = speaker(m.by, room, leads, people);
       if (who.kind === "app" || m.kind === "system" || m.kind === "pause") {
         return /* @__PURE__ */ jsx("div", { className: "tms-note", role: "note", children: m.text }, m.seq);
       }

@@ -554,6 +554,8 @@ function botRows(members, workspaces, workersBySlot) {
       handle: botHandle(m),
       name: String(m.display_name || "").trim() || m.name,
       bot: m.name,
+      // the host's per-app Bot list (bot-grants) names a Bot by this lower-case key
+      slug: String(m.slug || m.name || "").toLowerCase(),
       slot_key: slot,
       session_label: slot ? `dashboard:${slot}` : "",
       project,
