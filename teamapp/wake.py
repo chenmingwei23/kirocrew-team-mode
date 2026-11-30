@@ -544,7 +544,8 @@ async def tick(ctx: Any, root: Path, now: float | None = None) -> dict:
         if skip and skippable:
             ledger.append(root, fold.member_file(lead_id), "wake/skipped", "app",
                           {"reason": skip, "upto": decision["upto"], "brief_id": brief_id,
-                           "reasons": decision.get("reasons", [])}, now=now)
+                           "reasons": decision.get("reasons", []),
+                           "rooms": [c["channel_id"] for c in decision["summary"]["channels"]]}, now=now)
             continue
         if not limits.charge_wake(root, lead_id, now):
             break  # the token budget is spent: control/stopped is written

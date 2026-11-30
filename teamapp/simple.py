@@ -125,10 +125,11 @@ def _bot_name(lead: dict, owner: str) -> str:
     return handle
 
 
-def _not_woken(root: Path, lead_id: str, n: int = 3) -> list[dict]:
-    """The newest times the secretary chose not to wake this Bot: ``[{ts, why}]``."""
+def _not_woken(root: Path, lead_id: str, room: str, n: int = 3) -> list[dict]:
+    """The newest times the secretary chose not to wake this Bot for ``room``: ``[{ts, why}]``."""
     from . import secretary
-    rows = [r for r in ledger.read(root, fold.member_file(lead_id)) if r["type"] == secretary.SKIPPED]
+    rows = [r for r in ledger.read(root, fold.member_file(lead_id))
+            if r["type"] == secretary.SKIPPED and room in (r["data"].get("rooms") or r["data"].get("upto") or {})]
     return [{"ts": r["ts"], "why": secretary.SKIP_WHY.get(r["data"].get("reason"), "nothing new for it")}
             for r in rows[-n:]][::-1]
 
@@ -178,7 +179,7 @@ def view(root: Path) -> dict:
             bots.append({"lead_id": lid, "name": _bot_name(lead, owner),
                          "owner": owner or ("Guest" if remote else "You"),
                          "owner_id": f"peer:{lead['peer']}" if remote else fold.OWNER, "mine": not remote,
-                         "not_woken": [] if remote else _not_woken(root, lid)})
+                         "not_woken": [] if remote else _not_woken(root, lid, cid)})
         invited = []
         if is_host:
             for inv in st["invites"].values():

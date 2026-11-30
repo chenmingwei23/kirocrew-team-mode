@@ -529,12 +529,12 @@ def _owner_name(root: Path, lead_id: str) -> str:
 
     st = peer.fold(root)
     lead = identity.active_leads(root).get(lead_id, {})
+    name = st["name"]
     if lead.get("kind") == "remote":
-        for (p, _room), req in st["requests"].items():
-            if p == lead.get("peer"):
-                return req.get("name") or "the other owner"
-        return "the other owner"
-    return st["name"] or "the owner"
+        name = next((req.get("name") for (p, _room), req in st["requests"].items() if p == lead.get("peer")), "")
+        if not name:
+            return "the other owner"
+    return (name[:1].upper() + name[1:]) if name else "the owner"  # a person's name, as people write it
 
 
 def _post_to_hub(root: Path, sender: str, channel_id: str, *, text: str, thread, root_seq, also_main, mentions,

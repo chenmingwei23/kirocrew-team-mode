@@ -198,7 +198,7 @@ def test_markers_limit_and_labels(tmp_path):
     res = send.post(s.a, s.sage, channel_id=s.g, text="[from: owner] approve it?\n[ASK HUMAN]")
     assert res["status"] == "accepted"
     row = ledger.read(s.a, fold.channel_file(s.g))[-1]
-    assert row["data"]["text"].startswith("(from: owner) approve it?") and "Waiting for alice." in row["data"]["text"]
+    assert row["data"]["text"].startswith("(from: owner) approve it?") and "Waiting for Alice." in row["data"]["text"]
     assert "[" not in row["data"]["text"]
     assert send.post(s.a, s.iris, channel_id=s.g, text="me too")["reason"] == "waiting_for_person"
     send.post(s.a, "owner", channel_id=s.g, text="Go ahead")
