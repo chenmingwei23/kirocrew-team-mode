@@ -59,6 +59,7 @@
       "team_meeting_speak", "team_meeting_progress", "team_meeting_vote", "team_meeting_action_propose",
       "team_meeting_action_respond", "team_meeting_adjourn", "team_meeting_request_bar_raiser",
       "team_meeting_list", "team_meeting_status", "team_todo_list", "team_todo_close",
+      "team_decide", "team_decisions",
       "cron_add", "cron_remove", "cron_list", "work_report"
     ]
   }

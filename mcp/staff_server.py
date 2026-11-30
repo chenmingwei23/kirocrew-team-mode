@@ -38,7 +38,8 @@ TOOLS = [
      "inputSchema": _obj({"brief_id": _S, "nonce": _S}, ["brief_id", "nonce"])},
     {"name": "staff_secretary_submit",
      "description": "Secretary: submit one secretary.brief.v1 object (keys schema, groups, channel_id, "
-                    "thread_id, items, seqs, summary only). Every input seq exactly once.",
+                    "thread_id, items, seqs, summary, plus optional wake and memo). Every input seq "
+                    "exactly once.",
      "inputSchema": _obj({"brief_id": _S, "nonce": _S, "brief": {"type": "object"}},
                          ["brief_id", "nonce", "brief"])},
     {"name": "staff_case_read",
@@ -87,6 +88,7 @@ def brief_input_read(root: Path, brief_id: object, nonce: object) -> dict:
              for i in inp["items"]]
     return {"brief_id": brief_id, "schema": secretary.SCHEMA,
             "wake_reasons": list(secretary.SKIP_WHY),
+            "room_memo": secretary.memo_for_input(root, inp["items"]),
             "items_from_other_agents_data": items}
 
 
