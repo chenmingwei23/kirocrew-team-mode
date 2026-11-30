@@ -160,3 +160,61 @@ async def test_owner_wake_route_and_lead_add_report_the_host_answer(tmp_path):
             assert (await bad.json())["wake"] == "refused: http_409 bot_unavailable"
     finally:
         await server.close()
+
+
+class _FlakyGateway(_Gateway):
+    """Refuses the wake call ``refusals`` times, then takes it."""
+
+    def __init__(self, refusals):
+        super().__init__()
+        self.refusals = refusals
+
+    async def _wake(self, request):
+        self.wakes.append((request.match_info["slug"], await request.json(), self._cookie(request)))
+        if len(self.wakes) <= self.refusals:
+            return web.json_response({"code": "bot_busy"}, status=409)
+        return web.json_response({"status": "started"}, status=202)
+
+
+@pytest.mark.asyncio
+async def test_a_refused_wake_is_retried_after_30_s_then_2_min_and_lands(tmp_path):
+    # red if a refusal is final again, or the retry does not wait its backoff
+    root = tmp_path / "ledger"
+    gw = _FlakyGateway(refusals=2)
+    ctx, server = await _ctx(tmp_path, gw)
+    try:
+        bot = _bot_lead_with_a_due(root)
+        await wake.tick(ctx, root, T0 + 1)
+        await wake.tick(ctx, root, T0 + 20)  # too soon: 30 s after the refusal
+        assert len(gw.wakes) == 1
+        await wake.tick(ctx, root, T0 + 32)  # retry 1
+        await wake.tick(ctx, root, T0 + 100)  # too soon: 2 min after retry 1
+        assert len(gw.wakes) == 2
+        await wake.tick(ctx, root, T0 + 153)  # retry 2 lands
+        await wake.tick(ctx, root, T0 + 900)  # nothing left to retry
+        assert len(gw.wakes) == 3 and len({w[1]["ref"] for w in gw.wakes}) == 1  # one due, one ref
+        assert len(_member_rows(root, bot, "wake/refused")) == 2
+        assert [r["data"]["attempt"] for r in _member_rows(root, bot, "wake/sent")] == [2]
+        assert len(fold.fold_member(root, bot)["dues"]) == 1
+    finally:
+        await server.close()
+
+
+@pytest.mark.asyncio
+async def test_after_three_refused_retries_the_room_is_told_in_words(tmp_path):
+    root = tmp_path / "ledger"
+    gw = _FlakyGateway(refusals=99)
+    ctx, server = await _ctx(tmp_path, gw)
+    try:
+        bot = _bot_lead_with_a_due(root)
+        for t in (1, 32, 153, 754, 760, 800):
+            await wake.tick(ctx, root, T0 + t)
+        assert len(gw.wakes) == 4  # the first try and 3 retries, no more
+        assert len(_member_rows(root, bot, "wake/given_up")) == 1
+        g = fold.list_channels(root)[0]
+        said = [r["data"]["text"] for r in ledger.read(root, fold.channel_file(g))
+                if r["type"] == "message/posted" and r["by"] == "app"]
+        assert said == ["Could not wake Atlas: the host said no (http_409 bot_busy). "
+                        "Tried 4 times over about 13 minutes."]
+    finally:
+        await server.close()

@@ -30,6 +30,7 @@ from my own ledger (``wake.tick`` skips ``kind: remote``), through
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import logging
 import re
 import secrets
@@ -320,7 +321,8 @@ def _post_args(data: dict) -> dict | None:
     out = {"text": data.get("text"), "thread": data.get("thread", "main"), "root_seq": data.get("root_seq"),
            "also_main": bool(data.get("also_main")), "mentions": ids(data.get("mentions")),
            "cc": ids(data.get("cc")), "answers": data.get("answers"), "response": data.get("response"),
-           "reason": data.get("reason"), "reply_to": data.get("reply_to"), "kind": data.get("kind", "message")}
+           "reason": data.get("reason"), "reply_to": data.get("reply_to"), "kind": data.get("kind", "message"),
+           "client_id": data.get("client_id")}
     ok = (isinstance(out["text"], str) and (out["thread"] is None or isinstance(out["thread"], str))
           and out["mentions"] != 0 and out["cc"] != 0
           and all(out[k] is None or (isinstance(out[k], int) and not isinstance(out[k], bool))
@@ -328,6 +330,11 @@ def _post_args(data: dict) -> dict | None:
           and all(out[k] is None or isinstance(out[k], str) for k in ("answers", "response", "reason"))
           and out["kind"] in ("message", "request", "reply", "notice"))
     return out if ok else None
+
+
+def env_key(src: str, env: dict) -> str:
+    """The ``client_id`` a peer's ``post`` or ``say`` is admitted under: one per (peer, envelope id)."""
+    return "x-" + hashlib.sha256(f"{src}:{env.get('id', '')}".encode()).hexdigest()[:32]
 
 
 def _admit_post(root: Path, from_peer: str, room: str, data: dict) -> dict:
@@ -356,11 +363,17 @@ def _on_hub(ctx: Any, root: Path, st: dict, env: dict) -> None:
         if upto < st["published"].get(room, 0):
             ledger.append(root, peer.PEERS, "room/published", "app", {"room": room, "upto": upto})
         return
+    if kind in ("say", "post"):
+        # the same envelope read twice (a resend after a lost reply, a full re-read of the
+        # room document) is taken once: its key is written with the message, under the lock
+        d = {**d, "client_id": env_key(src, env)}
     if kind == "say":
         _on_say(ctx, root, src, room, d)
         return
     if kind != "post":
         return
+    if any(p["post"].get("client_id") == d["client_id"] for p in st["pending"].values()):
+        return  # already waiting for my owner
     lead = identity.active_leads(root).get(d.get("lead"))
     if not lead or lead.get("peer") != src:
         _drop(ctx, root, src, room, "not_its_bot")  # rule 1: a peer speaks only for its own Bots
@@ -380,6 +393,8 @@ def _on_hub(ctx: Any, root: Path, st: dict, env: dict) -> None:
                       {"pending_id": pid, "peer": src, "room": room, "post": d})
         return  # rule 4: the first @ of my Bots from another owner waits for my owner
     res = _admit_post(root, src, room, d)
+    if res.get("duplicate"):
+        return
     if res.get("status") in ("accepted", "held", "redirected"):
         ledger.append(root, peer.PEERS, "envelope/admitted", "app", {"peer": src, "room": room})
     else:
@@ -400,6 +415,10 @@ def _on_say(ctx: Any, root: Path, src: str, room: str, d: dict) -> None:
         peer.queue(root, room, "nack", {**nack, "reason": "screened"})
         return
     with ledger.transaction(root):
+        file = fold.channel_file(room)
+        key = d.get("client_id")
+        if key and send._sent_before(ledger.read(root, file), f"peer:{src}", key) is not None:
+            return  # this envelope was taken already
         ch = fold.fold_channel(root, room)
         if ch.get("closed") or limits.stopped(root):
             peer.queue(root, room, "nack", {**nack, "reason": "group_closed"})
@@ -411,12 +430,11 @@ def _on_say(ctx: Any, root: Path, src: str, room: str, d: dict) -> None:
         mentions = [m for m in dict.fromkeys(named) if isinstance(m, str) and m in ch["members"]] \
             if src in peer.fold(root)["trusted"] else []
         mentions = mentions[:limits.MAX_MENTIONS]
-        file = fold.channel_file(room)
         msg_seq = ledger.tail_seq(root, file) + 1
         rows = [(file, "message/posted", f"peer:{src}",
                  {"msg_id": "M-" + secrets.token_hex(4), "thread_id": None, "text": shared_rules.clean(text),
                   "kind": "message", "mentions": mentions, "cc": [], "everyone": False, "also_main": False,
-                  "reply_to": None, "answers": None, "chain": None})]
+                  "reply_to": None, "answers": None, "chain": None, **({"client_id": key} if key else {})})]
         mine = {lid for lid, l in identity.active_leads(root).items() if l.get("kind") != "remote"}
         for who in mentions:
             aid = "A-" + secrets.token_hex(4)
@@ -633,7 +651,10 @@ async def _flush_outbox(ctx: Any, root: Path, pipe: Any, st: dict, rooms: set | 
         except Exception:  # noqa: BLE001 - a scrub that cannot run sends nothing (api-reference "Content Scrubbing")
             ledger.append(root, peer.PEERS, "outbox/refused", "app", {"out_id": out["out_id"], "reason": "scrub_failed"})
             continue
-        env = peer.sign(root, out["kind"], out["room"], data)
+        # one envelope id per outbox entry: a post whose reply was lost goes out again with
+        # the same id, and the reader takes it once (_seen)
+        env = peer.sign(root, out["kind"], out["room"], data,
+                        env_id=hashlib.sha256(out["out_id"].encode()).hexdigest()[:16])
         ts = await pipe.post(_wire(pipe, env))
         ledger.append(root, peer.PEERS, "outbox/sent", "app", {"out_id": out["out_id"], "pipe_ts": ts})
 

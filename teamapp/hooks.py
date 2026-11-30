@@ -188,12 +188,12 @@ async def _group_members(request, ctx, root):
 async def _message(request, ctx, root):
     body = await _body(request)
     _only(body, {"channel_id", "to", "thread", "root_seq", "text", "mentions", "cc", "everyone",
-                 "reply_to", "kind"})
+                 "reply_to", "kind", "client_id"})
     return _result(send.post(root, "owner", text=body.get("text"), channel_id=body.get("channel_id"),
                              to=body.get("to"), thread=body.get("thread", "main"), root_seq=body.get("root_seq"),
                              mentions=body.get("mentions"), cc=body.get("cc"),
                              everyone=bool(body.get("everyone")), reply_to=body.get("reply_to"),
-                             kind=body.get("kind", "message")))
+                             kind=body.get("kind", "message"), client_id=body.get("client_id")))
 
 
 @_owner("cases.answer")

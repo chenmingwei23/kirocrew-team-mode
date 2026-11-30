@@ -315,3 +315,46 @@ def test_remove_peer_and_scrub_outbound(tmp_path):
     _pass((s.ca, s.cb), (s.a, s.b), s.pipe)
     assert s.rivet not in fold.fold_channel(s.a, s.g)["members"]
     assert send.post(s.b, s.rivet, channel_id=s.g, text="still here?")["reason"] == "group_closed"
+
+
+class LossyPipe(Pipe):
+    """A pipe whose first post goes through but whose answer is lost (the network drops)."""
+
+    def __init__(self):
+        super().__init__()
+        self.lose_next = False
+
+    async def post(self, text):
+        ts = await super().post(text)
+        if self.lose_next:
+            self.lose_next = False
+            raise ConnectionError("network dropped after the write")
+        return ts
+
+
+def test_a_resent_envelope_and_a_reread_document_post_once(tmp_path):
+    # red if envelopes get a fresh id on resend or the hub stops keying posts by envelope id
+    s = _setup(tmp_path)
+    lossy = LossyPipe()
+    lossy.msgs = s.pipe.msgs
+    s.pipe = lossy
+    _admit(s)
+    res = send.post(s.b, s.rivet, channel_id=s.g, text="Release notes look fine", client_id="c-1")
+    again = send.post(s.b, s.rivet, channel_id=s.g, text="Release notes look fine", client_id="c-1")
+    assert again["duplicate"] and again["out_id"] == res["out_id"]  # a Bot's retry queues nothing new
+    lossy.lose_next = True
+    try:
+        _run(crossowner.tick(s.cb, s.b, lossy))
+    except ConnectionError:
+        pass
+    _pass((s.ca, s.cb), (s.a, s.b), lossy)  # B sends the same outbox entry again
+    ids = [peer.decode(m["text"])["id"] for m in lossy.msgs
+           if (peer.decode(m["text"]) or {}).get("kind") == "post"]
+    assert len(ids) == 2 and len(set(ids)) == 1  # the envelope went out twice, with one id
+    # the hub reads the whole document again from the start, as after a reconnect
+    ledger.append(s.a, peer.PEERS, "pipe/cursor", "app", {"ts": "0"})
+    _pass((s.ca, s.cb), (s.a, s.b), lossy)
+    for root in (s.a, s.b):
+        texts = [r["data"]["text"] for r in ledger.read(root, fold.channel_file(s.g))
+                 if r["type"] == "message/posted" and r["data"].get("text") == "Release notes look fine"]
+        assert texts == ["Release notes look fine"]
