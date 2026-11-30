@@ -111,29 +111,17 @@ def test_state_carries_the_same_rule(tmp_path):
 # --------------------------------------------------------------------------- notice
 
 
-def test_notice_wakes_nobody_is_no_hop_and_rides_the_brief(tmp_path):
+def test_notice_wakes_nobody_and_rides_the_brief(tmp_path):
     (a, b, c), g = _setup(tmp_path)
     assert send.post(tmp_path, a, channel_id=g, text="missing repro", kind="notice", mentions=[b],
                      now=T0)["reason"] == "notice_names_nobody"
     r = send.post(tmp_path, a, channel_id=g, text="I am missing the repro report.", kind="notice", now=T0)
-    assert r["status"] == "accepted" and r["hops"] == 0
+    assert r["status"] == "accepted"
     # no at-once wake and no batch, however long it waits
     assert _decide(tmp_path, b, T0 + 1) is None
     assert _decide(tmp_path, b, T0 + 3600) is None
-    # not a hop: b's reply after it is hop 1, as if the notice were not there
-    assert send.post(tmp_path, b, channel_id=g, text="ok", cc=[a], now=T0 + 10)["hops"] == 1
     # unread, so the next real wake's brief carries it
     assert any(i["data"].get("kind") == "notice" for i in fold.unread(tmp_path, c))
-
-
-def test_notice_cannot_wash_a_hop_chain(tmp_path):
-    (a, b, c), g = _setup(tmp_path)
-    assert send.post(tmp_path, a, channel_id=g, text="x1", cc=[b], now=T0)["hops"] == 1
-    assert send.post(tmp_path, b, channel_id=g, text="x2", cc=[a], now=T0 + 1)["hops"] == 2
-    assert send.post(tmp_path, a, channel_id=g, text="x3", cc=[b], now=T0 + 2)["hops"] == 3
-    send.post(tmp_path, b, channel_id=g, text="I am missing the logs.", kind="notice", now=T0 + 3)
-    # counted as a hop-0 message, the notice would drop a's next post back to hop 1
-    assert send.post(tmp_path, a, channel_id=g, text="x4", cc=[b], now=T0 + 4)["hops"] == 3
 
 
 def test_briefed_notice_is_not_an_inbox_item_but_a_newer_one_is(tmp_path):

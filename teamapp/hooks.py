@@ -488,6 +488,14 @@ async def _simple_remove(request, ctx, root):
     return await asyncio.to_thread(simple.remove_person, root, request.match_info["id"], body.get("who"))
 
 
+@_simple("simple.rules")
+async def _simple_rules(request, ctx, root):
+    from . import simple
+    body = await _body(request)
+    _only(body, {"text"})
+    return await asyncio.to_thread(simple.set_rules, root, request.match_info["id"], body.get("text"))
+
+
 @_simple("simple.leave")
 async def _simple_leave(request, ctx, root):
     from . import simple
@@ -503,6 +511,7 @@ def register_routes(ctx: Any) -> list[Route]:
         Route("POST", "/simple/rooms/{id}/bots", _simple_bots),
         Route("POST", "/simple/rooms/{id}/remove", _simple_remove),
         Route("POST", "/simple/rooms/{id}/leave", _simple_leave),
+        Route("POST", "/simple/rooms/{id}/rules", _simple_rules),
         Route("GET", "/cross", _cross_get),
         Route("POST", "/cross/setup", _cross_setup),
         Route("POST", "/cross/invite", _cross_invite),

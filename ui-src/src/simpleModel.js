@@ -41,13 +41,19 @@ export function botLine(b) {
   return b.owner ? `${cap(b.owner)}'s Bot` : 'Bot'
 }
 
-/** Why a message is held, on its tag. */
-export const HELD = {
-  hop_limit: 'Held: Bots answered each other too many times. A person must speak.',
-  channel_cooling: 'Held: the room is busy. It will go out soon.',
+/** A room line that warns (an alarm, a blocked message, the budget): shown in amber. */
+export function isWarnNote(text) {
+  return /^Warning:|was blocked, because|^The budget is used up/.test(text || '')
 }
-export function heldText(reason) {
-  return HELD[reason] || 'Held back'
+
+/** A line the bar raiser wrote (it starts "Bar raiser:"). */
+export function isBarRaiser(text) {
+  return /^Bar raiser:/.test(text || '')
+}
+
+/** "Not woken: only said thanks · 10:02" for a Bot the secretary let sleep. */
+export function notWokenLine(n, clock) {
+  return `Not woken: ${n.why}${clock ? ` · ${clock}` : ''}`
 }
 
 /** The three setup steps of a room this gateway hosts: which are done, which is next. */
@@ -71,6 +77,9 @@ const WORDS = {
   group_size: 'A room holds up to 6 Bots.',
   not_your_room: 'Only the person who made the room can do that.',
   invite_expired: 'This invite is too old. Ask for a new one.',
+  rules_too_long: 'Room rules can be up to 2000 letters.',
+  bad_rules: 'Type the room rules as plain text.',
+  thread_closed: 'The bar raiser paused the Bots here. Say something to go on.',
 }
 
 /** A refusal (an api error whose body is `{reason}`) as one plain sentence. */

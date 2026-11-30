@@ -550,7 +550,7 @@ function Composer({ channel, leads, threadId, onSend, disabled, stopped, meeting
     <div className="tm-composer">
       <div className="tm-composer-target">
         <span>Posting as Owner to <b style={{ color: 'var(--text)' }}>{meeting ? 'the meeting' : threadId ? 'the thread' : channel.kind === 'group' ? 'main' : 'direct message'}</b></span>
-        <span>{meeting ? '· gives the current item one extra round; an @ names the next speakers' : '· your post resets the hop count'}</span>
+        <span>{meeting ? '· gives the current item one extra round; an @ names the next speakers' : '· your post reopens a room the bar raiser paused'}</span>
         {mentions.length > 0 && <span className="tm-chip is-assign"><AtSign size={12} />{meeting ? 'Speaks next' : 'Assigns'} {mentions.map((id) => shortHandle(leads.get(id)?.handle)).join(', ')}</span>}
         {everyone && <span className="tm-chip is-info"><Megaphone size={12} />Broadcast</span>}
       </div>
@@ -1000,7 +1000,7 @@ function RoomMemoryCard({ memory }) {
 }
 
 const TRIGGER = {
-  hop_limit: 'hop over 4', round_budget: 'too many posts this round', cooldown: 'channel cooling down', unanswered_assignment: 'assignment unanswered', requested: 'someone asked for it',
+  round_budget: 'many Bot posts since a person spoke', repeating: 'Bots repeating themselves', unanswered_assignment: 'assignment unanswered', requested: 'someone asked for it',
   meeting_tie: 'meeting vote tied', meeting_stalled: 'meeting stalled 3 rounds', meeting_rounds_spent: 'meeting rounds spent', meeting_budget_warning: 'meeting budget at 80%', meeting_requested: 'a speaker asked for it',
 }
 function CasesCard({ state, leads, onNeeds, onOpen }) {
@@ -1017,7 +1017,7 @@ function CasesCard({ state, leads, onNeeds, onOpen }) {
         <span className="tm-spacer" />
         {used && <span className="tm-mono tm-muted">{used.used}/{used.cap} cases/h</span>}
       </div>
-      {cases.length === 0 && <div className="tm-muted">No cases yet. It is called when a hop goes over 4, an assignment goes unanswered, and similar.</div>}
+      {cases.length === 0 && <div className="tm-muted">No cases yet. It is called when Bots post 10 times with no person, repeat themselves, or leave an @ unanswered.</div>}
       {cases.map((c) => <CaseItem key={c.case_id} c={c} n={state.cases.indexOf(c) + 1} state={state} leads={leads} waiting={isWaiting(c)} onNeeds={onNeeds} onOpen={onOpen} />)}
     </div>
   )

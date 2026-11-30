@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { botLine, cap, errorText, heldText, speaker, steps } from './simpleModel.js'
+import { botLine, cap, errorText, isBarRaiser, isWarnNote, notWokenLine, speaker, steps } from './simpleModel.js'
 
 const room = {
   people: [{ id: 'owner', name: 'alice', you: true }, { id: 'peer:P-1', name: 'bob', you: false }],
@@ -28,9 +28,12 @@ test('setup steps: invite and Bots decide what is next', () => {
   assert.equal(steps({ invited: [{ person: 'bob' }], bots: [{ mine: true }] }).all, true)
 })
 
-test('a held message says why on its tag', () => {
-  assert.match(heldText('hop_limit'), /A person must speak/)
-  assert.equal(heldText('other'), 'Held back')
+test('warning lines and bar raiser lines are told apart; nothing says held back', () => {
+  assert.equal(isWarnNote("A message from Pike (Bob's Bot) was blocked, because it wanted a Bot to read private files."), true)
+  assert.equal(isWarnNote('The budget is used up, so the Bots stopped. The owner can add more.'), true)
+  assert.equal(isWarnNote('Bar raiser: this is going somewhere. The Bots can go on.'), false)
+  assert.equal(isBarRaiser('Bar raiser: this needs a person.'), true)
+  assert.equal(notWokenLine({ why: 'only said thanks' }, '10:02'), 'Not woken: only said thanks · 10:02')
 })
 
 test('refusals read as one plain sentence', () => {

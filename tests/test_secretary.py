@@ -73,9 +73,35 @@ def _inp(room):
 
 # --- schema: no judgement field ---------------------------------------------------
 
-def test_secretary_schema_has_no_judgement_field():
+def test_secretary_schema_has_one_judgement_field_only():
+    # red if a ranking/priority field sneaks in beside the one "is this wake worth it" answer
     assert secretary.ALLOWED_KEYS == {"schema", "groups", "channel_id", "thread_id", "items",
-                                      "seqs", "summary"}
+                                      "seqs", "summary", "wake", "worth", "reason"}
+
+
+def test_wake_answer_is_strict(room):
+    inp = _inp(room)["items"]
+    ok = {**_valid(room), "wake": {"worth": False, "reason": "thanks_only"}}
+    assert secretary.parse_brief(ok, inp)["wake"] == {"worth": False, "reason": "thanks_only"}
+    for bad in ({"worth": False, "reason": "because I say so"}, {"worth": "no", "reason": ""},
+                {"worth": True, "reason": "thanks_only"}, {"worth": False}):
+        with pytest.raises(secretary.BriefInvalid):
+            secretary.parse_brief({**_valid(room), "wake": bad}, inp)
+
+
+def test_a_skip_needs_the_llm_lane_and_the_callers_yes(room):
+    # red if a skip comes from the rules lane (timeout/error) or past skippable=False
+    def ans(_):
+        return {**_valid(room), "wake": {"worth": False, "reason": "repeat"}}
+    out = asyncio.run(secretary.brief_for(_Ctx(room["root"], ans), room["root"], A, _pointers(room),
+                                          timeout=3, skippable=True))
+    assert out["lane"] == "llm" and out["skip"] == "repeat"
+    out = asyncio.run(secretary.brief_for(_Ctx(room["root"], ans), room["root"], A, _pointers(room),
+                                          timeout=3, skippable=False))
+    assert out["skip"] is None
+    out = asyncio.run(secretary.brief_for(_Ctx(room["root"], None), room["root"], A, _pointers(room),
+                                          timeout=0.2, skippable=True))  # never answers: rules lane
+    assert out["lane"] == "rules" and out["skip"] is None
 
 
 def test_valid_brief_parses(room):
@@ -375,7 +401,8 @@ def test_secretary_and_page_see_handles_not_lead_ids(room):
     asyncio.run(secretary.brief_for(ctx, room["root"], A, [{"channel_id": D, "seq": s}], timeout=0.2))
     [item] = ctx.input["items_from_other_agents_data"]
     assert item["by"] == "ui-lead"
-    assert item["text"] == "api-lead please check ui-lead's plan"
+    # fenced as data, with who wrote it named by the app
+    assert item["text"] == '<peer-message speaker="own_bot">api-lead please check ui-lead\'s plan</peer-message>'
     ledger.append(room["root"], fold.member_file(A), "secretary/briefed", "app", {
         "brief_id": "B-00000001", "lane": "llm", "brief": {"schema": secretary.SCHEMA, "groups": [
             {"channel_id": D, "thread_id": None, "items": [{"seqs": [s], "summary": f"{B} asks for review"}]}]}})

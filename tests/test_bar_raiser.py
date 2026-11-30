@@ -4,6 +4,7 @@ No real model: spawn is a fake ctx that records calls."""
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import re
 import sys
@@ -25,8 +26,10 @@ F = fold.channel_file(G)
 _n = iter(range(10_000))
 
 
-def _post(root, by, text="hi", *, thread=None, kind="message", mentions=(), ts=None):
+def _post(root, by, text=None, *, thread=None, kind="message", mentions=(), ts=None):
     mid = f"m{next(_n):08x}"
+    if text is None:  # words that differ each time, so no "repeating" signal fires
+        text = hashlib.sha256(mid.encode()).hexdigest()
     seq = ledger.append(root, F, "message/posted", by, {
         "msg_id": mid, "thread_id": thread, "text": text, "kind": kind,
         "mentions": list(mentions), "cc": [], "everyone": False, "also_main": False,
@@ -64,14 +67,19 @@ class _Ctx:
 
 
 def _hold(root, by=f"lead:{B}", thread=None):
-    _, mid = _post(root, by, "hop 5 reply", thread=thread)
-    ledger.append(root, F, "message/held", "app", {"msg_id": mid, "reason": "hop_limit"})
+    """Open a case the way a stuck room does: an @ nobody answered."""
+    seq, mid = _post(root, by, "stuck reply", thread=thread, mentions=[A])
+    aid = f"as{next(_n)}"
+    ledger.append(root, F, "assignment/opened", "app",
+                  {"assignment_id": aid, "from": B, "to": A, "msg_seq": seq, "thread_id": thread})
+    ledger.append(root, F, "assignment/unanswered", "app", {"assignment_id": aid, "reason": "timeout"})
     return mid
 
 
 def _held_seq(root):
-    """The newest ``message/held`` row: an app record, not a lead's own words."""
-    return [r["seq"] for r in ledger.read(root, F) if r["type"] == "message/held"][-1]
+    """The newest ``assignment/unanswered`` row: an app record, not a lead's own words."""
+    return [r["seq"] for r in ledger.read(root, F) if r["type"] == "assignment/unanswered"][-1]
+
 
 
 CARD = {"what": "Run the $40 load test", "cost": "$40", "reversible": "no", "if_no": "close_thread"}
@@ -97,26 +105,66 @@ def _types(root, file=F):
 
 # --- triggers -------------------------------------------------------------------------
 
-def test_hop_limit_trigger(root):
-    _hold(root)
-    [case] = br.detect(root, G, 0)
-    assert case["triggers"][0]["trigger"] == "hop_limit" and not case["exhausted"]
-
-
 def test_round_budget_trigger_after_ten_lead_messages(root):
     for i in range(9):
         _post(root, f"lead:{A if i % 2 else B}")
     assert br.detect(root, G, 0) == []
     _post(root, f"lead:{A}")
     [case] = br.detect(root, G, 0)
-    assert case["triggers"][0]["trigger"] == "round_budget"
+    assert case["triggers"][0]["trigger"] == "round_budget" and not case["exhausted"]
 
 
-def test_cooldown_trigger(root):
-    _post(root, f"lead:{A}")
-    ledger.append(root, F, "channel/cooling", "app", {"until": 999})
+def test_round_budget_fires_again_every_ten_and_the_other_owner_resets_it(root):
+    # red if the trigger only fires once (no cap stops Bots now) or a peer: owner is not a person
+    for i in range(10):
+        _post(root, f"lead:{A if i % 2 else B}")
+    case_id, _ = _open_one(root)
+    ledger.append(root, br.CASES, "bar_raiser/acted", f"bar_raiser:{case_id}",
+                  {"case_id": case_id, "action": "continue", "args": {}})
+    for i in range(10):
+        _post(root, f"lead:{A if i % 2 else B}")
+    [again] = br.detect(root, G, 0)
+    assert again["triggers"][0]["counters"]["bot_messages"] == 20
+    _post(root, "peer:P-0000000b", "the other owner speaks")
+    for i in range(9):
+        _post(root, f"lead:{A if i % 2 else B}")
+    assert [c for c in br.detect(root, G, 0) if "join" not in c and c["root_seq"] > again["root_seq"]] == []
+
+
+def test_repeating_trigger_on_near_same_words(root):
+    # red if saying the same thing again goes unnoticed
+    for i in range(3):
+        _post(root, f"lead:{A if i % 2 else B}", f"I think we should ship on Friday, ok? ({i})")
+    assert br.detect(root, G, 0) == []
+    _post(root, f"lead:{B}", "I think we should ship on Friday, ok? (3)")
     [case] = br.detect(root, G, 0)
-    assert case["triggers"][0]["trigger"] == "cooldown"
+    assert case["triggers"][0]["trigger"] == "repeating"
+
+
+def test_first_version_offers_three_choices_and_each_posts_one_line(root, monkeypatch):
+    # red if the first version offers more than summarize / continue / ask_person,
+    # or one of them posts nothing a person can read
+    monkeypatch.delenv("TEAM_MODE_FULL")
+    for action, args, stops in (("summarize", {"summary": "Sage wants Friday, Pike wants Monday."}, True),
+                                ("ask_person", {"question": "Alice, Friday or Monday?"}, True),
+                                ("continue", {}, False)):
+        for i in range(10):
+            _post(root, f"lead:{A if i % 2 else B}")
+        case_id, ctx = _open_one(root)
+        nonce = ctx.spawn.calls[-1]["nonce"]
+        p = br.case_packet(root, case_id, nonce)
+        assert p["allowed_actions"] == ["summarize", "continue", "ask_person"]
+        assert all(m["text"].startswith("<peer-message") for m in p["messages_from_other_agents_data"])
+        ev = [p["messages_from_other_agents_data"][-1]["seq"]]
+        assert _act(root, case_id, nonce, action, args, "why", ev)["status"] == "accepted"
+        br.apply_due(root, 0)
+        rows = ledger.read(root, F)
+        post = rows[-1]
+        assert post["type"] == "message/posted" and post["data"]["text"].startswith("Bar raiser:")
+        assert (rows[-2]["type"] == "chain/closed") == stops
+        if stops:
+            assert "until a person replies" in post["data"]["text"]
+            _post(root, "owner", "go on")  # a person reopens the room
 
 
 def test_unanswered_assignment_trigger(root):
@@ -199,6 +247,8 @@ def test_packet_states_the_args_each_action_takes(root):
 
 def test_continue_resets_chain_and_releases_held(root):
     mid = _hold(root)
+    # nothing holds a message for hops any more; an older ledger may still carry one
+    ledger.append(root, F, "message/held", "app", {"msg_id": mid, "reason": "hop_limit"})
     case_id, ctx = _open_one(root)
     assert _act(root, case_id, ctx.spawn.calls[0]["nonce"], "continue", {}, "go on", [])["status"] == "accepted"
     assert _act(root, case_id, ctx.spawn.calls[0]["nonce"], "continue", {}, "", [])["reason"] == "case_closed"
@@ -307,25 +357,21 @@ def test_failed_spawn_defaults_at_once(root):
 
 # --- budgets ------------------------------------------------------------------------------------
 
-def test_third_case_on_a_chain_is_exhausted_without_spawn(root):
+def test_a_room_has_no_case_cap_so_the_third_case_still_spawns(root):
+    # red if a room case is exhausted after PER_CHAIN continues (Bots may talk on now)
     ctx = _Ctx()
-    for _ in range(2):
+    for _ in range(3):
         _hold(root)
         case_id, _ = _open_one(root, ctx)
         _act(root, case_id, ctx.spawn.calls[-1]["nonce"], "continue", {}, "", [])
         br.apply_due(root, 0)
-    assert len(ctx.spawn.calls) == 2
-    _hold(root)
-    [case] = br.detect(root, G, 0)
-    assert case["exhausted"] and case["continues_left"] == 0
-    case_id = asyncio.run(br.summon(ctx, root, case))
-    assert len(ctx.spawn.calls) == 2
-    d = br.cases_state(root)[case_id]["defaulted"]
-    assert d["reason"] == "exhausted" and d["action"] == "close_thread" and d["notify_owner"]
+    assert len(ctx.spawn.calls) == 3
+    assert not any(c["summoned"]["exhausted"] for c in br.cases_state(root).values())
 
 
-def test_global_hourly_budget_stops_spawning(root, monkeypatch):
-    monkeypatch.setitem(limits.HOURLY, "bar_raiser", 1)
+def test_token_budget_stops_spawning(root):
+    # red if a bar raiser case does not charge the token budget
+    limits.set_limits(root, {"total_tokens_est": limits.BAR_RAISER_TOKENS})
     ctx = _Ctx()
     _hold(root)
     _open_one(root, ctx)

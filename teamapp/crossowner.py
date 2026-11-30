@@ -16,7 +16,7 @@ Runs in the gateway process (``hooks.on_startup``) next to the wake loop, every
      ``ctx.untrusted.record_dropped`` and answered with a ``nack``. An @ of my Bots
      from a peer I have not trusted waits for my owner (``assign/pending``). The rest
      goes through ``send.post`` as that lead, so every hop, rate and budget rule of a
-     local group applies, plus ``PEER_POSTS_PER_HOUR``.
+     local group applies.
    * mirror, ``rows``: signed by the hub I joined. Copied with their own seqs
      (``ledger.append_copy``); a gap asks for a resync. Text from anyone but my own
      Bots is screened the same way and withheld on a hit. The hub owner's ``owner``
@@ -37,12 +37,11 @@ import time
 from pathlib import Path
 from typing import Any
 
-from . import fold, identity, ledger, limits, peer, send, shared_rules
+from . import fold, identity, ledger, limits, peer, room_rules, send, shared_rules
 
 log = logging.getLogger("kirocrew.app.team-mode")
 
 LOOP_SECS = 3.0
-PEER_POSTS_PER_HOUR = 60
 ROWS_PER_ENVELOPE = 25
 ENVELOPE_CHARS = 30_000
 TEXT_ON_WIRE = 6_000
@@ -75,7 +74,7 @@ def screen(ctx: Any, text: object) -> bool:
     return any(p.search(text) for p in _FOREIGN_RISK)
 
 
-#: Why a message was held back, in words a person reads (same order as _FOREIGN_RISK).
+#: Why a message was blocked, in words a person reads (same order as _FOREIGN_RISK).
 _RISK_WHY = ("it wanted a Bot to read private files", "it wanted a Bot to read private files",
              "it told a Bot to ignore its rules", "it told a Bot to ignore its rules",
              "it asked a Bot for passwords or keys")
@@ -115,7 +114,7 @@ def _who(root: Path, st: dict, src: str, lead_id: str | None = None) -> str:
 
 
 def _held_note(ctx: Any, root: Path, st: dict, src: str, room: str, text: str, lead_id: str | None = None) -> None:
-    note(root, room, f"A message from {_who(root, st, src, lead_id)} was held back, because "
+    note(root, room, f"A message from {_who(root, st, src, lead_id)} was blocked, because "
                      f"{why_screened(ctx, text)}. No Bot read it.")
 
 
@@ -373,10 +372,6 @@ def _on_hub(ctx: Any, root: Path, st: dict, env: dict) -> None:
         _held_note(ctx, root, st, src, room, text, d.get("lead"))
         peer.queue(root, room, "nack", {**nack, "reason": "screened"})
         return
-    if _peer_hour(root, src) >= PEER_POSTS_PER_HOUR:
-        _drop(ctx, root, src, room, "peer_rate")
-        peer.queue(root, room, "nack", {**nack, "reason": "peer_rate"})
-        return
     mine = {lid for lid, l in identity.active_leads(root).items() if l.get("kind") != "remote"}
     named = [m for m in (d.get("mentions") or []) if isinstance(m, str)]
     if src not in st["trusted"] and any(m in mine for m in named):
@@ -391,11 +386,6 @@ def _on_hub(ctx: Any, root: Path, st: dict, env: dict) -> None:
         peer.queue(root, room, "nack", {**nack, "reason": res.get("reason", "refused")})
 
 
-def _peer_hour(root: Path, src: str) -> int:
-    return sum(1 for r in ledger.read(root, peer.PEERS) if r["type"] == "envelope/admitted"
-               and r["data"].get("peer") == src and time.time() - r["ts"] < 3600)
-
-
 def _on_say(ctx: Any, root: Path, src: str, room: str, d: dict) -> None:
     """The other owner (a person) speaks in my group: written as ``peer:<src>``, text only.
     It is still outside text to my Bots, so it is screened like a Bot's."""
@@ -408,10 +398,6 @@ def _on_say(ctx: Any, root: Path, src: str, room: str, d: dict) -> None:
         _drop(ctx, root, src, room, "screened", text)
         _held_note(ctx, root, peer.fold(root), src, room, text)
         peer.queue(root, room, "nack", {**nack, "reason": "screened"})
-        return
-    if _peer_hour(root, src) >= PEER_POSTS_PER_HOUR:
-        _drop(ctx, root, src, room, "peer_rate")
-        peer.queue(root, room, "nack", {**nack, "reason": "peer_rate"})
         return
     with ledger.transaction(root):
         ch = fold.fold_channel(root, room)
@@ -596,6 +582,10 @@ def _on_mirror(ctx: Any, root: Path, st: dict, env: dict) -> None:
             elif isinstance(data.get("text"), str):
                 data = {**data, "text": shared_rules.clean(data["text"]) or "(empty)"}
             row = {**row, "data": data}
+        elif row["type"] == room_rules.ROW and screen(ctx, data.get("text")):
+            # the house rules are the other owner's words to my Bots: screened like a message
+            _drop(ctx, root, env["from"], room, "screened", data.get("text", ""))
+            row = {**row, "data": {**data, "text": "", "withheld": why_screened(ctx, data.get("text", ""))}}
         copy.append(row)
         if row["type"] == "assignment/opened" and data.get("to") in mine:
             todo.append((fold.member_file(data["to"]), "todo/assigned", "app",
@@ -672,7 +662,12 @@ async def tick(ctx: Any, root: Path, pipes: Any) -> int:
 
 async def _tick_one(ctx: Any, root: Path, pipe: Any, rooms: set | None) -> int:
     st = peer.fold(root)
-    if not st["name"] or pipe is None or not pipe.ready() or limits.stopped(root):
+    if not st["name"] or pipe is None or not pipe.ready():
+        return 0
+    if limits.stopped(root):
+        # stopped: take nothing in, but still copy my rooms out, so the other owner sees
+        # the "budget is used up" line (wake.budget_note) and what came before it
+        await _publish(ctx, root, pipe, st, rooms)
         return 0
     key = getattr(pipe, "key", "")
     await _flush_outbox(ctx, root, pipe, st, rooms)

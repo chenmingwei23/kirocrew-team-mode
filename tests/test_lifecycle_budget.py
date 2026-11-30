@@ -49,24 +49,26 @@ class _Ctx:
 
 def test_owner_limits_only_tighten(tmp_path):
     hard = limits.hard_caps()
-    r = limits.set_limits(tmp_path, {"hourly_message": 3, "total_wakes": hard["total_wakes"] + 500})
+    r = limits.set_limits(tmp_path, {"total_tokens_est": hard["total_tokens_est"] + 500})
     assert r["status"] == "accepted"
-    assert r["caps"]["hourly_message"] == 3
-    assert r["caps"]["total_wakes"] == hard["total_wakes"]  # looser than the hard cap: not applied
-    assert r["clamped"] == ["total_wakes"]
-    assert r["asked"]["total_wakes"] == hard["total_wakes"] + 500  # kept as asked, so the page can say so
+    assert r["caps"]["total_tokens_est"] == hard["total_tokens_est"]  # looser than the hard cap: not applied
+    assert r["clamped"] == ["total_tokens_est"]
+    assert r["asked"]["total_tokens_est"] == hard["total_tokens_est"] + 500  # kept as asked
     # the tighter cap is the one enforced
-    assert all(limits.charge(tmp_path, "message", now=T0 + i) for i in range(3))
-    assert limits.charge(tmp_path, "message", now=T0 + 3) is False
+    r = limits.set_limits(tmp_path, {"total_tokens_est": 2 * limits.SECRETARY_TOKENS})
+    assert all(limits.charge(tmp_path, "secretary", now=T0 + i) for i in range(2))
+    assert limits.charge(tmp_path, "secretary", now=T0 + 3) is False
     assert limits.stop_reason(tmp_path) == "budget"
     b = state.budget(tmp_path, T0 + 4)
-    assert b["messages_hour"]["cap"] == 3 and b["limits"]["clamped"] == ["total_wakes"]
+    assert b["tokens_est"]["cap"] == 2 * limits.SECRETARY_TOKENS and b["limits"]["clamped"] == []
 
 
 def test_set_limits_refuses_unknown_keys_and_bad_numbers(tmp_path):
-    assert limits.set_limits(tmp_path, {"hop_limit": 99})["reason"] == "unknown_limit"
-    assert limits.set_limits(tmp_path, {"hourly_wake": 0})["reason"] == "bad_limit"
-    assert limits.set_limits(tmp_path, {"hourly_wake": True})["reason"] == "bad_limit"
+    # the hop and hourly caps are gone: setting one is an unknown limit, not a silent no-op
+    for gone in ("hop_limit", "hourly_wake", "hourly_message", "total_wakes", "wakes_per_lead_hour"):
+        assert limits.set_limits(tmp_path, {gone: 99})["reason"] == "unknown_limit"
+    assert limits.set_limits(tmp_path, {"total_tokens_est": 0})["reason"] == "bad_limit"
+    assert limits.set_limits(tmp_path, {"total_tokens_est": True})["reason"] == "bad_limit"
     assert limits.set_limits(tmp_path, {"owner_away_secs": 5})["reason"] == "bad_limit"
     assert limits.set_limits(tmp_path, "x")["reason"] == "bad_limits"
     assert not (tmp_path / "control.jsonl").exists()

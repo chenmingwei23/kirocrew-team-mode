@@ -523,6 +523,13 @@ const css = `/* Team Mode page. Every colour, radius and font reads a host desig
 .tms-x { border: 0; background: transparent; color: var(--muted); cursor: pointer; padding: 4px; border-radius: var(--radius-sm); }
 .tms-x:hover { color: var(--danger); background: var(--danger-subtle); }
 .tms-member-actions { margin-top: 10px; }
+.tms-not-woken { margin: -2px 0 2px 44px; font-size: 12px; color: var(--muted); line-height: 1.35; }
+.tms-note.is-br { color: var(--text); background: var(--accent-subtle); border-radius: var(--radius-md); padding: 6px 12px; max-width: 90%; text-align: center; }
+.tms-rules { margin-top: 10px; border-top: 1px solid var(--border); padding-top: 8px; }
+.tms-rules > summary { cursor: pointer; font-weight: 600; font-size: 14px; padding: 2px 0; }
+.tms-rules .tms-hint { font-size: 12px; margin: 4px 0 6px; line-height: 1.35; }
+.tms-rules-box { width: 100%; box-sizing: border-box; font-size: 12.5px; line-height: 1.4; resize: vertical; min-height: 140px; }
+.tms-rules-text { white-space: pre-wrap; font-size: 12.5px; line-height: 1.4; color: var(--muted); }
 `;
 function isBot(row) {
   return !!row && typeof row.name === "string" && row.name !== "default" && row.source !== "builtin";
@@ -887,13 +894,7 @@ function fmtTokens(n) {
   return String(n);
 }
 const LIMIT_FIELDS = [
-  { key: "total_wakes", label: "Deliveries in total" },
   { key: "total_tokens_est", label: "Tokens in total (estimate)" },
-  { key: "hourly_wake", label: "Wakes per hour" },
-  { key: "wakes_per_lead_hour", label: "Wakes per lead per hour" },
-  { key: "hourly_message", label: "Messages per hour" },
-  { key: "hourly_secretary", label: "Secretary runs per hour" },
-  { key: "hourly_bar_raiser", label: "Bar raiser cases per hour" },
   { key: "owner_away_secs", label: "Pause batch wakes after you are away", unit: "min" }
 ];
 const toShown = (f, v) => f.unit === "min" ? Math.round(v / 60) : v;

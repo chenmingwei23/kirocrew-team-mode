@@ -460,6 +460,7 @@ def fold_member(root: Path, lead_id: str, rows: list[dict] | None = None) -> dic
     delivered: set[int] = set()
     delivered_ts: dict[int, float] = {}
     briefs: dict[str, dict] = {}
+    skips: list[dict] = []  # the secretary chose not to wake (secretary.SKIPPED)
     for row in rows:
         t, d = row["type"], row["data"]
         if t == "inbox/acked":
@@ -480,9 +481,11 @@ def fold_member(root: Path, lead_id: str, rows: list[dict] | None = None) -> dic
             delivered_ts[int(d["due_seq"])] = row["ts"]
         elif t == "secretary/briefed":
             briefs[d["brief_id"]] = {"ts": row["ts"], **d}
+        elif t == "wake/skipped":
+            skips.append({"seq": row["seq"], "ts": row["ts"], **d})
     return {"lead_id": lead_id, "acked": acked, "max_hops_read": max_hops_read, "todos": todos,
             "dues": dues, "delivered": sorted(delivered), "delivered_ts": delivered_ts,
-            "briefs": briefs, "seq": len(rows)}
+            "briefs": briefs, "skips": skips, "seq": len(rows)}
 
 
 def lead_channels(root: Path, lead_id: str) -> list[dict]:

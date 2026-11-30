@@ -275,13 +275,7 @@ export function fmtTokens(n) {
 
 // Labels for the keys of teamapp/limits.py LIMIT_KEYS; `unit: 'min'` shows seconds as minutes.
 export const LIMIT_FIELDS = [
-  { key: 'total_wakes', label: 'Deliveries in total' },
   { key: 'total_tokens_est', label: 'Tokens in total (estimate)' },
-  { key: 'hourly_wake', label: 'Wakes per hour' },
-  { key: 'wakes_per_lead_hour', label: 'Wakes per lead per hour' },
-  { key: 'hourly_message', label: 'Messages per hour' },
-  { key: 'hourly_secretary', label: 'Secretary runs per hour' },
-  { key: 'hourly_bar_raiser', label: 'Bar raiser cases per hour' },
   { key: 'owner_away_secs', label: 'Pause batch wakes after you are away', unit: 'min' },
 ]
 

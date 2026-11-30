@@ -11,7 +11,7 @@ import FullPage, { useTeamState } from './App.jsx'
 import { addBody, CHAT_TOOLS, chatToolsBody, chatToolsSwitch } from './botSource.js'
 import { useBots } from './useBots.js'
 import { fmtClock, foldChannel, leadIndex, parseOwnerMentions, splitMentions } from './model.js'
-import { WORK, botLine, cap, errorText, heldText, speaker, steps } from './simpleModel.js'
+import { WORK, botLine, cap, errorText, isBarRaiser, isWarnNote, notWokenLine, speaker, steps } from './simpleModel.js'
 
 const BASE = '/api/apps/team-mode'
 const DOC = 'https://space.kiro.aws.dev/artifact/'
@@ -309,7 +309,7 @@ function Messages({ folded, room, leads, people }) {
       {folded.main.map((m) => {
         const who = speaker(m.by, room, leads, people)
         if (who.kind === 'app' || m.kind === 'system' || m.kind === 'pause') {
-          return <div key={m.seq} className={`tms-note ${/^Warning:|was held back/.test(m.text || '') ? 'is-warn' : ''}`}
+          return <div key={m.seq} className={`tms-note ${isWarnNote(m.text) ? 'is-warn' : ''} ${isBarRaiser(m.text) ? 'is-br' : ''}`}
             role="note" data-testid="tms-note">{m.text}</div>
         }
         const answer = m.answers?.response
@@ -320,7 +320,6 @@ function Messages({ folded, room, leads, people }) {
               <div className="tms-msg-head"><Name who={who} /><span className="tms-time">{fmtClock(m.ts)}</span>
                 {answer === 'result' && <span className="tms-pill is-ok"><Check size={12} />Result</span>}
                 {answer === 'take' && <span className="tms-pill">On it</span>}
-                {m.held && <span className="tms-pill is-warn" data-testid="tms-held">{heldText(m.held_reason)}</span>}
               </div>
               <div className="tms-bubble"><Text text={m.text} room={room} /></div>
               {m.assignments.length > 0 && <div className="tms-work">
@@ -389,17 +388,52 @@ function Members({ room, act, api, busy, onSetup }) {
       <div className="tms-sec">Bots</div>
       {room.bots.length === 0 && <div className="tms-hint">No Bots yet.</div>}
       {room.bots.map((b) => (
-        <div key={b.lead_id} className="tms-member" data-testid="tms-bot">
-          <Avatar who={{ kind: 'bot' }} /><Name who={{ kind: 'bot', name: b.name, owner: b.owner }} />
-          <span className="tm-spacer" />
-          {room.host && <button className="tms-x" aria-label={`Remove ${b.name}`} disabled={busy} onClick={() => removeBot(b)}><X size={14} /></button>}
+        <div key={b.lead_id} className="tms-member-wrap">
+          <div className="tms-member" data-testid="tms-bot">
+            <Avatar who={{ kind: 'bot' }} /><Name who={{ kind: 'bot', name: b.name, owner: b.owner }} />
+            <span className="tm-spacer" />
+            {room.host && <button className="tms-x" aria-label={`Remove ${b.name}`} disabled={busy} onClick={() => removeBot(b)}><X size={14} /></button>}
+          </div>
+          {(b.not_woken || []).slice(0, 1).map((n) => (
+            <div key={n.ts} className="tms-not-woken" data-testid="tms-not-woken" title="Its secretary saw nothing worth a wake.">
+              {notWokenLine(n, fmtClock(n.ts))}</div>
+          ))}
         </div>
       ))}
+      <RoomRules room={room} act={act} api={api} busy={busy} />
       <div className="tms-member-actions">
         {room.host
           ? <Btn onClick={onSetup} data-testid="tms-more-people"><UserPlus size={14} />Invite or add Bots</Btn>
           : room.state === 'joined' && <Btn onClick={() => act(() => api.post(`${BASE}/simple/rooms/${room.id}/leave`, {}), 'You left')}><LogOut size={14} />Leave room</Btn>}
       </div>
     </aside>
+  )
+}
+
+// The room's house rules: one prefilled box, folded away. Every Bot in the room reads
+// them on each wake, after its own owner's floor rules. Only the room's maker edits them.
+function RoomRules({ room, act, api, busy }) {
+  const r = room.rules || { text: '', editable: false, max: 2000 }
+  const [text, setText] = useState(r.text)
+  const [open, setOpen] = useState(false)
+  useEffect(() => { if (!open) setText(r.text) }, [r.text, open])
+  const save = () => act(() => api.post(`${BASE}/simple/rooms/${room.id}/rules`, { text }), 'Room rules saved')
+  return (
+    <details className="tms-rules" data-testid="tms-rules" open={open} onToggle={(e) => setOpen(e.currentTarget.open)}>
+      <summary>Room rules</summary>
+      <div className="tms-hint">Every Bot here follows these. Each Bot's own owner's rules come first.</div>
+      {r.withheld
+        ? <div className="tms-hint is-warn">The rules were withheld: {r.withheld}.</div>
+        : r.editable
+          ? <>
+            <textarea className="tm-textarea tms-rules-box" rows={9} value={text} maxLength={r.max}
+              aria-label="Room rules" data-testid="tms-rules-box" onChange={(e) => setText(e.target.value)} />
+            <div className="tms-row">
+              <span className="tms-hint">{text.length}/{r.max}</span><span className="tm-spacer" />
+              <Btn primary disabled={busy || text === r.text} onClick={save} data-testid="tms-rules-save">Save</Btn>
+            </div>
+          </>
+          : <div className="tms-rules-text">{r.text}</div>}
+    </details>
   )
 }
