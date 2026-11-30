@@ -158,12 +158,13 @@ def budget(root: Path, now: float) -> dict:
     c = u["caps"]
     eff = limits.effective_caps(rows)
     return {
-        "deliveries": {"used": u["totals"]["wake"], "cap": c["total_wakes"]},
-        "wakes_hour": {"used": u["hour"]["wake"], "cap": c["hourly"]["wake"]},
-        "lead_wakes_hour": {**u["per_lead_hour"], "cap": c["wakes_per_lead_hour"]},
-        "secretary_hour": {"used": u["hour"]["secretary"], "cap": c["hourly"]["secretary"]},
-        "cases_hour": {"used": u["hour"]["bar_raiser"], "cap": c["hourly"]["bar_raiser"]},
-        "messages_hour": {"used": u["hour"]["message"], "cap": c["hourly"]["message"]},
+        # counts only: the token budget below is the one cap (limits.py)
+        "deliveries": {"used": u["totals"]["wake"], "cap": None},
+        "wakes_hour": {"used": u["hour"]["wake"], "cap": None},
+        "lead_wakes_hour": {**u["per_lead_hour"], "cap": None},
+        "secretary_hour": {"used": u["hour"]["secretary"], "cap": None},
+        "cases_hour": {"used": u["hour"]["bar_raiser"], "cap": None},
+        "messages_hour": {"used": u["hour"]["message"], "cap": None},
         "tokens_est": {"total": u["totals"]["tokens"], "cap": c["total_tokens_est"],
                        "hot": u["hot_wakes"], "cold": u["cold_wakes"],
                        "hot_each": limits.HOT_WAKE_TOKENS, "cold_each": limits.COLD_WAKE_TOKENS},

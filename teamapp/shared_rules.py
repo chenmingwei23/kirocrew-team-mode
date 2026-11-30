@@ -1,23 +1,19 @@
 """Extra rules for a group two owners share (``channel/shared`` row, cross-owner phase 1).
 
 Who talks stays the Team Mode RFC model: every Bot reads the group and decides itself
-whether and where to answer; an @ wakes the Bot it names; hop chains and wake caps
-stop a storm. On top of that, taken from Joe's multi-Bot plan v3:
+whether and where to answer; an @ wakes the Bot it names. Nothing counts Bot posts:
+the room's house rules (``room_rules.py``) tell Bots when to stay quiet, the bar raiser
+steps in when a room looks stuck, and the token budget is the one spending stop.
 
 * Markers. A reply whose last line is ``[PASS]`` posts nothing. A reply ending in
   ``[ASK HUMAN]`` is posted without the marker, with "Waiting for <name>." added, and
-  then no Bot posts in that group until a person speaks. Both markers are cut from
-  every stored and sent text.
-* One count both owners get. At most ``POST_LIMIT`` Bot posts after the newest message
-  from a person (either owner), and ``POSTS_PER_HOUR`` Bot posts a group an hour. An
-  answer to an @ (take / result) is not counted and not held: the @ that asked counted,
-  and each assignment takes at most one take and one result. The
-  mirror is a row-for-row copy, so both gateways count the same rows.
+  then no Bot posts in that group until a person speaks (an answer to an @ still goes
+  through). Both markers are cut from every stored and sent text.
 * Labels. Who said a message is written by the app (``wake._wrap``: ``speaker=owner|
   other_owner|own_bot|outside_bot``), never read from the text. Square brackets in a
   shared group's text become round ones, so a text cannot forge a label or a marker.
-* Another owner's Bot is data: its posts count toward both limits, and it has no
-  route to a card or a tool here (``crossowner`` admits text through ``send.post`` only).
+* Another owner's Bot is data: it has no route to a card or a tool here
+  (``crossowner`` admits text through ``send.post`` only).
 """
 
 from __future__ import annotations
@@ -26,8 +22,6 @@ import re
 
 from . import fold
 
-POST_LIMIT = 6
-POSTS_PER_HOUR = 60
 _PASS = re.compile(r"\[\s*pass\s*\]", re.IGNORECASE)
 _ASK = re.compile(r"\[\s*ask\s+human\s*\]", re.IGNORECASE)
 
@@ -58,40 +52,19 @@ def clean(text: str) -> str:
     return text.replace("[", "(").replace("]", ")").strip()
 
 
-def counts(rows: list[dict], now: float) -> dict:
-    """``{since_person, hour, waiting, paused}`` for one shared group."""
-    since = hour = 0
-    waiting = paused = False
+def waiting(rows: list[dict]) -> bool:
+    """True after a Bot's ``[ASK HUMAN]`` with no person's message since."""
+    out = False
     for r in rows:
         if r["type"] != "message/posted":
             continue
-        d = r["data"]
         if is_person(r["by"]):
-            since, waiting, paused = 0, False, False
-        elif str(r["by"]).startswith("lead:"):
-            if d.get("answers"):
-                continue  # take / result on an @: bounded by the @ (which counts) and the assignment limits
-            since += 1
-            hour += 1 if now - r["ts"] < 3600 else 0
-            waiting = waiting or bool(d.get("ask_human"))
-        elif r["by"] == "app" and d.get("kind") == "pause":
-            paused = True
-    return {"since_person": since, "hour": hour, "waiting": waiting, "paused": paused}
+            out = False
+        elif str(r["by"]).startswith("lead:") and r["data"].get("ask_human"):
+            out = True
+    return out
 
 
 def refusal(rows: list[dict], now: float) -> str:
     """Why a Bot may not post in this shared group now, or ``""``."""
-    c = counts(rows, now)
-    if c["waiting"]:
-        return "waiting_for_person"
-    if c["since_person"] >= POST_LIMIT:
-        return "post_limit"
-    if c["hour"] >= POSTS_PER_HOUR:
-        return "hourly_posts"
-    return ""
-
-
-def pause_text(reason: str) -> str:
-    if reason == "post_limit":
-        return f"Paused after {POST_LIMIT} Bot posts. Reply to go on."
-    return f"Paused: {POSTS_PER_HOUR} Bot posts this hour. Reply to go on."
+    return "waiting_for_person" if waiting(rows) else ""

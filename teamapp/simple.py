@@ -22,7 +22,7 @@ import time
 from pathlib import Path
 from typing import Any
 
-from . import crossowner, fold, identity, ledger, peer, pipe_kirospace, send
+from . import crossowner, fold, identity, ledger, peer, pipe_kirospace, room_rules, send
 
 SCAN_SECS = 10.0
 INVITE = "invite"
@@ -125,6 +125,21 @@ def _bot_name(lead: dict, owner: str) -> str:
     return handle
 
 
+def _not_woken(root: Path, lead_id: str, n: int = 3) -> list[dict]:
+    """The newest times the secretary chose not to wake this Bot: ``[{ts, why}]``."""
+    from . import secretary
+    rows = [r for r in ledger.read(root, fold.member_file(lead_id)) if r["type"] == secretary.SKIPPED]
+    return [{"ts": r["ts"], "why": secretary.SKIP_WHY.get(r["data"].get("reason"), "nothing new for it")}
+            for r in rows[-n:]][::-1]
+
+
+def set_rules(root: Path, room: str, text: Any) -> dict:
+    try:
+        return room_rules.set_rules(root, room, text)
+    except room_rules.RulesError as exc:
+        raise SimpleError(exc.code) from exc
+
+
 def view(root: Path) -> dict:
     st = peer.fold(root)
     leads = fold.directory(root)["leads"]
@@ -162,7 +177,8 @@ def view(root: Path) -> dict:
             owner = names.get(lead.get("peer", ""), "") if remote else me_name
             bots.append({"lead_id": lid, "name": _bot_name(lead, owner),
                          "owner": owner or ("Guest" if remote else "You"),
-                         "owner_id": f"peer:{lead['peer']}" if remote else fold.OWNER, "mine": not remote})
+                         "owner_id": f"peer:{lead['peer']}" if remote else fold.OWNER, "mine": not remote,
+                         "not_woken": [] if remote else _not_woken(root, lid)})
         invited = []
         if is_host:
             for inv in st["invites"].values():
@@ -171,7 +187,7 @@ def view(root: Path) -> dict:
         doc = st["docs"].get(cid, "")
         rooms.append({"id": cid, "title": ch["title"], "host": is_host, "state": state, "doc": doc,
                       "host_name": me_name if is_host else (joined or {}).get("hub_name", ""),
-                      "people": people, "bots": bots, "invited": invited})
+                      "people": people, "bots": bots, "invited": invited, "rules": room_rules.view(root, cid)})
     # rooms I am in need no invite scan; a room I was taken out of does (a new invite)
     _kick_scan({d for r, d in st["docs"].items() if r in st["hosted"] or peer.mirror_open(st, r)})
     return {"name": me_name, "ks_ready": pipe_kirospace.find_ks() is not None,
@@ -201,13 +217,15 @@ def create_room(root: Path, title: str, name: str | None) -> dict:
     if res.get("status") != "accepted":
         raise SimpleError(res.get("reason", "refused"))
     room = res["channel_id"]
+    ledger.append(root, fold.channel_file(room), room_rules.ROW, fold.OWNER, {"text": room_rules.DEFAULT})
     st = peer.fold(root)
     doc = st["docs"].get(room, "")
     if not doc:
         try:
+            # the document starts with the room's house rules (room_rules.py says how edits travel)
             doc = pipe_kirospace.create_doc(title.strip(), room, {
                 "team_mode": "group", "room": room, "title": title.strip(), "hub": peer.self_id(root),
-                "hub_name": st["name"]})
+                "hub_name": st["name"], "house_rules": room_rules.DEFAULT})
         except Exception as exc:  # noqa: BLE001 - ks missing, signed out or refused
             raise SimpleError("kirospace_unavailable") from exc
     peer.host(root, room, doc)

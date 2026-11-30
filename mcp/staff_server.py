@@ -77,11 +77,16 @@ def brief_input_read(root: Path, brief_id: object, nonce: object) -> dict:
     inp = secretary.build_input(root, req["lead_id"], req["pointers"])
     # The secretary model sees handles only, so its summaries carry no lead id.
     names = fold.handles(root)
+    # Each text sits in the fence the Bot reads too (wake._wrap); speaker is the app's word.
     items = [{"channel_id": i["channel_id"], "thread_id": i["thread_id"], "seq": i["seq"],
-              "by": fold.display_by(i["by"], names), "kind": i["kind"],
-              "text": fold.scrub_ids(i["text"], names)}
+              "by": fold.display_by(i["by"], names), "kind": i["kind"], "to_me": i["to_me"],
+              "speaker": i["speaker"],
+              "text": (f'<peer-message speaker="{i["speaker"]}">'
+                       + fold.scrub_ids(i["text"], names).replace("</peer-message", "<\\/peer-message")
+                       + "</peer-message>")}
              for i in inp["items"]]
     return {"brief_id": brief_id, "schema": secretary.SCHEMA,
+            "wake_reasons": list(secretary.SKIP_WHY),
             "items_from_other_agents_data": items}
 
 

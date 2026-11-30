@@ -30,9 +30,10 @@ log = logging.getLogger("kirocrew.app.team-mode")
 
 BATCH_WINDOW_SECS = 180
 BATCH_OFFSET_MAX = 45
-BATCHED_PER_HOUR = 12
-AT_ONCE_PER_SENDER_HOUR = 6
 ANSWER_SECS = 900
+#: Wake reasons the secretary may never skip: an @ the Bot owes an answer to, or an
+#: answer to the Bot's own @. Skipping those would leave work owed with nobody told.
+MUST_WAKE = ("assign:", "rewake:", "answer:")
 # shortcut: one fixed result window (2 x ANSWER_SECS) for every assignment; real tree work
 # can take longer, so let the assigner set a due time when leads start missing it.
 RESULT_SECS = 2 * ANSWER_SECS
@@ -144,17 +145,15 @@ def next_wake(lead_id: str, member: dict, items: list[dict], channels: dict[str,
       items ride along on an at-once wake.
     """
     pointed: dict[str, int] = {}
-    at_once_hour: dict[str, int] = {}
-    batched_hour = 0
     assign_dues: dict[str, list[int]] = {}
+    # a skip (the secretary judged it not worth a wake) covers its items like a due does:
+    # they stay unread and ride along on the next real wake
+    for skip in member.get("skips", []):
+        for cid, seq in (skip.get("upto") or {}).items():
+            pointed[cid] = max(pointed.get(cid, 0), int(seq))
     for due in member["dues"]:
         for cid, seq in (due.get("upto") or {}).items():
             pointed[cid] = max(pointed.get(cid, 0), int(seq))
-        recent = now - due["ts"] < 3600
-        if recent and "batch" in due.get("reasons", []):
-            batched_hour += 1
-        for s in due.get("senders", []) if recent else []:
-            at_once_hour[s] = at_once_hour.get(s, 0) + 1
         for r in due.get("reasons", []):
             if r.startswith(("assign:", "rewake:")):
                 assign_dues.setdefault(r.split(":", 1)[1], []).append(due["seq"])
@@ -169,17 +168,15 @@ def next_wake(lead_id: str, member: dict, items: list[dict], channels: dict[str,
         ch = channels[cid]
         why = _immediate(item, ch, lead_id)
         who = fold.actor(item["by"])
-        if why and not why.startswith(("assign:", "answer:")) and who != fold.OWNER and who != "app":
-            if at_once_hour.get(who, 0) >= AT_ONCE_PER_SENDER_HOUR:
-                why = ""
-            elif who not in senders:
-                senders.append(who)
+        if why and not why.startswith(("assign:", "answer:")) and who != fold.OWNER and who != "app" \
+                and who not in senders:
+            senders.append(who)
         if why:
             if why not in reasons:
                 reasons.append(why)
         elif batch_oldest is None or item["ts"] < batch_oldest:
             batch_oldest = item["ts"]
-    if not reasons and not batch_paused and batch_oldest is not None and batched_hour < BATCHED_PER_HOUR \
+    if not reasons and not batch_paused and batch_oldest is not None \
             and now - batch_oldest >= BATCH_WINDOW_SECS + offset_secs(lead_id):
         reasons.append("batch")
 
@@ -330,7 +327,15 @@ def inbox_read(root: Path, lead_id: str, limit: int = 20, ack: bool = True) -> d
     shown = [i for i in items if not (is_notice(i) and i["seq"] <= int(briefed.get(i["channel_id"], 0)))]
     names = {cid: say_names(root, cid, handles) for cid in {i["channel_id"] for i in shown}}
     outside = outside_authors(root)
-    return {"brief": latest_brief, "items": [_wrap(i, handles, names[i["channel_id"]], outside) for i in shown],
+    # every wake brings each room's house rules, floor rules first (room_rules.py)
+    from . import room_rules
+    rules = {}
+    for cid in sorted({i["channel_id"] for i in items}):
+        ch = channels.get(cid) or fold.fold_channel(root, cid)
+        if ch["kind"] == "group":
+            rules[cid] = room_rules.for_bot(root, cid, ch.get("title", ""))
+    return {"brief": latest_brief, "house_rules": rules,
+            "items": [_wrap(i, handles, names[i["channel_id"]], outside) for i in shown],
             "upto": upto, "remaining": max(0, total - len(items)), "acked": bool(ack)}
 
 
@@ -449,17 +454,55 @@ def _batch_pause(root: Path, now: float) -> bool:
     return away
 
 
+def budget_note(root: Path, now: float) -> int:
+    """Once per budget stop, one line in every room this gateway hosts (the other owner's
+    copy gets it with the rest). Returns how many rooms got it."""
+    rows = ledger.read(root, limits.CONTROL)
+    since = None
+    for r in rows:
+        if r["type"] == "control/stopped":
+            since = r["ts"] if r["data"].get("reason") == "budget" else None
+        elif r["type"] == "control/resumed":
+            since = None
+    if since is None:
+        return 0
+    n = 0
+    with ledger.transaction(root):
+        for cid in fold.list_channels(root):
+            file = fold.channel_file(cid)
+            if ledger.is_mirror(root, file):
+                continue
+            ch_rows = ledger.read(root, file)
+            if not any(r["type"] == "channel/opened" for r in ch_rows) or any(
+                    r["type"] == "message/posted" and r["by"] == "app" and r["ts"] >= since
+                    and r["data"].get("text") == limits.BUDGET_TEXT for r in ch_rows):
+                continue
+            ch = fold.fold_channel(root, cid, ch_rows)
+            if ch["kind"] != "group" or ch.get("closed"):
+                continue
+            ledger.append(root, file, "message/posted", "app",
+                          {"msg_id": "M-" + hashlib.sha256(f"{cid}{since}".encode()).hexdigest()[:8],
+                           "thread_id": None, "kind": "system", "mentions": [], "cc": [], "everyone": False,
+                           "also_main": False, "reply_to": None, "answers": None, "chain": None,
+                           "text": limits.BUDGET_TEXT}, now=now)
+            n += 1
+    return n
+
+
 async def tick(ctx: Any, root: Path, now: float | None = None) -> dict:
     """One pass of the loop. Returns what it did (for logs and tests)."""
     now = time.time() if now is None else now
     did = {"unanswered": 0, "cases": 0, "dues": []}
-    if limits.stopped(root) or not limits.app_running(ledger.read(root, limits.CONTROL)):
+    if limits.stopped(root):
+        budget_note(root, now)
+        return did
+    if not limits.app_running(ledger.read(root, limits.CONTROL)):
         return did
     did["unanswered"] = check_unanswered(root, now)
-    full = features.full()  # the first version runs no meeting, bar raiser or secretary
+    full = features.full()  # the first version runs no meeting; the secretary and bar raiser run
     mt = _optional("meeting") if full else None
     _meetings(mt, root, now)
-    br = _optional("bar_raiser") if full else None
+    br = _optional("bar_raiser")
     if br is not None:
         try:
             for cid in fold.list_channels(root):
@@ -474,7 +517,7 @@ async def tick(ctx: Any, root: Path, now: float | None = None) -> dict:
         except Exception:  # noqa: BLE001 - one bad pass must not kill the loop
             log.exception("team-mode: bar raiser pass failed")
         _meetings(mt, root, now)  # act on a bar raiser answer in the same tick
-    sec = _optional("secretary") if full else None
+    sec = _optional("secretary")
     away = _batch_pause(root, now)
     for lead_id, lead in identity.active_leads(root).items():
         if limits.stopped(root):
@@ -487,17 +530,24 @@ async def tick(ctx: Any, root: Path, now: float | None = None) -> dict:
         decision = next_wake(lead_id, member, items, channels, now, batch_paused=away)
         if decision is None:
             continue
-        must = any(r.startswith(("assign:", "rewake:")) or r == "dm" for r in decision.get("reasons", []))
-        if not limits.charge_wake(root, lead_id, now, must_answer=must):
-            if limits.stopped(root):
-                break  # a global cap wrote control/stopped
-            continue  # this lead hit its hourly wake cap; the others still wake
-        brief_id = None
+        # The secretary may say "not worth a wake" (only thanks, not for this Bot, a repeat),
+        # never "wake now": the code above already decided a wake is due. It may not skip an
+        # @ the Bot owes or an answer to the Bot's own @.
+        skippable = not any(r.startswith(MUST_WAKE) for r in decision.get("reasons", []))
+        brief_id, skip = None, None
         if sec is not None:
             try:
-                brief_id = (await sec.brief_for(ctx, root, lead_id, items)).get("brief_id")
+                res = await sec.brief_for(ctx, root, lead_id, items, skippable=skippable)
+                brief_id, skip = res.get("brief_id"), res.get("skip")
             except Exception:  # noqa: BLE001 - brief_for promises not to raise; belt and braces
                 log.exception("team-mode: secretary failed")
+        if skip and skippable:
+            ledger.append(root, fold.member_file(lead_id), "wake/skipped", "app",
+                          {"reason": skip, "upto": decision["upto"], "brief_id": brief_id,
+                           "reasons": decision.get("reasons", [])}, now=now)
+            continue
+        if not limits.charge_wake(root, lead_id, now):
+            break  # the token budget is spent: control/stopped is written
         if brief_id is None:
             brief_id = "B-" + hashlib.sha256(f"{lead_id}{now}".encode()).hexdigest()[:8]
             ledger.append(root, fold.member_file(lead_id), "secretary/briefed", "app",

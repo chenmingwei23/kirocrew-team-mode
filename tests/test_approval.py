@@ -123,13 +123,18 @@ def _post(root, by, text="hi", *, kind="message", mentions=()):
         "reply_to": None, "answers": None, "chain": {"root_seq": 0, "hops": 1, "br_resets": 0}})
 
 
-def _hold(root, text="hop 5 reply"):
+def _hold(root, text="stuck reply"):
+    """Open a case the way a stuck room does: an @ nobody answered. Returns the app record's seq."""
     mid = f"m{next(_n):08x}"
-    ledger.append(root, F, "message/posted", f"lead:{B}", {
-        "msg_id": mid, "thread_id": None, "text": text, "kind": "message", "mentions": [], "cc": [],
+    seq = ledger.append(root, F, "message/posted", f"lead:{B}", {
+        "msg_id": mid, "thread_id": None, "text": text, "kind": "message", "mentions": [A], "cc": [],
         "everyone": False, "also_main": False, "reply_to": None, "answers": None,
-        "chain": {"root_seq": 0, "hops": 5, "br_resets": 0}})
-    return ledger.append(root, F, "message/held", "app", {"msg_id": mid, "reason": "hop_limit"})
+        "chain": {"root_seq": 0, "hops": 0, "br_resets": 0}})
+    aid = f"A-{next(_n):08x}"
+    ledger.append(root, F, "assignment/opened", "app",
+                  {"assignment_id": aid, "from": B, "to": A, "msg_seq": seq, "thread_id": None})
+    return ledger.append(root, F, "assignment/unanswered", "app", {"assignment_id": aid, "reason": "timeout"})
+
 
 
 @pytest.fixture
@@ -173,9 +178,11 @@ def test_packet_marks_party_claims_and_lists_records(root):
     held = _hold(root)
     case_id, nonce = _open(root)
     p = br.case_packet(root, case_id, nonce)
-    src = {m["text"]: m["source"] for m in p["messages_from_other_agents_data"]}
+    # every text reaches the bar raiser inside a fence (data, whoever wrote it)
+    src = {re.sub(r"^<peer-message from=\"[^\"]*\">|</peer-message>$", "", m["text"]): m["source"]
+           for m in p["messages_from_other_agents_data"]}
     assert src["Done, I tested it"] == "party_claim" and src["please plan the launch"] == "owner"
-    assert [r["seq"] for r in p["records_written_by_the_app"]] == [held]
+    assert held in [r["seq"] for r in p["records_written_by_the_app"]]
     claim = next(m["seq"] for m in p["messages_from_other_agents_data"] if m["source"] == "party_claim")
     veto = {"rule": "no unverified done", "number": "0 checks", "change": "attach CI"}
     # a veto on the leads' own words alone is refused; with the record it is accepted

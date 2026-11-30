@@ -27,7 +27,8 @@ export const STATUS = {
 // in for it. Upgrade when /state carries per-lead wake/ack rows.
 export const WORKING_POSTED_SECS = 600
 
-const HOLD = { hop_limit: 'hop over 4', channel_cooling: 'channel cooling down' }
+// Nothing holds a message any more; these name holds an older version wrote.
+const HOLD = { hop_limit: 'too many Bot replies', channel_cooling: 'room was busy' }
 const OWNER = 'owner'
 
 const actor = (by) => (typeof by === 'string' && by.startsWith('lead:') ? by.slice(5) : by || '')

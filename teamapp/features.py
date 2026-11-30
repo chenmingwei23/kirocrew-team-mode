@@ -1,14 +1,16 @@
 """What the first version turns on.
 
 The first version shows six things: make a room, invite a person, pick your Bots,
-talk with @, give work and get results, take someone out. Meetings, the secretary,
-the bar raiser, decisions, threads and DMs, standing approvals, limit and budget
-settings and the Slack pipe stay in the code but are switched off. The safety
-checks (screening another owner's words, tamper alarms on the room document, and
+talk with @, give work and get results, take someone out. Two helpers run behind
+them: each Bot's secretary (sorts its unread and may hold back a wake that is not
+worth it) and the room's bar raiser (steps in when a room looks stuck). Meetings,
+decisions, threads and DMs, standing approvals, limit settings and the Slack pipe
+stay in the code but are switched off. The safety checks (screening another owner's
+words, tamper alarms on the room document, floor rules before house rules, and
 "whose Bot, whose wake") are not features: they always run.
 
 ``TEAM_MODE_FULL=1`` in the gateway's environment turns everything back on (the
-old page, the meeting tools, the secretary and the bar raiser).
+old page, the meeting tools, and the bar raiser's full set of actions).
 """
 
 from __future__ import annotations

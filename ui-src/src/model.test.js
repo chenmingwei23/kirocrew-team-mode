@@ -82,26 +82,25 @@ import { errText, impactLines, limitRows, limitsBody, modelRows } from './model.
 
 test('limitRows: the applied cap, the hard cap and a clamped ask; minutes for the away pause', () => {
   const budget = { limits: {
-    caps: { hourly_message: 3, total_wakes: 200, owner_away_secs: 600 },
-    hard: { hourly_message: 200, total_wakes: 200, owner_away_secs: 7200 },
-    asked: { hourly_message: 3, total_wakes: 700, owner_away_secs: 600 },
-    clamped: ['total_wakes'],
+    caps: { total_tokens_est: 2000000, owner_away_secs: 600 },
+    hard: { total_tokens_est: 2000000, owner_away_secs: 7200 },
+    asked: { total_tokens_est: 9000000, owner_away_secs: 600 },
+    clamped: ['total_tokens_est'],
   } }
   const by = Object.fromEntries(limitRows(budget).map((r) => [r.key, r]))
-  assert.equal(by.hourly_message.applied, 3)
-  assert.equal(by.total_wakes.clamped, true)
-  assert.equal(by.total_wakes.asked, 700)
-  assert.equal(by.total_wakes.applied, 200)
+  assert.equal(by.total_tokens_est.clamped, true)
+  assert.equal(by.total_tokens_est.asked, 9000000)
+  assert.equal(by.total_tokens_est.applied, 2000000)
   assert.equal(by.owner_away_secs.applied, 10)
   assert.equal(by.owner_away_secs.hard, 120)
-  assert.equal(by.hourly_wake.asked, null)
+  assert.deepEqual(Object.keys(by), ['total_tokens_est', 'owner_away_secs'])  // no hourly caps any more
 })
 
 test('limitsBody: blank fields are left out, minutes become seconds, a bad number is refused', () => {
-  assert.deepEqual(limitsBody({ hourly_message: ' 5 ', total_wakes: '', owner_away_secs: '2' }),
-    { limits: { hourly_message: 5, owner_away_secs: 120 } })
-  assert.match(limitsBody({ hourly_wake: '0' }).error, /Wakes per hour/)
-  assert.match(limitsBody({ hourly_wake: '1.5' }).error, /whole number/)
+  assert.deepEqual(limitsBody({ total_tokens_est: ' 5000 ', owner_away_secs: '2' }),
+    { limits: { total_tokens_est: 5000, owner_away_secs: 120 } })
+  assert.match(limitsBody({ total_tokens_est: '0' }).error, /Tokens in total/)
+  assert.match(limitsBody({ total_tokens_est: '1.5' }).error, /whole number/)
 })
 
 test('modelRows: role -> intent -> model id', () => {

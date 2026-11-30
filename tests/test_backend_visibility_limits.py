@@ -82,87 +82,25 @@ def test_also_main_reply_reaches_main(tmp_path):
 # --------------------------------------------------------------------------- hops
 
 
-def _pingpong(root, a, b, g, n, t=T0):
+def _pingpong(root, a, b, g, n, t=T0, step=5.0):
     out = []
     for i in range(n):
         who, other = (a, b) if i % 2 == 0 else (b, a)
-        # each turn names the other Bot (cc): a post that wakes no Bot is no hop
-        out.append(send.post(root, who, channel_id=g, text=f"turn {i}", cc=[other], now=t + i * 5))
+        # each turn names the other Bot (cc), so each one would wake it
+        out.append(send.post(root, who, channel_id=g, text=f"turn {i}", cc=[other], now=t + i * step))
     return out
 
 
-def test_hop_over_four_is_held_and_hidden(tmp_path):
+def test_bots_may_talk_on_with_no_hop_hold_backstop_or_rate(tmp_path):
+    """Mingwei 2026-11-30: no hop count. Red if a hop hold, a chain backstop, the sender
+    bucket or the channel cool-down comes back: 60 fast turns between two Bots all go out."""
     a, b, c, _ = _leads(tmp_path)
     g = send.open_group(tmp_path, a, "room", [a, b, c])["channel_id"]
-    res = _pingpong(tmp_path, a, b, g, 5)
-    assert [r.get("hops") for r in res] == [1, 2, 3, 4, 5]
-    assert [r["status"] for r in res] == ["accepted"] * 4 + ["held"]
-    assert res[-1]["reason"] == "hop_limit" and "end this turn" in res[-1]["advice"]
+    res = _pingpong(tmp_path, a, b, g, 60, step=0.5)
+    assert [r["status"] for r in res] == ["accepted"] * 60
     rows = ledger.read(tmp_path, fold.channel_file(g))
-    assert any(r["type"] == "message/held" and r["data"]["reason"] == "hop_limit" for r in rows)
-    assert "turn 4" not in _texts(fold.channel_view(tmp_path, g, c)["entries"])
-    assert "turn 4" in _texts(fold.channel_view(tmp_path, g, "owner")["entries"])
-
-
-def test_owner_message_resets_the_chain(tmp_path):
-    a, b, c, _ = _leads(tmp_path)
-    g = send.open_group(tmp_path, a, "room", [a, b, c])["channel_id"]
-    _pingpong(tmp_path, a, b, g, 4)
-    assert send.post(tmp_path, "owner", channel_id=g, text="keep going", now=T0 + 100)["status"] == "accepted"
-    res = _pingpong(tmp_path, a, b, g, 4, t=T0 + 200)
-    assert [r["hops"] for r in res] == [1, 2, 3, 4]
-
-
-def test_main_is_one_chain_so_a_new_topic_there_is_held_but_a_thread_is_not(tmp_path):
-    """RFC v5 "Hops in main and threads": main has one chain, each thread its own.
-    A lead starting a new topic in main after the cap is held, as the RFC says; a new
-    thread, a person in main, or a bar raiser continue is the way to a fresh chain."""
-    a, b, c, _ = _leads(tmp_path)
-    g = send.open_group(tmp_path, a, "room", [a, b, c])["channel_id"]
-    _pingpong(tmp_path, a, b, g, 4)
-    assert send.post(tmp_path, a, channel_id=g, text="new topic: release notes", cc=[b],
-                     now=T0 + 100)["status"] == "held"
-    root_seq = [r for r in ledger.read(tmp_path, fold.channel_file(g))
-                if r["type"] == "message/posted" and r["data"]["text"] == "turn 0"][0]["seq"]
-    r = send.post(tmp_path, c, channel_id=g, text="release notes, in a thread", thread="new", cc=[a],
-                  root_seq=root_seq, now=T0 + 110)
-    assert r["status"] == "accepted" and r["hops"] == 1
-
-
-def test_hop_count_survives_restart(tmp_path):
-    """Counters come from the files: a fresh process (cache gone) sees the same chain."""
-    import shutil
-    a, b, c, _ = _leads(tmp_path)
-    g = send.open_group(tmp_path, a, "room", [a, b, c])["channel_id"]
-    _pingpong(tmp_path, a, b, g, 4)
-    shutil.rmtree(tmp_path / "cache", ignore_errors=True)
-    assert send.post(tmp_path, a, channel_id=g, text="fifth", cc=[b], now=T0 + 500)["status"] == "held"
-
-
-def test_chain_reset_by_bar_raiser_resets_only_its_timeline(tmp_path):
-    a, b, c, _ = _leads(tmp_path)
-    g = send.open_group(tmp_path, a, "room", [a, b, c])["channel_id"]
-    _pingpong(tmp_path, a, b, g, 4)
-    ledger.append(tmp_path, fold.channel_file(g), "chain/reset", "bar_raiser:C-1", {"thread_id": None})
-    assert send.post(tmp_path, b, channel_id=g, text="after reset", cc=[a], now=T0 + 300)["hops"] == 1
-
-
-def test_backstop_same_node_refuses(tmp_path):
-    a, b, c, _ = _leads(tmp_path)
-    g = send.open_group(tmp_path, a, "room", [a, b, c])["channel_id"]
-    a_results = []
-    for i in range(20):  # a and b alternate; bar raiser resets keep hops low, the backstop never resets
-        if i % 2 == 0:
-            ledger.append(tmp_path, fold.channel_file(g), "chain/reset", "bar_raiser:C-1", {"thread_id": None})
-        who = a if i % 2 == 0 else b
-        r = send.post(tmp_path, who, channel_id=g, text=f"again {i}", cc=[b if who == a else a], now=T0 + i * 40)
-        if who == a:
-            a_results.append(r)
-    assert [r["status"] for r in a_results[:9]] == ["accepted"] * 9
-    assert a_results[9]["reason"] == "chain_backstop"
-    assert any(r["type"] == "alert/backstop" for r in ledger.read(tmp_path, fold.channel_file(g)))
-    # alerts are owner-only
-    assert not any(e["type"].startswith("alert/") for e in fold.channel_view(tmp_path, g, b)["entries"])
+    assert not any(r["type"] in ("message/held", "alert/backstop", "channel/cooling") for r in rows)
+    assert "turn 59" in _texts(fold.channel_view(tmp_path, g, c)["entries"])
 
 
 # --------------------------------------------------------------------------- rates and caps
@@ -287,36 +225,7 @@ def test_assignment_answer_rules(tmp_path):
     assert fold.fold_member(tmp_path, b)["todos"][aid]["state"] == "claimed"
 
 
-def test_sender_bucket(tmp_path, monkeypatch):
-    monkeypatch.setattr(limits, "WINDOW_MSGS", 1000)  # isolate the bucket from the channel window
-    assert limits.bucket_ok([T0] * 29, T0) and not limits.bucket_ok([T0] * 30, T0)
-    assert limits.bucket_ok([T0] * 30, T0 + 2)  # refills 0.5/s
-    a, b, *_ = _leads(tmp_path, 2)
-    dm = send.post(tmp_path, a, to=b, text="m0", now=T0)["channel_id"]
-    results = [send.post(tmp_path, a, channel_id=dm, text=f"m{i}", now=T0) for i in range(1, 40)]
-    assert results[28]["status"] == "accepted" and results[29]["reason"] == "sender_rate"
-
-
-def test_channel_window_starts_cooldown(tmp_path):
-    a, b, c, _ = _leads(tmp_path)
-    g = send.open_group(tmp_path, a, "room", [a, b, c])["channel_id"]
-    for i in range(20):
-        if i % 3 == 0:
-            ledger.append(tmp_path, fold.channel_file(g), "chain/reset", "bar_raiser:C-1", {"thread_id": None})
-        send.post(tmp_path, [a, b, c][i % 3], channel_id=g, text=f"w{i}", now=T0 + i)
-    r = send.post(tmp_path, a, channel_id=g, text="one more", now=T0 + 30)
-    assert r["status"] == "held" and r["reason"] == "channel_cooling"
-    assert fold.fold_channel(tmp_path, g)["cooling_until"] == T0 + 30 + limits.COOLDOWN_SECS
-
-
 # --------------------------------------------------------------------------- budget and stop
-
-
-def test_global_wake_budget_stops_at_cap(tmp_path, monkeypatch):
-    monkeypatch.setattr(limits, "TOTAL_WAKES", 3)
-    (a,) = _leads(tmp_path, 1)
-    assert [limits.charge_wake(tmp_path, a, now=T0 + i * 1000) for i in range(4)] == [True, True, True, False]
-    assert limits.stopped(tmp_path) and limits.stop_reason(tmp_path) == "budget"
 
 
 def test_global_token_budget_stops(tmp_path, monkeypatch):
@@ -329,37 +238,30 @@ def test_global_token_budget_stops(tmp_path, monkeypatch):
     assert rows[-1]["data"]["limit"] == "total_tokens_est"
 
 
-def test_hourly_cap_stops(tmp_path, monkeypatch):
-    monkeypatch.setitem(limits.HOURLY, "message", 2)
-    for i in range(2):
-        assert limits.charge(tmp_path, "message", now=T0 + i)
-    assert limits.charge(tmp_path, "message", now=T0 + 5) is False
-    assert limits.stopped(tmp_path)
-
-
-def test_per_lead_wake_cap_holds_only_that_lead(tmp_path):
-    """Scenario run: one lead's 12 wakes/h stopped the whole app."""
+def test_no_hourly_or_per_bot_wake_cap(tmp_path):
+    """Red if an hourly message/wake cap or the 12-per-Bot-hour cap comes back."""
     a, b = _leads(tmp_path, 2)
-    for i in range(limits.WAKES_PER_LEAD_HOUR):
-        assert limits.charge(tmp_path, "wake", lead_id=a, now=T0 + i)
-    assert limits.charge(tmp_path, "wake", lead_id=a, now=T0 + 20) is False
-    assert limits.charge(tmp_path, "wake", lead_id=a, now=T0 + 30) is False
+    assert all(limits.charge(tmp_path, "message", now=T0 + i) for i in range(300))
+    assert all(limits.charge(tmp_path, "wake", lead_id=a, now=T0 + i) for i in range(40))
     assert not limits.stopped(tmp_path)
-    capped = [r for r in ledger.read(tmp_path, "control.jsonl") if r["type"] == "budget/lead_capped"]
-    assert [r["data"]["lead_id"] for r in capped] == [a]  # one record, not one per retry
-    assert limits.charge(tmp_path, "wake", lead_id=b, now=T0 + 40)  # the other lead still wakes
-    assert limits.charge(tmp_path, "wake", lead_id=a, now=T0 + 3600 + 1)  # its hour rolled over
 
 
-def test_budget_reset_clears_hourly_counts(tmp_path):
+def test_staff_runs_charge_the_token_budget(tmp_path, monkeypatch):
+    # red if a secretary or bar raiser run is free (the budget is the one spending stop)
+    monkeypatch.setattr(limits, "TOTAL_TOKENS_EST", limits.SECRETARY_TOKENS + limits.BAR_RAISER_TOKENS)
+    assert limits.charge(tmp_path, "secretary", now=T0)
+    assert limits.charge(tmp_path, "bar_raiser", now=T0)
+    assert limits.usage(tmp_path, now=T0)["totals"]["tokens"] == limits.SECRETARY_TOKENS + limits.BAR_RAISER_TOKENS
+    assert limits.charge(tmp_path, "secretary", now=T0 + 1) is False
+    assert limits.stop_reason(tmp_path) == "budget"
+
+
+def test_budget_reset_clears_counts(tmp_path):
     (a,) = _leads(tmp_path, 1)
-    for i in range(limits.WAKES_PER_LEAD_HOUR):
-        assert limits.charge(tmp_path, "wake", lead_id=a, now=T0 + i)
-    assert limits.charge(tmp_path, "wake", lead_id=a, now=T0 + 20) is False
+    assert limits.charge(tmp_path, "wake", lead_id=a, now=T0)
     limits.resume(tmp_path, reset_budget=True)
     u = limits.usage(tmp_path, now=T0 + 30)
-    assert u["per_lead_hour"] == {} and u["hour"]["wake"] == 0
-    assert limits.charge(tmp_path, "wake", lead_id=a, now=T0 + 30)
+    assert u["per_lead_hour"] == {} and u["hour"]["wake"] == 0 and u["totals"]["tokens"] == 0
 
 
 def test_stopped_refuses_sends_and_resume_restores(tmp_path):
@@ -374,7 +276,7 @@ def test_stopped_refuses_sends_and_resume_restores(tmp_path):
 
 
 def test_budget_reset_on_resume(tmp_path, monkeypatch):
-    monkeypatch.setattr(limits, "TOTAL_WAKES", 1)
+    monkeypatch.setattr(limits, "TOTAL_TOKENS_EST", limits.COLD_WAKE_TOKENS)
     (a,) = _leads(tmp_path, 1)
     assert limits.charge_wake(tmp_path, a, now=T0)
     assert not limits.charge_wake(tmp_path, a, now=T0 + 1000)

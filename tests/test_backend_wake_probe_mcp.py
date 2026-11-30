@@ -73,23 +73,18 @@ def test_batch_window_and_no_rewake_for_pointed_items(tmp_path):
     assert _decide(tmp_path, c, T0 + wait + 500) is None  # already pointed at
 
 
-def test_batched_cap_per_hour(tmp_path):
+def test_no_batched_or_per_sender_wake_cap(tmp_path):
+    """Red if the 12 batched wakes/h or 6 at-once wakes/h per sender come back."""
     (a, b, c), g = _setup(tmp_path)
-    for i in range(wake.BATCHED_PER_HOUR):
+    for i in range(30):
         ledger.append(tmp_path, fold.member_file(c), "wake/due", "app",
                       {"upto": {}, "reasons": ["batch"], "senders": []}, now=T0 + i)
-    send.post(tmp_path, a, channel_id=g, text="fyi", now=T0 + 20)
-    assert _decide(tmp_path, c, T0 + 1000) is None
-    assert _decide(tmp_path, c, T0 + 20 + 3600) is not None
-
-
-def test_at_once_cap_per_sender(tmp_path):
-    (a, b, c), g = _setup(tmp_path)
-    for i in range(wake.AT_ONCE_PER_SENDER_HOUR):
         ledger.append(tmp_path, fold.member_file(b), "wake/due", "app",
                       {"upto": {}, "reasons": ["dm"], "senders": [a]}, now=T0 + i)
-    send.post(tmp_path, a, to=b, text="dm again", now=T0 + 10)
-    assert _decide(tmp_path, b, T0 + 11) is None  # waits for the batch instead
+    send.post(tmp_path, a, channel_id=g, text="fyi", now=T0 + 40)
+    assert _decide(tmp_path, c, T0 + 1000) is not None
+    send.post(tmp_path, a, to=b, text="dm again", now=T0 + 50)
+    assert "dm" in _decide(tmp_path, b, T0 + 51)["reasons"]
 
 
 def test_rewake_once_then_unanswered(tmp_path):
@@ -138,11 +133,16 @@ def test_tick_writes_due_and_charges_and_stops_on_budget(tmp_path, monkeypatch):
     did = asyncio.run(wake.tick(_Ctx(), tmp_path, T0 + 1))
     assert [x[0] for x in did["dues"]] == [b]
     assert limits.usage(tmp_path, T0 + 1)["totals"]["wake"] == 1
-    monkeypatch.setattr(limits, "TOTAL_WAKES", 1)
+    monkeypatch.setattr(limits, "TOTAL_TOKENS_EST", limits.COLD_WAKE_TOKENS + 1)
     send.post(tmp_path, a, to=c, text="another", now=T0 + 2)
     asyncio.run(wake.tick(_Ctx(), tmp_path, T0 + 3))
     assert limits.stopped(tmp_path)
     assert asyncio.run(wake.tick(_Ctx(), tmp_path, T0 + 4))["dues"] == []
+    # the room says so once, in words (red if the budget stop is silent or repeats)
+    asyncio.run(wake.tick(_Ctx(), tmp_path, T0 + 5))
+    notes = [r for r in ledger.read(tmp_path, fold.channel_file(g))
+             if r["type"] == "message/posted" and r["data"]["text"] == limits.BUDGET_TEXT]
+    assert len(notes) == 1 and notes[0]["by"] == "app"
 
 
 def test_owner_at_one_lead_wakes_only_that_lead_at_once(tmp_path):
@@ -159,41 +159,48 @@ def test_owner_at_one_lead_wakes_only_that_lead_at_once(tmp_path):
     assert "owner" in _decide(tmp_path, c2, T0 + 501)["reasons"]
 
 
-def test_tick_skips_a_capped_lead_and_still_wakes_the_next(tmp_path):
-    """Scenario run: b's 12 wakes/h stopped the app, so c (after b in the loop) was
-    never woken. Now b is skipped and c is woken; the app does not stop."""
-    (a, b, c), g = _setup(tmp_path)
-    assert list(identity.active_leads(tmp_path)) == [a, b, c]  # b is checked before c
-    ledger.append(tmp_path, "control.jsonl", "app/started", "app", {})
-    for i in range(limits.WAKES_PER_LEAD_HOUR):
-        ledger.append(tmp_path, "control.jsonl", "budget/charged", "app",
-                      {"kind": "wake", "n": 1, "lead_id": b}, now=T0 + i)
-    send.post(tmp_path, a, channel_id=g, text="fyi b", cc=[b], now=T0 + 20)  # a cc obeys the cap (A-F1)
-    send.post(tmp_path, a, to=c, text="for c", now=T0 + 21)
-    did = asyncio.run(wake.tick(_Ctx(), tmp_path, T0 + 30))
-    assert [x[0] for x in did["dues"]] == [c]
-    assert not limits.stopped(tmp_path)
-    assert [r["data"]["lead_id"] for r in ledger.read(tmp_path, "control.jsonl")
-            if r["type"] == "budget/lead_capped"] == [b]
+class _Sec:
+    """A secretary that always says 'not worth it' (thanks only) and records what it was allowed."""
+
+    def __init__(self):
+        self.calls = []
+
+    async def brief_for(self, ctx, root, lead_id, items, skippable=False):
+        self.calls.append((lead_id, skippable))
+        return {"brief_id": "B-0000000f", "skip": "thanks_only" if skippable else None}
 
 
-def test_a_capped_lead_is_still_woken_for_an_assignment_and_a_dm(tmp_path):
-    """round4 A-F1: Ada at her 12 wakes/h was @-assigned; the loop skipped her silently and
-    later posted 'Ada has not answered'. A wake that must be answered (an assignment to
-    her, a DM) now goes past the per-lead cap; global caps still hold."""
+def _with_secretary(monkeypatch, sec):
+    real = wake._optional
+    monkeypatch.setattr(wake, "_optional", lambda name: sec if name == "secretary" else real(name))
+
+
+def test_secretary_can_hold_back_a_thanks_wake_and_it_is_not_asked_again(tmp_path, monkeypatch):
+    # red if a skip still wakes or charges, or the same items ask the secretary every tick
     (a, b, c), g = _setup(tmp_path)
     ledger.append(tmp_path, "control.jsonl", "app/started", "app", {})
-    for i in range(limits.WAKES_PER_LEAD_HOUR):
-        ledger.append(tmp_path, "control.jsonl", "budget/charged", "app",
-                      {"kind": "wake", "n": 1, "lead_id": b}, now=T0 + i)
-    send.post(tmp_path, a, channel_id=g, text="@b please check", mentions=[b], now=T0 + 20)
-    did = asyncio.run(wake.tick(_Ctx(), tmp_path, T0 + 30))
-    assert [x[0] for x in did["dues"]] == [b]
-    due = [r for r in ledger.read(tmp_path, fold.member_file(b)) if r["type"] == "wake/due"]
-    assert any(x.startswith("assign:") for x in due[-1]["data"]["reasons"])
-    send.post(tmp_path, c, to=b, text="private word", now=T0 + 40)
-    did = asyncio.run(wake.tick(_Ctx(), tmp_path, T0 + 50))
-    assert [x[0] for x in did["dues"]] == [b] and not limits.stopped(tmp_path)
+    sec = _Sec()
+    _with_secretary(monkeypatch, sec)
+    send.post(tmp_path, "owner", channel_id=g, text="thanks!", mentions=[], now=T0)
+    did = asyncio.run(wake.tick(_Ctx(), tmp_path, T0 + 1))
+    assert did["dues"] == [] and limits.usage(tmp_path, T0 + 1)["totals"]["wake"] == 0
+    skipped = [r for r in ledger.read(tmp_path, fold.member_file(b)) if r["type"] == "wake/skipped"]
+    assert skipped and skipped[0]["data"]["reason"] == "thanks_only"
+    n = len(sec.calls)
+    asyncio.run(wake.tick(_Ctx(), tmp_path, T0 + 2))
+    assert len(sec.calls) == n  # the skipped items count as pointed at
+    assert fold.unread(tmp_path, b)  # still unread: they ride along on the next real wake
+
+
+def test_secretary_may_not_skip_an_at_the_bot_owes(tmp_path, monkeypatch):
+    # red if wake.MUST_WAKE is dropped: an @ would be skipped and later marked unanswered
+    (a, b, c), g = _setup(tmp_path)
+    ledger.append(tmp_path, "control.jsonl", "app/started", "app", {})
+    sec = _Sec()
+    _with_secretary(monkeypatch, sec)
+    send.post(tmp_path, a, channel_id=g, text="@b please check", mentions=[b], now=T0)
+    did = asyncio.run(wake.tick(_Ctx(), tmp_path, T0 + 1))
+    assert [x[0] for x in did["dues"]] == [b] and (b, False) in sec.calls
 
 
 def test_inbox_thread_and_assignment_items_carry_words_not_ids(tmp_path, monkeypatch):

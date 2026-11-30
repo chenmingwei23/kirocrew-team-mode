@@ -110,7 +110,7 @@ test('held back: held message, wake cap, team budget stop', () => {
   const rows = [post('lead:L-a', NOW - 50, 'M-1'), row('message/held', 'app', NOW - 50, { msg_id: 'M-1', reason: 'hop_limit' })]
   let r = leadsNow(st(rows, { budget: { lead_wakes_hour: { 'L-b': 12, cap: 12 } } }), roster, NOW)
   assert.equal(card(r, 'L-a').status, 'limited')
-  assert.equal(card(r, 'L-a').reason, 'Message held · hop over 4 · #release-train')
+  assert.equal(card(r, 'L-a').reason, 'Message held · too many Bot replies · #release-train')
   assert.equal(card(r, 'L-b').reason, 'Wake cap hit · 12/12 this hour')
   rows.push(row('message/released', 'app', NOW, { msg_id: 'M-1' }))
   r = leadsNow(st(rows, { stopped: true, stop_reason: 'budget' }), roster, NOW + 3600)

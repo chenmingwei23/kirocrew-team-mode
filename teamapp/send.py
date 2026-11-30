@@ -24,13 +24,13 @@ BAR_RAISER = "bar_raiser"
 
 
 def _closed(rows: list[dict], timeline: str) -> bool:
-    """A ``chain/closed`` in ``timeline`` with no owner message there after it."""
+    """A ``chain/closed`` in ``timeline`` with no person's message there after it."""
     closed = reopened = 0
     for row in rows:
         d = row["data"]
         if row["type"] == "chain/closed" and fold.timeline_key(d.get("thread_id")) == timeline:
             closed = row["seq"]
-        elif row["type"] == "message/posted" and row["by"] == OWNER and (
+        elif row["type"] == "message/posted" and limits.is_person(row["by"]) and (
                 fold.timeline_key(d.get("thread_id")) == timeline
                 or (timeline == "main" and d.get("also_main"))):
             reopened = row["seq"]
@@ -219,14 +219,6 @@ def change_members(root: Path, channel_id: str, add: list[str], remove: list[str
 # --------------------------------------------------------------------------- send
 
 
-def _sender_post_ts(root: Path, sender: str) -> list[float]:
-    out = []
-    for cid in fold.list_channels(root):
-        ch = fold.fold_channel(root, cid)
-        out += [m["ts"] for m in ch["messages"].values() if m["by"] == sender]
-    return out
-
-
 def _segment_root(rows: list[dict], channel: dict, thread_id: str | None) -> int:
     """Seq where the current chain segment of a timeline starts (B keys cases on it)."""
     tl = fold.timeline_key(thread_id)
@@ -320,12 +312,6 @@ def post(root: Path, sender: str, *, text: str, channel_id: str | None = None, t
                 # an answer to an @ (take / result) is not held back: the @ itself was counted
                 why = "" if answers is not None else shared_rules.refusal(rows, now)
                 if why:
-                    if why != "waiting_for_person" and not shared_rules.counts(rows, now)["paused"]:
-                        ledger.append(root, file, "message/posted", "app",
-                                      {"msg_id": _new_id("M"), "thread_id": None, "kind": "pause", "mentions": [],
-                                       "cc": [], "everyone": False, "also_main": False, "reply_to": None,
-                                       "answers": None, "chain": None, "text": shared_rules.pause_text(why)},
-                                      now=now)
                     return _refused(why, advice="a person must speak in this group first; end this turn")
             text = shared_rules.clean(text)
             if not text:
@@ -435,7 +421,7 @@ def post(root: Path, sender: str, *, text: str, channel_id: str | None = None, t
         digest = hashlib.sha256(text.encode()).hexdigest()[:16]
         hold_reason = ""
         timelines = [fold.timeline_key(thread_id)] + (["main"] if also_main else [])
-        hops = 0
+        hops = 0  # kept in the row for older readers; nothing counts hops any more
         br_resets = sum(1 for r in rows if r["type"] == "chain/reset"
                         and (r["data"].get("thread_id") or "main") == timelines[0])
         if not is_owner:
@@ -459,38 +445,12 @@ def post(root: Path, sender: str, *, text: str, channel_id: str | None = None, t
                                        "answers_in_main": unsolicited}, now=now)
                     return {"status": "redirected", "reason": "unsolicited_reply_cap",
                             "advice": "two members already answered in main; reply in a thread or stay quiet"}
-            # duplicate text, sender bucket
+            # the same words again within 30 s are not sent. There is no hop count, chain
+            # backstop or post rate: the bar raiser watches for a stuck room and the
+            # token budget is the one spending stop (limits.py).
             if any(m["by"] == sender and m["digest"] == digest and now - m["ts"] < limits.DUP_TEXT_SECS
                    for m in ch["messages"].values()):
                 return _refused("duplicate_text")
-            if not limits.bucket_ok(_sender_post_ts(root, sender), now):
-                return _refused("sender_rate")
-            # hops and backstops; a post that @s no Bot wakes nobody, so it is no hop (next_hops skips it)
-            loops = kind != "notice" and limits.wakes_a_bot(
-                {"mentions": mentions, "cc": cc, "everyone": everyone, "answers": answers}, ch)
-            h = limits.next_hops(rows, ch, sender, timelines)
-            hops = h["hops"] if loops else 0
-            if loops and (h["chain_len"] + 1 > limits.BACKSTOP_CHAIN
-                          or h["same_node"] + 1 >= limits.BACKSTOP_SAME_NODE):
-                ledger.append(root, file, "alert/backstop", "app",
-                              {"sender": sender, "chain_len": h["chain_len"] + 1,
-                               "same_node": h["same_node"] + 1, "thread_id": thread_id}, now=now)
-                return _refused("chain_backstop", limit=f"chain {limits.BACKSTOP_CHAIN}, same node "
-                                                        f"{limits.BACKSTOP_SAME_NODE}")
-            if hops > limits.HOP_LIMIT:
-                hold_reason = "hop_limit"
-            # channel window / cool-down
-            if not hold_reason:
-                if ch["cooling_until"] > now:
-                    held_cooling = sum(1 for mid in ch["held"]
-                                       if ch["messages"][mid].get("held_reason") == "channel_cooling")
-                    if held_cooling >= limits.COOLING_HOLD_MAX:
-                        return _refused("channel_cooling")
-                    hold_reason = "channel_cooling"
-                elif limits.window_count(ch, now) >= limits.WINDOW_MSGS:
-                    out_rows.append((file, "channel/cooling", "app",
-                                     {"until": now + limits.COOLDOWN_SECS, "from": now}))
-                    hold_reason = "channel_cooling"
         if not limits.charge(root, "message", now=now):
             return _refused("stopped", limit="budget")
 
@@ -557,10 +517,9 @@ def post(root: Path, sender: str, *, text: str, channel_id: str | None = None, t
         seqs = ledger.append_many(root, out_rows, now=now)
         seq = seqs[[r[1] for r in out_rows].index("message/posted")]
         result = {"status": "held" if hold_reason else "accepted", "msg_id": msg_id, "seq": seq,
-                  "channel_id": channel_id, "thread_id": thread_id, "hops": hops}
+                  "channel_id": channel_id, "thread_id": thread_id}
         if hold_reason:
-            result.update(reason=hold_reason, advice="end this turn; the room's bar raiser will decide"
-                          if hold_reason == "hop_limit" else limits.ADVICE_STOP)
+            result.update(reason=hold_reason, advice=limits.ADVICE_STOP)
         return result
 
 

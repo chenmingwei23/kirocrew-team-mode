@@ -1,27 +1,22 @@
-"""Limits counted from the ledger: stop switch, budgets, hops, rates.
+"""Limits counted from the ledger: stop switch, the token budget, a few message rules.
 
 Every number here is recomputed from the files on each call, so a gateway or MCP
 server restart neither resets a counter nor lets a check drift from its charge.
 Callers that check and then write hold ``ledger.transaction(root)`` around both.
 
-Budgets have two layers:
+**One spending stop.** Bots may talk to each other for as long as they like: there is
+no hop count, no per-Bot or per-room hourly cap and no chain backstop. The bar raiser
+(``bar_raiser.py``) steps in when a room looks stuck. What stops the spending is the
+room-wide token budget: ≈ 2M estimated tokens since the last owner budget reset.
+Every wake, secretary run and bar raiser case charges it. Reaching it writes
+``control/stopped {reason: "budget"}`` and the rooms say so in one line.
 
-* **Global demo caps** (the conductor's hard ceiling): 200 wake deliveries in total
-  and ≈ 2M estimated tokens in total since the last owner budget reset. Reaching
-  either writes ``control/stopped {reason: "budget"}``.
-* **Hourly caps** (the platform map, section 2): 60 wakes/h overall, 12/h per lead,
-  60 secretary runs/h, 6 bar raiser cases/h, 200 messages/h. Exceeding one also stops,
-  except the per-lead wake cap: that one only holds the lead's wakes until its hour
-  rolls over (``budget/lead_capped``). An owner budget reset clears the hourly counts.
+Tokens are an estimate only (≈ 45k a hot wake, ≈ 96k a cold one, ≈ 5k a secretary
+run, ≈ 20k a bar raiser case): the app cannot read real usage.
 
-Tokens are an estimate only (≈ 45k a hot wake, ≈ 96k a cold one): the app cannot
-read real usage.
-
-**Hard caps only tighten.** The numbers above are the hard caps (:func:`hard_caps`).
-The owner may set lower ones (``budget/limits_set``); a value above a hard cap is kept
-as asked but not applied: the hard cap applies and the page says so
-(:func:`effective_caps`). Nothing, owner included, raises a hard cap at run time;
-leads have no tool that sets limits at all.
+**Hard caps only tighten.** The owner may set a lower budget (``budget/limits_set``); a
+value above a hard cap is kept as asked but not applied (:func:`effective_caps`).
+Leads have no tool that sets limits at all.
 
 **Owner away.** The page notes the owner's presence (``owner/seen``, at most once per
 :data:`SEEN_EVERY_SECS`). After :data:`OWNER_AWAY_SECS` (or the owner's tighter
@@ -38,29 +33,19 @@ from . import ledger
 
 CONTROL = "control.jsonl"
 
-# --- global demo ceiling
-TOTAL_WAKES = 200
+# --- the one spending stop
 TOTAL_TOKENS_EST = 2_000_000
-# --- hourly
-HOURLY = {"wake": 60, "secretary": 60, "bar_raiser": 6, "message": 200}
-WAKES_PER_LEAD_HOUR = 12
 HOT_WAKE_TOKENS = 45_000
 COLD_WAKE_TOKENS = 96_000
+SECRETARY_TOKENS = 5_000
+BAR_RAISER_TOKENS = 20_000
 HOT_WINDOW_SECS = 300
+#: What each ``charge`` kind costs in estimated tokens (``tokens`` is charged as given).
+KIND_TOKENS = {"secretary": SECRETARY_TOKENS, "bar_raiser": BAR_RAISER_TOKENS}
+BUDGET_TEXT = "The budget is used up, so the Bots stopped. The owner can add more."
 
-# --- hops (per timeline)
-HOP_LIMIT = 4
-BACKSTOP_SAME_NODE = 10
-BACKSTOP_CHAIN = 28
-
-# --- rates
-BUCKET_SIZE = 30
-BUCKET_REFILL = 0.5
+# --- message rules (not rates)
 DUP_TEXT_SECS = 30
-WINDOW_SECS = 300
-WINDOW_MSGS = 20
-COOLDOWN_SECS = 600
-COOLING_HOLD_MAX = 32
 UNSOLICITED_MAIN_REPLIES = 2
 MAX_MENTIONS = 3
 MAX_CC = 8
@@ -77,16 +62,14 @@ ADVICE_STOP = "do not retry; end this turn"
 OWNER_AWAY_SECS = 2 * 3600
 SEEN_EVERY_SECS = 60
 
-LIMIT_KEYS = ("total_wakes", "total_tokens_est", "hourly_wake", "hourly_secretary", "hourly_bar_raiser",
-              "hourly_message", "wakes_per_lead_hour", "owner_away_secs")
+LIMIT_KEYS = ("total_tokens_est", "owner_away_secs")
 MIN_CAPS = {"owner_away_secs": 60}
+COUNTED = ("wake", "tokens", "secretary", "bar_raiser", "message")
 
 
 def hard_caps() -> dict[str, int]:
     """The hard caps (read at call time). The owner's limits may only be lower."""
-    return {"total_wakes": TOTAL_WAKES, "total_tokens_est": TOTAL_TOKENS_EST,
-            **{f"hourly_{k}": HOURLY[k] for k in ("wake", "secretary", "bar_raiser", "message")},
-            "wakes_per_lead_hour": WAKES_PER_LEAD_HOUR, "owner_away_secs": OWNER_AWAY_SECS}
+    return {"total_tokens_est": TOTAL_TOKENS_EST, "owner_away_secs": OWNER_AWAY_SECS}
 
 
 def _control(root: Path) -> list[dict]:
@@ -98,6 +81,7 @@ def effective_caps(rows: list[dict]) -> dict:
 
     ``caps`` is what is enforced: ``min(asked, hard cap)`` per key. ``clamped`` names
     every key the owner asked looser than its hard cap; for those the hard cap applies.
+    Keys an older version stored (hourly caps) are ignored.
     """
     hard = hard_caps()
     asked: dict[str, int] = {}
@@ -202,18 +186,16 @@ def app_running(rows: list[dict]) -> bool:
 
 
 def usage(root: Path, now: float | None = None, rows: list[dict] | None = None) -> dict:
-    """Counters since the last ``budget/reset`` (totals) and in the last hour."""
+    """Counters since the last ``budget/reset`` (totals) and in the last hour (shown only)."""
     now = time.time() if now is None else now
     rows = rows if rows is not None else _control(root)
-    totals = {"wake": 0, "tokens": 0, "secretary": 0, "bar_raiser": 0, "message": 0}
+    totals = dict.fromkeys(COUNTED, 0)
     hour = dict.fromkeys(totals, 0)
     per_lead_hour: dict[str, int] = {}
     last_wake: dict[str, float] = {}
     hot = cold = 0
     for row in rows:
         if row["type"] == "budget/reset":
-            # The owner's reset clears the hourly counters too, or a resumed app
-            # stops again on the next charge (scenario run: reset kept the hour).
             totals = dict.fromkeys(totals, 0)
             hour = dict.fromkeys(totals, 0)
             per_lead_hour = {}
@@ -237,10 +219,7 @@ def usage(root: Path, now: float | None = None, rows: list[dict] | None = None) 
             last_wake[d["lead_id"]] = row["ts"]
     caps = effective_caps(rows)["caps"]
     return {"totals": totals, "hour": hour, "per_lead_hour": per_lead_hour, "last_wake": last_wake,
-            "hot_wakes": hot, "cold_wakes": cold,
-            "caps": {"total_wakes": caps["total_wakes"], "total_tokens_est": caps["total_tokens_est"],
-                     "hourly": {k: caps[f"hourly_{k}"] for k in HOURLY},
-                     "wakes_per_lead_hour": caps["wakes_per_lead_hour"]}}
+            "hot_wakes": hot, "cold_wakes": cold, "caps": {"total_tokens_est": caps["total_tokens_est"]}}
 
 
 def wake_tokens_estimate(root: Path, lead_id: str, now: float | None = None) -> int:
@@ -250,15 +229,14 @@ def wake_tokens_estimate(root: Path, lead_id: str, now: float | None = None) -> 
 
 
 def charge(root: Path, kind: str, n: int = 1, *, lead_id: str | None = None,
-           now: float | None = None, over_lead_cap: bool = False) -> bool:
-    """Record ``n`` units of ``kind``; False (and ``control/stopped``) past any cap.
-
-    The per-lead hourly wake cap is the exception: it returns False for that lead
-    only and writes ``budget/lead_capped``, not ``control/stopped``.
+           now: float | None = None) -> bool:
+    """Record ``n`` units of ``kind``; False (and ``control/stopped``) past the budget.
 
     ``kind`` is one of ``wake``, ``tokens``, ``secretary``, ``bar_raiser``,
-    ``message``. A charge that would cross a cap is not recorded; the stop is.
-    Already stopped also returns False, so nothing is spent while stopped.
+    ``message``. ``secretary`` and ``bar_raiser`` also charge their token estimate
+    (:data:`KIND_TOKENS`), both or neither. A charge that would cross the token budget
+    is not recorded; the stop is. Already stopped also returns False, so nothing is
+    spent while stopped.
     """
     now = time.time() if now is None else now
     with ledger.transaction(root):
@@ -266,48 +244,30 @@ def charge(root: Path, kind: str, n: int = 1, *, lead_id: str | None = None,
         if stopped(root, rows):
             return False
         u = usage(root, now, rows)
-        caps = u["caps"]
-        over = ""
-        if kind == "wake" and u["totals"]["wake"] + n > caps["total_wakes"]:
-            over = "total_wakes"
-        elif kind == "tokens" and u["totals"]["tokens"] + n > caps["total_tokens_est"]:
-            over = "total_tokens_est"
-        elif kind in HOURLY and u["hour"][kind] + n > caps["hourly"][kind]:
-            over = f"hourly_{kind}"
-        elif (kind == "wake" and lead_id and not over_lead_cap
-              and u["per_lead_hour"].get(lead_id, 0) + n > caps["wakes_per_lead_hour"]):
-            # Only this lead waits for its hour to roll over; the app keeps running.
-            # One record per lead per hour, so the loop retrying every tick adds nothing.
-            if not any(r["type"] == "budget/lead_capped" and r["data"].get("lead_id") == lead_id
-                       and now - r["ts"] < 3600 for r in rows):
-                ledger.append(root, CONTROL, "budget/lead_capped", "app",
-                              {"lead_id": lead_id, "limit": "hourly_wake_per_lead"}, now=now)
-            return False
-        if over:
+        tokens = n if kind == "tokens" else KIND_TOKENS.get(kind, 0) * n
+        if tokens and u["totals"]["tokens"] + tokens > u["caps"]["total_tokens_est"]:
             ledger.append(root, CONTROL, "control/stopped", "app",
-                          {"reason": "budget", "limit": over, "kind": kind}, now=now)
+                          {"reason": "budget", "limit": "total_tokens_est", "kind": kind}, now=now)
             return False
         data = {"kind": kind, "n": n}
         if lead_id:
             data["lead_id"] = lead_id
-        ledger.append(root, CONTROL, "budget/charged", "app", data, now=now)
+        out = [(CONTROL, "budget/charged", "app", data)]
+        if kind in KIND_TOKENS:
+            out.append((CONTROL, "budget/charged", "app", {"kind": "tokens", "n": tokens}))
+        ledger.append_many(root, out, now=now)
         return True
 
 
-def charge_wake(root: Path, lead_id: str, now: float | None = None, *, must_answer: bool = False) -> bool:
-    """One wake delivery plus its token estimate, both or neither.
-
-    ``must_answer`` (the wake carries an assignment to this lead or a DM) skips the
-    per-lead hourly cap: skipping it silently left an @-ed Bot unwoken and then blamed it
-    for not answering (round4 A-F1). The global wake, hourly and token caps still apply.
-    """
+def charge_wake(root: Path, lead_id: str, now: float | None = None) -> bool:
+    """One wake delivery plus its token estimate, both or neither."""
     now = time.time() if now is None else now
     with ledger.transaction(root):
         u = usage(root, now)
         tokens = wake_tokens_estimate(root, lead_id, now)
         if u["totals"]["tokens"] + tokens > u["caps"]["total_tokens_est"]:
             return charge(root, "tokens", tokens, now=now)  # writes the stop
-        if not charge(root, "wake", 1, lead_id=lead_id, now=now, over_lead_cap=must_answer):
+        if not charge(root, "wake", 1, lead_id=lead_id, now=now):
             return False
         return charge(root, "tokens", tokens, now=now)
 
@@ -323,7 +283,12 @@ def resume(root: Path, *, reset_budget: bool = False, by: str = "owner") -> list
     return ledger.append_many(root, rows)
 
 
-# --------------------------------------------------------------------------- hops
+# --------------------------------------------------------------------------- chain segments
+
+
+def is_person(by: object) -> bool:
+    """The hub's owner (``owner``) or the other owner in a shared room (``peer:P-x``)."""
+    return by == "owner" or str(by).startswith("peer:")
 
 
 def _in_timeline(m: dict, timeline: str) -> bool:
@@ -333,86 +298,17 @@ def _in_timeline(m: dict, timeline: str) -> bool:
 
 
 def _reset_seq(rows: list[dict], channel: dict, timeline: str) -> int:
-    """Seq of the newest chain reset in ``timeline``: a person's message or ``chain/reset``."""
+    """Seq of the newest segment start in ``timeline``: a person's message or ``chain/reset``.
+
+    A segment is what the bar raiser rules on and what its "stop" closes until a person
+    speaks again; nothing counts hops in it any more."""
     last = 0
     for row in rows:
         t, d = row["type"], row["data"]
-        if t == "message/posted" and row["by"] == "owner":
+        if t == "message/posted" and is_person(row["by"]):
             m = channel["messages"].get(d["msg_id"])
             if m is not None and _in_timeline(m, timeline):
                 last = row["seq"]
         elif t == "chain/reset" and (d.get("thread_id") or "main") == timeline:
             last = row["seq"]
     return last
-
-
-def wakes_a_bot(m: dict, channel: dict) -> bool:
-    """A post that @s, cc's or broadcasts to someone, or answers a Bot's @. One that does
-    none of these (an answer to a person, or a post naming nobody) wakes no Bot at once,
-    so it is never a hop and never held for one. It can still ride a batched wake; that
-    path is bounded by ``wake.BATCHED_PER_HOUR`` per Bot, the 180 s batch delay and the budget."""
-    if m.get("mentions") or m.get("cc") or m.get("everyone"):
-        return True
-    ans = m.get("answers")
-    aid = ans.get("assignment_id") if isinstance(ans, dict) else ans if isinstance(ans, str) else None
-    asker = (channel.get("assignments") or {}).get(aid, {}).get("from", "") if aid else ""
-    return str(asker).startswith("L-")
-
-
-def next_hops(rows: list[dict], channel: dict, sender: str, timelines: list[str]) -> dict:
-    """Hop count a lead message would carry, and the backstop counters.
-
-    hops = 1 + the highest hop of other authors' messages in the same timeline since
-    the newer of (the sender's own last post there, the last reset there). With
-    nothing new from others, a sender keeps its own last hop count (talking on its
-    own is not a loop; the rate limits bound that). Released messages count as hop 0.
-    For an ``also_main`` thread reply both timelines are measured and the higher wins.
-    """
-    best = 0
-    for tl in timelines:
-        reset = _reset_seq(rows, channel, tl)
-        mine_seq, mine_hops = 0, 0
-        others = -1
-        for m in sorted(channel["messages"].values(), key=lambda m: m["seq"]):
-            if m["seq"] <= reset or not _in_timeline(m, tl) or m["held"] or not m["by"].startswith("L-") \
-                    or m.get("kind") == "notice" or not wakes_a_bot(m, channel):
-                continue  # a notice, or a post that @s no Bot, is not a hop: it neither carries nor passes one on
-            if m["by"] == sender:
-                mine_seq, mine_hops, others = m["seq"], m["hops"], -1
-            elif m["seq"] > mine_seq:
-                others = max(others, m["hops"])
-        hops = others + 1 if others >= 0 else (mine_hops if mine_seq else 1)
-        best = max(best, hops)
-    # backstops: whole channel since the last person message anywhere, never reset by bar raiser
-    last_person = 0
-    for row in rows:
-        if row["type"] == "message/posted" and (row["by"] == "owner" or str(row["by"]).startswith("peer:")):
-            last_person = row["seq"]  # the other owner speaking in a shared room is a person too
-    chain = [m for m in channel["messages"].values()
-             if m["seq"] > last_person and not m["held"] and m["by"].startswith("L-")
-             and m.get("kind") != "notice" and wakes_a_bot(m, channel)]
-    if len({m["by"] for m in chain} | {sender}) < 2:
-        chain = []  # a monologue is not a loop; the sender bucket bounds it
-    same = sum(1 for m in chain if m["by"] == sender)
-    return {"hops": best, "chain_len": len(chain), "same_node": same}
-
-
-# --------------------------------------------------------------------------- rates
-
-
-def bucket_ok(sender_ts: list[float], now: float) -> bool:
-    """Token bucket (size 30, refill 0.5/s) replayed over the sender's accepted posts."""
-    tokens, last = float(BUCKET_SIZE), None
-    for ts in sorted(sender_ts):
-        if last is not None:
-            tokens = min(BUCKET_SIZE, tokens + (ts - last) * BUCKET_REFILL)
-        tokens -= 1
-        last = ts
-    if last is not None:
-        tokens = min(BUCKET_SIZE, tokens + (now - last) * BUCKET_REFILL)
-    return tokens >= 1
-
-
-def window_count(channel: dict, now: float) -> int:
-    return sum(1 for m in channel["messages"].values()
-               if m["by"].startswith("L-") and not m["held"] and now - m["ts"] < WINDOW_SECS)

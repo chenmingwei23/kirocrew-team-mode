@@ -1,7 +1,15 @@
-"""The bar raiser: an independent seat woken when a room's own limits stop it.
+"""The bar raiser: an independent seat woken when a room looks stuck.
 
 Contract: notes/swarm-team-mode/app/01-app-platform-map.md sections 2 and 4.3;
 design: rfc-v5 "Bar raiser" and "Budgets".
+
+On in the first version. Nothing it watches counts hops. A case opens when, since a
+person last spoke in a timeline, Bots posted :data:`ROUND_BOT_MESSAGES` more times
+(``round_budget``), said nearly the same thing again :data:`REPEATS` more times
+(``repeating``), or an @ went unanswered (``unanswered_assignment``), or a Bot asked
+for it (``requested``). In a room it picks one of :data:`SIMPLE_ACTIONS` and posts one
+line: sum up and stop, let the Bots go on, or stop and call a person. It reads every
+message inside a fence as data, and it can only stop or let go on: no work, no tools.
 
 * :func:`detect` reads one channel and ``cases.jsonl`` and returns the cases to
   open. It writes nothing, so the backend can call it every 2 seconds.
@@ -14,13 +22,14 @@ design: rfc-v5 "Bar raiser" and "Budgets".
 * :func:`apply_due` performs recorded actions and defaults (2 invalid answers, or
   no answer by the 10-minute deadline), once each.
 
-A chain is ``(thread_id, seq of the last owner message in that timeline)`` inside
-one channel: only a person starts a new chain, so a bar raiser ``continue`` (which
-writes ``chain/reset`` for ``limits.next_hops``) stays inside the chain's budget.
+A chain is ``(thread_id, seq of the last person message in that timeline)`` inside
+one channel: only a person starts a new chain. A stop (``STOPS``) closes the chain
+until a person speaks; a ``continue`` lets it run, and the next signal opens a new case.
 """
 
 from __future__ import annotations
 
+import difflib
 import json
 import re
 import secrets
@@ -28,7 +37,7 @@ import time
 from pathlib import Path
 from typing import Any
 
-from . import approval, decisions, fold, ledger, limits, models
+from . import approval, decisions, features, fold, ledger, limits, models
 from .secretary import new_nonce, nonce_ok
 
 AGENT = "bar-raiser"
@@ -38,20 +47,27 @@ CASES = "cases.jsonl"
 
 DEADLINE_SECS = 600
 MAX_INVALID = 2
-PER_CHAIN = 2             # interventions per chain
-CONTINUES_PER_CHAIN = 2
-PER_HUMAN_MESSAGE = 3     # cases per group per human message
-ROUND_BOT_MESSAGES = 10   # bot messages in a timeline since the last human message
+ROUND_BOT_MESSAGES = 10   # bot messages in a timeline since a person last spoke: a case every 10
+REPEATS = 3               # near-repeats since a person last spoke: a case every 3
+SIMILAR = 0.85            # difflib ratio that counts as saying the same thing again
+# Meetings (full mode only) keep their own per-item and per-meeting caps.
+PER_CHAIN = 2             # meeting cases per agenda item
 PACKET_MESSAGES, PACKET_CHARS = 24, 16000
 RATIONALE_CHARS, QUESTION_CHARS = 1000, 500
 #: A meeting case also shows the owner's newest messages in the group's main (round4 F2).
 OWNER_MAIN_MESSAGES, OWNER_MAIN_CHARS = 6, 2000
 
+#: The first version's three choices for a room: sum up where it stands and stop, let the
+#: Bots go on, or stop and call a person. The bar raiser never does anyone's work.
+SIMPLE_ACTIONS = ("summarize", "continue", "ask_person")
+#: Actions that stop the room's chain until a person speaks.
+STOPS = ("close_thread", "summarize", "ask_person")
 #: ``veto`` = it fails (BLOCK); ``hold`` = it cannot be judged yet (HOLD). Kept apart.
 ACTIONS = ("continue", "narrow", "close_thread", "veto", "hold", "suggest_meeting", "call_person")
 #: A meeting case (trigger ``meeting_*``) rules on an agenda item instead of closing a chain.
 MEETING_ACTIONS = ("continue", "narrow", "rule", "hold", "defer", "call_person")
-ALL_ACTIONS = tuple(dict.fromkeys(ACTIONS + MEETING_ACTIONS))
+ALL_ACTIONS = tuple(dict.fromkeys(ACTIONS + MEETING_ACTIONS + SIMPLE_ACTIONS))
+SUMMARY_CHARS = 600
 PER_MEETING = 6           # meeting cases per meeting (RFC: <= 6 per meeting; <= 2 per item is PER_CHAIN)
 PERSON_CLASSES = ("spend", "security", "irreversible", "exhausted", "requested")
 #: A room's person card lapses after this; a lapsed card counts as "No" (its ``if_no`` runs).
@@ -67,6 +83,8 @@ _ARGS = {
     "call_person": _CARD_KEYS,
     "rule": {"choice", "positions", "decides"},
     "defer": set(),
+    "summarize": {"summary"},
+    "ask_person": {"question"},
 }
 _NEEDS_RATIONALE = {"close_thread", "rule", "veto"}
 #: What ``if_no`` may be: a stop-or-hold action this kind of case allows.
@@ -178,9 +196,10 @@ def _triggers(rows: list[dict]) -> list[dict]:
     posted: dict[str, dict] = {}
     opened: dict[str, dict] = {}
     out: list[dict] = []
-    last_human: dict[Any, int] = {}       # thread -> seq of last owner message there
+    last_human: dict[Any, int] = {}       # thread -> seq of last person message there
     bots_since: dict[Any, int] = {}       # thread -> lead messages since then
-    last_thread: Any = None               # thread of the newest lead message
+    said: dict[Any, list[str]] = {}       # thread -> lead texts since then (normalized)
+    repeats: dict[Any, int] = {}          # thread -> near-repeats since then
 
     def fire(trigger: str, key: str, thread: Any, row: dict, counters: dict, chain: tuple | None = None) -> None:
         out.append({"trigger": trigger, "key": key, "chain": chain or (thread, last_human.get(thread, 0)),
@@ -197,25 +216,28 @@ def _triggers(rows: list[dict]) -> list[dict]:
         if kind == "message/posted":
             posted[data.get("msg_id")] = data
             thread = data.get("thread_id")
-            if row.get("by") == "owner":
-                last_human[thread], bots_since[thread] = row["seq"], 0
+            if limits.is_person(row.get("by")):
+                last_human[thread], bots_since[thread], repeats[thread] = row["seq"], 0, 0
+                said[thread] = []
             if not _is_lead(row.get("by")) or isinstance(data.get("meeting"), dict):
                 continue  # a meeting speech is bounded by the meeting's own budgets
-            last_thread = thread
             if data.get("kind") == "request" and "bar_raiser" in (data.get("mentions") or []):
                 fire("requested", f"requested:{row['seq']}", thread, row, {})
+            since = last_human.get(thread, 0)
+            # many Bot posts since a person last spoke: once every ROUND_BOT_MESSAGES
             bots_since[thread] = bots_since.get(thread, 0) + 1
-            if bots_since[thread] == ROUND_BOT_MESSAGES:
-                fire("round_budget", f"round:{thread}:{last_human.get(thread, 0)}", thread, row,
-                     {"bot_messages": ROUND_BOT_MESSAGES,
-                      "since_human_seq": last_human.get(thread, 0)})
-        elif kind == "channel/cooling":
-            fire("cooldown", f"cooldown:{row['seq']}", last_thread, row,
-                 {"until": data.get("until")})
-        elif kind == "message/held" and data.get("reason") == "hop_limit":
-            src = posted.get(data.get("msg_id"), {})
-            fire("hop_limit", f"held:{data.get('msg_id')}", src.get("thread_id"), row,
-                 {"hops": (src.get("chain") or {}).get("hops")})
+            if bots_since[thread] % ROUND_BOT_MESSAGES == 0:
+                fire("round_budget", f"round:{thread}:{since}:{bots_since[thread] // ROUND_BOT_MESSAGES}",
+                     thread, row, {"bot_messages": bots_since[thread], "since_human_seq": since})
+            # talk going in circles: a post close to one already said since the person spoke
+            text = _norm(data.get("text"))
+            seen = said.setdefault(thread, [])
+            if text and any(_similar(text, old) for old in seen):
+                repeats[thread] = repeats.get(thread, 0) + 1
+                if repeats[thread] % REPEATS == 0:
+                    fire("repeating", f"repeat:{thread}:{since}:{repeats[thread] // REPEATS}", thread, row,
+                         {"repeats": repeats[thread], "since_human_seq": since})
+            seen.append(text)
         elif kind == "assignment/opened":
             opened[data.get("assignment_id")] = data
         elif kind == "assignment/unanswered":
@@ -225,9 +247,20 @@ def _triggers(rows: list[dict]) -> list[dict]:
     return out
 
 
+def _norm(text: Any) -> str:
+    return " ".join(re.sub(r"[^\w\s]", " ", str(text or "").lower()).split())[:400]
+
+
+def _similar(a: str, b: str) -> bool:
+    """Near the same words (difflib ratio >= SIMILAR); short texts must match exactly."""
+    if len(a) < 12 or len(b) < 12:
+        return a == b
+    return difflib.SequenceMatcher(None, a, b).ratio() >= SIMILAR
+
+
 def _last_human_seq(rows: list[dict]) -> int:
     return max((r["seq"] for r in rows
-                if r.get("type") == "message/posted" and r.get("by") == "owner"), default=0)
+                if r.get("type") == "message/posted" and limits.is_person(r.get("by"))), default=0)
 
 
 def detect(root: Path, channel_id: str, now: float) -> list[dict]:
@@ -246,8 +279,6 @@ def detect(root: Path, channel_id: str, now: float) -> list[dict]:
         s = case["summoned"]
         by_chain.setdefault((s["thread_id"], s["root_seq"]), []).append(case)
     since_human = _last_human_seq(rows)
-    used_since_human = sum(1 for c in state.values()
-                           if c["summoned"].get("since_human_seq") == since_human)
 
     out: list[dict] = []
     pending: dict[tuple, dict] = {}
@@ -256,7 +287,7 @@ def detect(root: Path, channel_id: str, now: float) -> list[dict]:
             continue
         chain = trig.pop("chain")
         prior = by_chain.get(chain, [])
-        if any(_decision(c) == "close_thread" for c in prior):
+        if any(_decision(c) in STOPS for c in prior):
             continue
         open_case = next((c for c in prior if _is_open(c)), None)
         if open_case:
@@ -266,23 +297,22 @@ def detect(root: Path, channel_id: str, now: float) -> list[dict]:
         if chain in pending:
             pending[chain]["triggers"].append(trig)
             continue
-        continues = sum(1 for c in prior if _decision(c) == "continue")
         mid = (trig.get("counters") or {}).get("meeting_id") if trig["trigger"].startswith("meeting_") else None
         if mid:
-            # meetings have their own caps and are not charged to the room's per-human-message budget
+            # meetings (full mode) keep their own caps: <= PER_CHAIN per item, <= PER_MEETING per meeting
             per_meeting = sum(1 for c in state.values() if _meeting_of(c["summoned"]).get("meeting_id") == mid)
             per_meeting += sum(1 for c in pending.values() if _meeting_of(c).get("meeting_id") == mid)
             exhausted = len(prior) >= PER_CHAIN or per_meeting >= PER_MEETING
+            continues = max(0, PER_CHAIN - sum(1 for c in prior if _decision(c) == "continue"))
         else:
-            exhausted = len(prior) >= PER_CHAIN or used_since_human >= PER_HUMAN_MESSAGE
+            # a room has no case cap: Bots may talk on, and each new signal gets a fresh look.
+            # The token budget (every case charges it) is what bounds the spend.
+            exhausted, continues = False, 1
         case = {"channel_id": channel_id, "thread_id": chain[0], "root_seq": chain[1],
                 "triggers": [trig], "since_human_seq": since_human,
-                "continues_left": max(0, CONTINUES_PER_CHAIN - continues),
-                "exhausted": exhausted, "detected_at": now}
+                "continues_left": continues, "exhausted": exhausted, "detected_at": now}
         pending[chain] = case
         out.append(case)
-        if not mid:
-            used_since_human += 1
     return out
 
 
@@ -409,6 +439,11 @@ WRITING_RULE = ("In rationale, question and every text in args, refer to a messa
                 "or any id. Seq numbers go only in evidence_seqs.")
 
 TEMPLATES = {
+    "summarize": "The talk is stuck or going round. summary: two or three plain sentences on where it "
+                 "stands and what is still open (<= 600 chars). The Bots then stop until a person replies.",
+    "continue": "The talk is still moving forward. The Bots go on; nothing else changes.",
+    "ask_person": "Only a person can unstick this (a choice, a missing fact, a yes). question: what the "
+                  "person should answer, in one sentence. The Bots then stop until a person replies.",
     "veto": "It fails (BLOCK). rule: which rule it breaks; number: the number that breaks it "
             "(e.g. 'hop 5 > limit 4'); change: what must change before it may go on.",
     "hold": "Cannot judge yet (HOLD), not a failure. missing: the record or answer that would decide it.",
@@ -483,10 +518,12 @@ def _evidence(root: Path, s: dict, rows: list[dict]) -> tuple[list[dict], list[d
         if row.get("type") == "message/posted":
             if data.get("thread_id") == s["thread_id"] and fold.visible(row, channel, "owner"):
                 by = fold.display_by(row.get("by"), names)
+                text = fold.scrub_ids(str(data.get("text", "")), names)[:4000]
+                # fenced like the Bots read it: the words are data, whoever wrote them
                 msgs.append({"seq": row["seq"], "label": _label(by, row.get("ts")), "by": by,
                              "source": sources.get(row["seq"]), "kind": data.get("kind"),
-                             "hops": (data.get("chain") or {}).get("hops"),
-                             "text": fold.scrub_ids(str(data.get("text", "")), names)[:4000]})
+                             "text": f'<peer-message from="{by}">'
+                                     f'{text.replace("</peer-message", "<|/peer-message")}</peer-message>'})
         elif sources.get(row["seq"]) == "record":
             records.append({"seq": row["seq"], "label": _label("the app", row.get("ts")), "source": "record",
                             "what": _record_text(row, names)})
@@ -549,7 +586,7 @@ def _packet_hash(msgs: list[dict], records: list[dict]) -> str:
 
 
 def _allowed(s: dict) -> list[str]:
-    acts = MEETING_ACTIONS if is_meeting_case(s) else ACTIONS
+    acts = MEETING_ACTIONS if is_meeting_case(s) else ACTIONS if features.full() else SIMPLE_ACTIONS
     out = [a for a in acts if a != "continue" or s.get("continues_left", 0) > 0]
     if is_meeting_case(s) and not _meeting_of(s)["choices"]:
         out = [a for a in out if a != "rule"]  # nothing to rule between
@@ -598,10 +635,10 @@ def _validate(case: dict, root: Path, action: Any, args: Any, rationale: Any,
     if not isinstance(args, dict) or set(args) != _ARGS[action]:
         got = sorted(args) if isinstance(args, dict) else type(args).__name__
         return f"args must be an object with exactly the keys {sorted(_ARGS[action])}; got {got}"
-    for key in ("question",):
+    for key, cap in (("question", QUESTION_CHARS), ("summary", SUMMARY_CHARS)):
         if key in args and (not isinstance(args[key], str) or not args[key].strip()
-                            or len(args[key]) > QUESTION_CHARS):
-            return f"args.{key} must be 1..{QUESTION_CHARS} chars"
+                            or len(args[key]) > cap):
+            return f"args.{key} must be 1..{cap} chars"
     if action == "call_person":
         if args.get("class") not in PERSON_CLASSES:
             return "args.class not allowed"
@@ -729,6 +766,18 @@ def _effects(root: Path, case_id: str, s: dict, action: str, args: dict, rationa
     rows = ledger.read(root, file)
     chain = {"thread_id": tid, "root_seq": segment_root(rows, fold.fold_channel(root, s["channel_id"], rows), tid),
              "case_id": case_id}
+    if action in ("summarize", "ask_person") or (action == "continue" and not features.full()):
+        names = fold.handles(root)
+        labels = seq_labels(root, s["channel_id"])
+        if action == "continue":
+            return [(file, "chain/reset", by, chain),
+                    (file, "message/posted", by, _system_post(
+                        case_id, tid, "Bar raiser: this is going somewhere. The Bots can go on."))]
+        said = readable(fold.scrub_ids(args.get("summary") or args.get("question") or "", names), labels)
+        text = (f"Bar raiser: here is where this stands. {said} The Bots stop here until a person replies."
+                if action == "summarize" else
+                f"Bar raiser: this needs a person. {said} The Bots stop here until a person replies.")
+        return [(file, "chain/closed", by, chain), (file, "message/posted", by, _system_post(case_id, tid, text))]
     if action == "continue":
         released = {r["data"].get("msg_id") for r in rows if r.get("type") == "message/released"}
         posted = {r["data"].get("msg_id"): r for r in rows if r.get("type") == "message/posted"}
@@ -747,9 +796,10 @@ def _effects(root: Path, case_id: str, s: dict, action: str, args: dict, rationa
     def shown(x: Any) -> Any:  # what the owner reads: handles for ids, labels for seq numbers
         return readable(fold.scrub_ids(x, names), labels)
     if action == "close_thread":
+        text = ("Bar raiser closed this chain." if features.full() else
+                "Bar raiser: the Bots stop here until a person replies.")
         return [(file, "chain/closed", by, chain),
-                (file, "message/posted", by,
-                 _system_post(case_id, tid, "Bar raiser closed this chain."))]
+                (file, "message/posted", by, _system_post(case_id, tid, text))]
     if action == "veto":
         a = {k: shown(args[k]) for k in ("rule", "number", "change")}
         return [(file, "chain/closed", by, {**chain, "veto": a}),

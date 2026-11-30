@@ -202,23 +202,13 @@ def test_markers_limit_and_labels(tmp_path):
     assert "[" not in row["data"]["text"]
     assert send.post(s.a, s.iris, channel_id=s.g, text="me too")["reason"] == "waiting_for_person"
     send.post(s.a, "owner", channel_id=s.g, text="Go ahead")
-    for i in range(shared_rules.POST_LIMIT):
+    # no post limit any more (red if a per-person or hourly Bot post cap comes back)
+    for i in range(20):
         bot = (s.sage, s.iris)[i % 2]
-        assert send.post(s.a, bot, channel_id=s.g, text=f"step {i}")["status"] in ("accepted", "held")
-    assert send.post(s.a, s.sage, channel_id=s.g, text="one more")["reason"] == "post_limit"
-    assert ledger.read(s.a, fold.channel_file(s.g))[-1]["data"]["kind"] == "pause"
-    # an answer to an @ still goes through at the limit (the @ was counted)
-    owner_ask = send.post(s.a, "owner", channel_id=s.g, text="Iris, a quick check", mentions=[s.iris])
-    for i in range(shared_rules.POST_LIMIT):
-        send.post(s.a, (s.sage, s.iris)[i % 2], channel_id=s.g, text=f"more {i}")
-    aid = [a for a, x in fold.fold_channel(s.a, s.g)["assignments"].items() if x["to"] == s.iris][-1]
-    assert send.post(s.a, s.iris, channel_id=s.g, text="Checked", answers=aid, response="take")["status"] \
-        in ("accepted", "held"), owner_ask
-    assert send.post(s.a, s.sage, channel_id=s.g, text="still more")["reason"] == "post_limit"
+        assert send.post(s.a, bot, channel_id=s.g, text=f"step {i}")["status"] == "accepted"
     _pass((s.ca, s.cb), (s.a, s.b), s.pipe)
-    # B counts the same rows, so B refuses its own Bot locally too
-    assert send.post(s.b, s.rivet, channel_id=s.g, text="hi")["reason"] == "post_limit"
-    # B's owner is a person: it resets the count on both sides
+    assert send.post(s.b, s.rivet, channel_id=s.g, text="hi")["queued"] is True
+    # B's owner is a person: written as peer:<B> on the hub, as the owner on B
     assert send.post(s.b, "owner", channel_id=s.g, text="Bob here, carry on")["queued"] is True
     _pass((s.ca, s.cb), (s.a, s.b), s.pipe)
     hub_last = [r for r in ledger.read(s.a, fold.channel_file(s.g)) if r["type"] == "message/posted"][-1]

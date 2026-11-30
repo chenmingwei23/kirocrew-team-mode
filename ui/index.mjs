@@ -12,7 +12,7 @@ const STATUS = {
   no_signal: { rank: 4, label: "No indicator fired", tone: "" }
 };
 const WORKING_POSTED_SECS = 600;
-const HOLD = { hop_limit: "hop over 4", channel_cooling: "channel cooling down" };
+const HOLD = { hop_limit: "too many Bot replies", channel_cooling: "room was busy" };
 const OWNER$1 = "owner";
 const actor = (by) => typeof by === "string" && by.startsWith("lead:") ? by.slice(5) : by || "";
 function placeName(ch, threadId, names) {
@@ -1478,7 +1478,7 @@ function Composer$1({ channel, leads, threadId, onSend, disabled, stopped, meeti
         "Posting as Owner to ",
         /* @__PURE__ */ jsx("b", { style: { color: "var(--text)" }, children: meeting ? "the meeting" : threadId ? "the thread" : channel.kind === "group" ? "main" : "direct message" })
       ] }),
-      /* @__PURE__ */ jsx("span", { children: meeting ? "· gives the current item one extra round; an @ names the next speakers" : "· your post resets the hop count" }),
+      /* @__PURE__ */ jsx("span", { children: meeting ? "· gives the current item one extra round; an @ names the next speakers" : "· your post reopens a room the bar raiser paused" }),
       mentions.length > 0 && /* @__PURE__ */ jsxs("span", { className: "tm-chip is-assign", children: [
         /* @__PURE__ */ jsx(AtSign, { size: 12 }),
         meeting ? "Speaks next" : "Assigns",
@@ -2137,9 +2137,8 @@ function RoomMemoryCard({ memory }) {
   ] });
 }
 const TRIGGER = {
-  hop_limit: "hop over 4",
-  round_budget: "too many posts this round",
-  cooldown: "channel cooling down",
+  round_budget: "many Bot posts since a person spoke",
+  repeating: "Bots repeating themselves",
   unanswered_assignment: "assignment unanswered",
   requested: "someone asked for it",
   meeting_tie: "meeting vote tied",
@@ -2166,7 +2165,7 @@ function CasesCard({ state, leads, onNeeds, onOpen }) {
         " cases/h"
       ] })
     ] }),
-    cases.length === 0 && /* @__PURE__ */ jsx("div", { className: "tm-muted", children: "No cases yet. It is called when a hop goes over 4, an assignment goes unanswered, and similar." }),
+    cases.length === 0 && /* @__PURE__ */ jsx("div", { className: "tm-muted", children: "No cases yet. It is called when Bots post 10 times with no person, repeat themselves, or leave an @ unanswered." }),
     cases.map((c) => /* @__PURE__ */ jsx(CaseItem, { c, n: state.cases.indexOf(c) + 1, state, leads, waiting: isWaiting(c), onNeeds, onOpen }, c.case_id))
   ] });
 }
@@ -3366,12 +3365,14 @@ function cap(name2) {
 function botLine(b) {
   return b.owner ? `${cap(b.owner)}'s Bot` : "Bot";
 }
-const HELD = {
-  hop_limit: "Held: Bots answered each other too many times. A person must speak.",
-  channel_cooling: "Held: the room is busy. It will go out soon."
-};
-function heldText(reason) {
-  return HELD[reason] || "Held back";
+function isWarnNote(text) {
+  return /^Warning:|was blocked, because|^The budget is used up/.test(text || "");
+}
+function isBarRaiser(text) {
+  return /^Bar raiser:/.test(text || "");
+}
+function notWokenLine(n, clock) {
+  return `Not woken: ${n.why}${clock ? ` · ${clock}` : ""}`;
 }
 function steps(room) {
   const done = [true, (room?.invited || []).length > 0, (room?.bots || []).some((b) => b.mine)];
@@ -3391,7 +3392,10 @@ const WORDS = {
   not_a_bot: "Open this Bot once, then try again.",
   group_size: "A room holds up to 6 Bots.",
   not_your_room: "Only the person who made the room can do that.",
-  invite_expired: "This invite is too old. Ask for a new one."
+  invite_expired: "This invite is too old. Ask for a new one.",
+  rules_too_long: "Room rules can be up to 2000 letters.",
+  bad_rules: "Type the room rules as plain text.",
+  thread_closed: "The bar raiser paused the Bots here. Say something to go on."
 };
 function errorText(err) {
   let reason = "";
@@ -3810,7 +3814,7 @@ function Messages({ folded, room, leads, people }) {
         return /* @__PURE__ */ jsx(
           "div",
           {
-            className: `tms-note ${/^Warning:|was held back/.test(m.text || "") ? "is-warn" : ""}`,
+            className: `tms-note ${isWarnNote(m.text) ? "is-warn" : ""} ${isBarRaiser(m.text) ? "is-br" : ""}`,
             role: "note",
             "data-testid": "tms-note",
             children: m.text
@@ -3829,8 +3833,7 @@ function Messages({ folded, room, leads, people }) {
               /* @__PURE__ */ jsx(Check, { size: 12 }),
               "Result"
             ] }),
-            answer === "take" && /* @__PURE__ */ jsx("span", { className: "tms-pill", children: "On it" }),
-            m.held && /* @__PURE__ */ jsx("span", { className: "tms-pill is-warn", "data-testid": "tms-held", children: heldText(m.held_reason) })
+            answer === "take" && /* @__PURE__ */ jsx("span", { className: "tms-pill", children: "On it" })
           ] }),
           /* @__PURE__ */ jsx("div", { className: "tms-bubble", children: /* @__PURE__ */ jsx(Text, { text: m.text, room }) }),
           m.assignments.length > 0 && /* @__PURE__ */ jsx("div", { className: "tms-work", children: m.assignments.map((a) => {
@@ -3917,12 +3920,16 @@ function Members({ room, act, api, busy, onSetup }) {
     ] }, p.id)),
     /* @__PURE__ */ jsx("div", { className: "tms-sec", children: "Bots" }),
     room.bots.length === 0 && /* @__PURE__ */ jsx("div", { className: "tms-hint", children: "No Bots yet." }),
-    room.bots.map((b) => /* @__PURE__ */ jsxs("div", { className: "tms-member", "data-testid": "tms-bot", children: [
-      /* @__PURE__ */ jsx(Avatar, { who: { kind: "bot" } }),
-      /* @__PURE__ */ jsx(Name, { who: { kind: "bot", name: b.name, owner: b.owner } }),
-      /* @__PURE__ */ jsx("span", { className: "tm-spacer" }),
-      room.host && /* @__PURE__ */ jsx("button", { className: "tms-x", "aria-label": `Remove ${b.name}`, disabled: busy, onClick: () => removeBot(b), children: /* @__PURE__ */ jsx(X, { size: 14 }) })
+    room.bots.map((b) => /* @__PURE__ */ jsxs("div", { className: "tms-member-wrap", children: [
+      /* @__PURE__ */ jsxs("div", { className: "tms-member", "data-testid": "tms-bot", children: [
+        /* @__PURE__ */ jsx(Avatar, { who: { kind: "bot" } }),
+        /* @__PURE__ */ jsx(Name, { who: { kind: "bot", name: b.name, owner: b.owner } }),
+        /* @__PURE__ */ jsx("span", { className: "tm-spacer" }),
+        room.host && /* @__PURE__ */ jsx("button", { className: "tms-x", "aria-label": `Remove ${b.name}`, disabled: busy, onClick: () => removeBot(b), children: /* @__PURE__ */ jsx(X, { size: 14 }) })
+      ] }),
+      (b.not_woken || []).slice(0, 1).map((n) => /* @__PURE__ */ jsx("div", { className: "tms-not-woken", "data-testid": "tms-not-woken", title: "Its secretary saw nothing worth a wake.", children: notWokenLine(n, fmtClock(n.ts)) }, n.ts))
     ] }, b.lead_id)),
+    /* @__PURE__ */ jsx(RoomRules, { room, act, api, busy }),
     /* @__PURE__ */ jsx("div", { className: "tms-member-actions", children: room.host ? /* @__PURE__ */ jsxs(Btn, { onClick: onSetup, "data-testid": "tms-more-people", children: [
       /* @__PURE__ */ jsx(UserPlus, { size: 14 }),
       "Invite or add Bots"
@@ -3930,6 +3937,46 @@ function Members({ room, act, api, busy, onSetup }) {
       /* @__PURE__ */ jsx(LogOut, { size: 14 }),
       "Leave room"
     ] }) })
+  ] });
+}
+function RoomRules({ room, act, api, busy }) {
+  const r = room.rules || { text: "", editable: false, max: 2e3 };
+  const [text, setText] = useState(r.text);
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    if (!open) setText(r.text);
+  }, [r.text, open]);
+  const save = () => act(() => api.post(`${BASE}/simple/rooms/${room.id}/rules`, { text }), "Room rules saved");
+  return /* @__PURE__ */ jsxs("details", { className: "tms-rules", "data-testid": "tms-rules", open, onToggle: (e) => setOpen(e.currentTarget.open), children: [
+    /* @__PURE__ */ jsx("summary", { children: "Room rules" }),
+    /* @__PURE__ */ jsx("div", { className: "tms-hint", children: "Every Bot here follows these. Each Bot's own owner's rules come first." }),
+    r.withheld ? /* @__PURE__ */ jsxs("div", { className: "tms-hint is-warn", children: [
+      "The rules were withheld: ",
+      r.withheld,
+      "."
+    ] }) : r.editable ? /* @__PURE__ */ jsxs(Fragment, { children: [
+      /* @__PURE__ */ jsx(
+        "textarea",
+        {
+          className: "tm-textarea tms-rules-box",
+          rows: 9,
+          value: text,
+          maxLength: r.max,
+          "aria-label": "Room rules",
+          "data-testid": "tms-rules-box",
+          onChange: (e) => setText(e.target.value)
+        }
+      ),
+      /* @__PURE__ */ jsxs("div", { className: "tms-row", children: [
+        /* @__PURE__ */ jsxs("span", { className: "tms-hint", children: [
+          text.length,
+          "/",
+          r.max
+        ] }),
+        /* @__PURE__ */ jsx("span", { className: "tm-spacer" }),
+        /* @__PURE__ */ jsx(Btn, { primary: true, disabled: busy || text === r.text, onClick: save, "data-testid": "tms-rules-save", children: "Save" })
+      ] })
+    ] }) : /* @__PURE__ */ jsx("div", { className: "tms-rules-text", children: r.text })
   ] });
 }
 export {
