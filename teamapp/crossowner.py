@@ -363,12 +363,15 @@ def _on_hub(ctx: Any, root: Path, st: dict, env: dict) -> None:
         if upto < st["published"].get(room, 0):
             ledger.append(root, peer.PEERS, "room/published", "app", {"room": room, "upto": upto})
         return
-    if kind in ("say", "post"):
+    if kind in ("say", "post", "memo"):
         # the same envelope read twice (a resend after a lost reply, a full re-read of the
         # room document) is taken once: its key is written with the message, under the lock
         d = {**d, "client_id": env_key(src, env)}
     if kind == "say":
         _on_say(ctx, root, src, room, d)
+        return
+    if kind == "memo":
+        _on_memo(ctx, root, src, room, d)
         return
     if kind != "post":
         return
@@ -445,6 +448,25 @@ def _on_say(ctx: Any, root: Path, src: str, room: str, d: dict) -> None:
                              {"assignment_id": aid, "channel_id": room}))
         rows.append((peer.PEERS, "envelope/admitted", "app", {"peer": src, "room": room}))
         ledger.append_many(root, rows)
+
+
+def _on_memo(ctx: Any, root: Path, src: str, room: str, d: dict) -> None:
+    """Another owner's Bot suggests a memo line for my room. It stays a suggestion, marked
+    ``outside``, until my owner confirms it (``memo.owner_act``); screened like a post."""
+    from . import memo
+    lead = identity.active_leads(root).get(d.get("lead"))
+    if not lead or lead.get("peer") != src:
+        _drop(ctx, root, src, room, "not_its_bot")
+        return
+    text = d.get("text") if isinstance(d.get("text"), str) else ""
+    if screen(ctx, text):
+        _drop(ctx, root, src, room, "screened", text)
+        return
+    try:
+        memo.propose_outside(root, d["lead"], room, d.get("section"), shared_rules.clean(text), d.get("source"),
+                             client_id=d.get("client_id"))
+    except memo.MemoError as exc:
+        _drop(ctx, root, src, room, f"memo_{exc.code}", text)
 
 
 def _on_join(ctx: Any, root: Path, st: dict, env: dict) -> None:
@@ -602,6 +624,11 @@ def _on_mirror(ctx: Any, root: Path, st: dict, env: dict) -> None:
             row = {**row, "data": data}
         elif row["type"] == room_rules.ROW and screen(ctx, data.get("text")):
             # the house rules are the other owner's words to my Bots: screened like a message
+            _drop(ctx, root, env["from"], room, "screened", data.get("text", ""))
+            row = {**row, "data": {**data, "text": "", "withheld": why_screened(ctx, data.get("text", ""))}}
+        elif row["type"] in ("memo/added", "memo/proposed") and author not in mine \
+                and screen(ctx, data.get("text")):
+            # memo lines are the other owner's words to my Bots too (memo.py)
             _drop(ctx, root, env["from"], room, "screened", data.get("text", ""))
             row = {**row, "data": {**data, "text": "", "withheld": why_screened(ctx, data.get("text", ""))}}
         copy.append(row)

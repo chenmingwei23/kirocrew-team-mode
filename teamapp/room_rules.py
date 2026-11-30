@@ -108,7 +108,11 @@ def for_bot(root: Path, channel_id: str, title: str = "") -> str:
     else:
         body = _fence(r["text"]) or "(none)"
     room = f' room="{_fence(title)[:80]}"' if title else ""
-    return f'{FLOOR}\n\n<house-rules{room} written_by="{who}">\n{body}\n</house-rules>'
+    out = f'{FLOOR}\n\n<house-rules{room} written_by="{who}">\n{body}\n</house-rules>'
+    # then the room's pinned memo, confirmed lines only (memo.py), under the same floor
+    from . import memo
+    pinned = memo.for_bot(root, channel_id)
+    return f"{out}\n\n{pinned}" if pinned else out
 
 
 def view(root: Path, channel_id: str) -> dict:

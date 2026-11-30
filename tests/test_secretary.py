@@ -74,9 +74,10 @@ def _inp(room):
 # --- schema: no judgement field ---------------------------------------------------
 
 def test_secretary_schema_has_one_judgement_field_only():
-    # red if a ranking/priority field sneaks in beside the one "is this wake worth it" answer
+    # red if a ranking/priority field sneaks in beside the one "is this wake worth it" answer;
+    # memo/section/text are room-memo suggestions the maker confirms, not a judgement (memo.py)
     assert secretary.ALLOWED_KEYS == {"schema", "groups", "channel_id", "thread_id", "items",
-                                      "seqs", "summary", "wake", "worth", "reason"}
+                                      "seqs", "summary", "wake", "worth", "reason", "memo", "section", "text"}
 
 
 def test_wake_answer_is_strict(room):

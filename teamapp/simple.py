@@ -22,7 +22,7 @@ import time
 from pathlib import Path
 from typing import Any
 
-from . import crossowner, fold, identity, ledger, peer, pipe_kirospace, room_rules, send
+from . import crossowner, fold, identity, ledger, memo, peer, pipe_kirospace, room_rules, send
 
 SCAN_SECS = 10.0
 INVITE = "invite"
@@ -141,6 +141,14 @@ def set_rules(root: Path, room: str, text: Any) -> dict:
         raise SimpleError(exc.code) from exc
 
 
+def memo_act(root: Path, room: str, body: dict) -> dict:
+    try:
+        return memo.owner_act(root, room, body.get("action"), proposal_id=body.get("proposal_id"),
+                              item_id=body.get("item_id"), section=body.get("section"), text=body.get("text"))
+    except memo.MemoError as exc:
+        raise SimpleError(exc.code) from exc
+
+
 def view(root: Path) -> dict:
     st = peer.fold(root)
     leads = fold.directory(root)["leads"]
@@ -188,7 +196,8 @@ def view(root: Path) -> dict:
         doc = st["docs"].get(cid, "")
         rooms.append({"id": cid, "title": ch["title"], "host": is_host, "state": state, "doc": doc,
                       "host_name": me_name if is_host else (joined or {}).get("hub_name", ""),
-                      "people": people, "bots": bots, "invited": invited, "rules": room_rules.view(root, cid)})
+                      "people": people, "bots": bots, "invited": invited, "rules": room_rules.view(root, cid),
+                      "memo": memo.view(root, cid)})
     # rooms I am in need no invite scan; a room I was taken out of does (a new invite)
     _kick_scan({d for r, d in st["docs"].items() if r in st["hosted"] or peer.mirror_open(st, r)})
     return {"name": me_name, "ks_ready": pipe_kirospace.find_ks() is not None,
