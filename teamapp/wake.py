@@ -19,6 +19,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import importlib
+import json
 import logging
 import time
 from pathlib import Path
@@ -334,9 +335,88 @@ def inbox_read(root: Path, lead_id: str, limit: int = 20, ack: bool = True) -> d
         ch = channels.get(cid) or fold.fold_channel(root, cid)
         if ch["kind"] == "group":
             rules[cid] = room_rules.for_bot(root, cid, ch.get("title", ""))
-    return {"brief": latest_brief, "house_rules": rules,
+    context, used = before_context(root, lead_id, items, handles, outside)
+    return {"brief": latest_brief, "house_rules": rules, "context": context, "context_tokens": used,
             "items": [_wrap(i, handles, names[i["channel_id"]], outside) for i in shown],
             "upto": upto, "remaining": max(0, total - len(items)), "acked": bool(ack)}
+
+
+#: What a wake brings from before the unread items (GAP 2026-11-30 item 2): the room's
+#: rolling summary and up to CONTEXT_BEFORE earlier messages, CONTEXT_TOKENS in all.
+CONTEXT_BEFORE = 10
+CONTEXT_TOKENS = 4000
+CONTEXT_BODY_CHARS = 1200
+
+
+def tokens(obj: Any) -> int:
+    """Token estimate for what a Bot reads: about 4 characters a token.
+    shortcut: a character count, not the model's tokenizer; swap in a real count if the
+    host ever exposes one (GAP item 8)."""
+    return (len(json.dumps(obj, ensure_ascii=False, separators=(",", ":"))) + 3) // 4
+
+
+def _summary_lines(summary: dict) -> dict:
+    """The rolling summary as ``{section title: [lines]}``, empty sections left out."""
+    return {s["title"]: [ln["text"] for ln in s["items"]] for s in summary.get("sections", []) if s["items"]}
+
+
+def before_context(root: Path, lead_id: str, items: list[dict], handles: dict[str, str],
+                   outside: set | frozenset = frozenset(),
+                   before: int = CONTEXT_BEFORE, budget: int = CONTEXT_TOKENS) -> tuple[dict, int]:
+    """``({channel_id: {summary, before, earlier, advice}}, tokens used)`` for the rooms in
+    *items*, so a woken Bot can answer without first calling ``team_thread_read``.
+
+    ``before`` holds the newest messages the Bot can see that come before its first
+    unread one there, oldest first; ``earlier`` counts the older ones left out. The
+    summary goes in first; messages are added newest first while the total fits
+    *budget*. Bodies are fenced like inbox items: data, never instructions."""
+    from . import conclusions
+
+    firsts: dict[str, int] = {}
+    for i in items:
+        firsts[i["channel_id"]] = min(firsts.get(i["channel_id"], i["seq"]), i["seq"])
+    out: dict[str, dict] = {}
+    plans = []
+    for cid in sorted(firsts):
+        view = fold.channel_view(root, cid, lead_id, thread="*")
+        if not view["visible"]:
+            continue
+        ch = fold.fold_channel(root, cid)
+        prior = [r for r in view["entries"] if r["type"] == "message/posted" and r["seq"] < firsts[cid]
+                 and not ch["messages"].get(r["data"].get("msg_id"), {}).get("held")]
+        entry: dict = {"before": [], "earlier": len(prior)}
+        if cid.startswith("G-"):
+            lines = _summary_lines(conclusions.channel_memory(root, cid, handles, viewer=lead_id)["summary"])
+            if lines:
+                entry["summary"] = lines
+        out[cid] = entry
+        plans.append((cid, prior[-before:] if before > 0 else []))
+    used = tokens(out)
+    if used > budget:  # summaries alone too big: keep none rather than half of one
+        for e in out.values():
+            e.pop("summary", None)
+        used = tokens(out)
+    names_by = {}
+    for cid, prior in plans:
+        names = names_by.setdefault(cid, say_names(root, cid, handles))
+        kept: list[dict] = []
+        for r in reversed(prior):  # newest first, while it fits
+            text = str(r["data"].get("text", ""))
+            if len(text) > CONTEXT_BODY_CHARS:
+                text = text[:CONTEXT_BODY_CHARS] + " ..."
+            w = _wrap({**r, "channel_id": cid, "data": {**r["data"], "text": text}}, handles, names, outside)
+            row = {"seq": w["seq"], "from": w["from"], "thread_id": w.get("thread_id"), "body": w["body"]}
+            cost = tokens(row) + 1
+            if used + cost > budget:
+                break
+            kept.append(row)
+            used += cost
+        out[cid]["before"] = list(reversed(kept))
+        out[cid]["earlier"] -= len(kept)
+        if out[cid]["earlier"]:
+            out[cid]["advice"] = (f"{out[cid]['earlier']} older messages are not shown; call team_thread_read "
+                                  f"channel_id={cid} only if you need them")
+    return out, tokens(out)
 
 
 def inbox_peek(root: Path, lead_id: str) -> dict:
@@ -489,8 +569,15 @@ def budget_note(root: Path, now: float) -> int:
     return n
 
 
-async def tick(ctx: Any, root: Path, now: float | None = None) -> dict:
-    """One pass of the loop. Returns what it did (for logs and tests)."""
+async def tick(ctx: Any, root: Path, now: float | None = None, wait: bool = True) -> dict:
+    """One pass of the loop. Returns what it did (for logs and tests).
+
+    Each lead is decided on its own: a must-wake (an @ it owes, an answer to its @) writes
+    ``wake/due`` at once on the rules brief; any other wake waits for that lead's secretary
+    in a task of its own. Host wakes run as tasks too. ``wait`` (tests, the default) waits
+    for all of them; the loop passes ``wait=False`` and lets them finish in the background."""
+    # host-call rows carry the real time they happened unless a test fixed the clock
+    stamp = now
     now = time.time() if now is None else now
     did = {"unanswered": 0, "cases": 0, "dues": []}
     if limits.stopped(root):
@@ -519,64 +606,213 @@ async def tick(ctx: Any, root: Path, now: float | None = None) -> dict:
         _meetings(mt, root, now)  # act on a bar raiser answer in the same tick
     sec = _optional("secretary")
     away = _batch_pause(root, now)
+    tasks: list[asyncio.Task] = []
     for lead_id, lead in identity.active_leads(root).items():
         if limits.stopped(root):
             break
         if lead.get("kind") == "remote":
             continue  # another owner's Bot: its own gateway wakes it (DESIGN.md: whose Bot, whose wake)
-        member = fold.fold_member(root, lead_id)
-        items = fold.unread(root, lead_id)
-        channels = {cid: fold.fold_channel(root, cid) for cid in fold.list_channels(root)}
-        decision = next_wake(lead_id, member, items, channels, now, batch_paused=away)
-        if decision is None:
-            continue
-        # The secretary may say "not worth a wake" (only thanks, not for this Bot, a repeat),
-        # never "wake now": the code above already decided a wake is due. It may not skip an
-        # @ the Bot owes or an answer to the Bot's own @.
-        skippable = not any(r.startswith(MUST_WAKE) for r in decision.get("reasons", []))
-        brief_id, skip = None, None
-        if sec is not None:
-            try:
-                res = await sec.brief_for(ctx, root, lead_id, items, skippable=skippable)
-                brief_id, skip = res.get("brief_id"), res.get("skip")
-            except Exception:  # noqa: BLE001 - brief_for promises not to raise; belt and braces
-                log.exception("team-mode: secretary failed")
-        if skip and skippable:
+        key = (str(root), lead_id)
+        with ledger.transaction(root):
+            items, decision, mark = _decide(root, lead_id, now, away)
+            if decision is None:
+                continue
+            # The secretary may say "not worth a wake" (only thanks, not for this Bot, a repeat),
+            # never "wake now": the code above already decided a wake is due. It may not skip an
+            # @ the Bot owes or an answer to the Bot's own @, so those wake at once on the rules
+            # brief and never wait for the secretary (GAP 2026-11-30 item 1).
+            skippable = sec is not None and not any(r.startswith(MUST_WAKE) for r in decision["reasons"])
+            if not skippable:
+                seq = _write_due(root, lead_id, decision, None, items, now,
+                                 why="must_wake" if sec is not None else "no_secretary")
+                if seq is None:
+                    break  # the token budget is spent: control/stopped is written
+                did["dues"].append((lead_id, seq))
+                if lead.get("bot"):
+                    tasks.append(_spawn(_wake_bot_lead(ctx, root, lead_id, lead["bot"], seq, now=stamp)))
+                continue
+        if key in _briefing:
+            continue  # this lead's secretary is still working on an earlier pass
+        _briefing.add(key)
+        tasks.append(_spawn(_brief_then_wake(ctx, root, sec, lead_id, lead, items, decision, mark, now, did,
+                                             stamp), key))
+    tasks += _retry_refused(ctx, root, now, stamp)
+    if wait and tasks:
+        # one lead's slow secretary or host call no longer holds up the others: they run side by side
+        await asyncio.gather(*tasks, return_exceptions=True)
+    return did
+
+
+#: (root, lead_id) whose secretary is still running; that lead is not briefed again until it ends.
+_briefing: set[tuple[str, str]] = set()
+#: (root, lead_id, due_seq) whose host wake (first or retry) is in flight.
+_waking: set[tuple[str, str, int]] = set()
+#: Background tasks the loop does not wait for, held so they are not garbage-collected.
+_background: set[asyncio.Task] = set()
+
+
+def _spawn(coro, briefing_key: tuple[str, str] | None = None) -> asyncio.Task:
+    task = asyncio.ensure_future(coro)
+    _background.add(task)
+
+    def done(t: asyncio.Task) -> None:
+        _background.discard(t)
+        if briefing_key is not None:
+            _briefing.discard(briefing_key)
+        if not t.cancelled() and t.exception() is not None:
+            log.error("team-mode: wake task failed", exc_info=t.exception())
+    task.add_done_callback(done)
+    return task
+
+
+def _decide(root: Path, lead_id: str, now: float, away: bool) -> tuple[list[dict], dict | None, int]:
+    """``(unread items, next_wake decision, last due/skip seq)`` for one lead, read fresh."""
+    member = fold.fold_member(root, lead_id)
+    items = fold.unread(root, lead_id)
+    channels = {cid: fold.fold_channel(root, cid) for cid in fold.list_channels(root)}
+    mark = max([d["seq"] for d in member["dues"]] + [s["seq"] for s in member["skips"]], default=0)
+    return items, next_wake(lead_id, member, items, channels, now, batch_paused=away), mark
+
+
+def _write_due(root: Path, lead_id: str, decision: dict, brief_id: str | None, items: list[dict],
+               now: float, why: str = "") -> int | None:
+    """Charge one wake and write ``wake/due`` (with a rules brief when none is given).
+    None when the token budget is spent. Call it holding the ledger lock."""
+    if not limits.charge_wake(root, lead_id, now):
+        return None
+    if brief_id is None:
+        brief_id = "B-" + hashlib.sha256(f"{lead_id}{now}".encode()).hexdigest()[:8]
+        ledger.append(root, fold.member_file(lead_id), "secretary/briefed", "app",
+                      {"brief_id": brief_id, "lane": "rules", **({"why": why} if why else {}),
+                       "brief": _rules_brief(root, lead_id, items)})
+    return ledger.append(root, fold.member_file(lead_id), "wake/due", "app", {**decision, "brief_id": brief_id})
+
+
+async def _brief_then_wake(ctx: Any, root: Path, sec: Any, lead_id: str, lead: dict, items: list[dict],
+                           decision: dict, mark: int, now: float, did: dict, stamp: float | None = None) -> None:
+    """A wake the secretary may skip: brief first, then skip or wake. While the secretary
+    runs, an @ to this lead wakes it on the fast path; if that (or anything else) wrote a
+    due or skip meanwhile, or the lead read its inbox, this answer is dropped and the next
+    pass decides again from what is unread then."""
+    brief_id, skip = None, None
+    try:
+        res = await sec.brief_for(ctx, root, lead_id, items, skippable=True)
+        brief_id, skip = res.get("brief_id"), res.get("skip")
+    except Exception:  # noqa: BLE001 - brief_for promises not to raise; belt and braces
+        log.exception("team-mode: secretary failed")
+    with ledger.transaction(root):
+        if limits.stopped(root):
+            return
+        _, again, mark_now = _decide(root, lead_id, now, _batch_pause(root, now))
+        if again is None or mark_now != mark:
+            return
+        if skip:
             ledger.append(root, fold.member_file(lead_id), "wake/skipped", "app",
                           {"reason": skip, "upto": decision["upto"], "brief_id": brief_id,
                            "reasons": decision.get("reasons", []),
                            "rooms": [c["channel_id"] for c in decision["summary"]["channels"]]}, now=now)
-            continue
-        if not limits.charge_wake(root, lead_id, now):
-            break  # the token budget is spent: control/stopped is written
-        if brief_id is None:
-            brief_id = "B-" + hashlib.sha256(f"{lead_id}{now}".encode()).hexdigest()[:8]
-            ledger.append(root, fold.member_file(lead_id), "secretary/briefed", "app",
-                          {"brief_id": brief_id, "lane": "rules",
-                           "brief": _rules_brief(root, lead_id, items)})
-        seq = ledger.append(root, fold.member_file(lead_id), "wake/due", "app",
-                            {**decision, "brief_id": brief_id})
+            return
+        seq = _write_due(root, lead_id, decision, brief_id, items, now)
+        if seq is None:
+            return
         did["dues"].append((lead_id, seq))
-        if lead.get("bot"):
-            await _wake_bot_lead(ctx, root, lead_id, lead["bot"], seq)
-    return did
+    if lead.get("bot"):
+        await _wake_bot_lead(ctx, root, lead_id, lead["bot"], seq, now=stamp)
 
 
-async def _wake_bot_lead(ctx: Any, root: Path, lead_id: str, bot: str, due_seq: int) -> str:
+#: After a host refusal, wait this long before retry 1, 2 and 3; then give up and say so.
+RETRY_BACKOFF_SECS = (30, 120, 600)
+
+#: Host refusal codes in words a person reads in the room.
+_REFUSED_WORDS = (
+    ("bot_not_ticked", "it is not ticked under Bots this app can reach"),
+    ("no_app_token", "the app is switched off"),
+    ("host_without_app_token", "this Kiro Crew is too old to wake Bots from an app"),
+    ("http_404", "the host does not know this Bot"),
+    ("http_403", "the host did not allow it"),
+    ("http_429", "the host is busy"),
+    ("ClientError", "the host could not be reached"),
+    ("TimeoutError", "the host did not answer in time"),
+)
+
+
+def refused_words(outcome: str) -> str:
+    for code, words in _REFUSED_WORDS:
+        if code in outcome:
+            return words
+    return "the host said no (" + outcome.removeprefix("refused:").strip()[:60] + ")"
+
+
+def _retry_refused(ctx: Any, root: Path, now: float, stamp: float | None = None) -> list[asyncio.Task]:
+    """Retry a Bot lead's newest ``wake/due`` that the host refused: 30 s, 2 min and 10 min
+    after the last refusal. A fourth refusal writes ``wake/given_up`` and one system line
+    in each room the due was for, so nobody waits on a Bot that was never woken."""
+    tasks = []
+    for lead_id, lead in identity.active_leads(root).items():
+        if lead.get("kind") == "remote" or not lead.get("bot"):
+            continue
+        with ledger.transaction(root):
+            m = fold.fold_member(root, lead_id)
+            if not m["dues"]:
+                continue
+            due = m["dues"][-1]  # an older due is covered by the newest one: it points at everything unread
+            seq = due["seq"]
+            tries = m["refused"].get(seq, [])
+            if not tries or seq in m["sent"] or seq in m["delivered"] or seq in m["gave_up"]:
+                continue
+            if (str(root), lead_id, seq) in _waking:
+                continue
+            if len(tries) > len(RETRY_BACKOFF_SECS):
+                _give_up(root, lead_id, lead, due, m["refused_why"].get(seq, ""), now)
+                continue
+            if now - tries[-1] < RETRY_BACKOFF_SECS[len(tries) - 1]:
+                continue
+        tasks.append(_spawn(_wake_bot_lead(ctx, root, lead_id, lead["bot"], seq, now=stamp, attempt=len(tries))))
+    return tasks
+
+
+def _give_up(root: Path, lead_id: str, lead: dict, due: dict, outcome: str, now: float) -> None:
+    name = lead.get("handle") or "a Bot"
+    text = f"Could not wake {name}: {refused_words(outcome)}. Tried 4 times over about 13 minutes."
+    rows = [(fold.member_file(lead_id), "wake/given_up", "app", {"due_seq": due["seq"], "outcome": outcome})]
+    for c in (due.get("summary") or {}).get("channels", []):
+        cid = c["channel_id"]
+        file = fold.channel_file(cid)
+        if ledger.is_mirror(root, file):
+            continue  # a room another owner hosts: its rows come only from that host
+        rows.append((file, "message/posted", "app",
+                     {"msg_id": "M-" + hashlib.sha256(f"{cid}{lead_id}{due['seq']}".encode()).hexdigest()[:8],
+                      "thread_id": None, "kind": "system", "mentions": [], "cc": [], "everyone": False,
+                      "also_main": False, "reply_to": None, "answers": None, "chain": None, "text": text}))
+    ledger.append_many(root, rows, now=now)
+
+
+async def _wake_bot_lead(ctx: Any, root: Path, lead_id: str, bot: str, due_seq: int,
+                         now: float | None = None, attempt: int = 0) -> str:
     """Wake a Bot lead for one ``wake/due`` through the host's Bot API and record how it
-    went: ``wake/sent`` on success, ``wake/refused`` with the host's reason otherwise."""
+    went: ``wake/sent`` on success, ``wake/refused`` with the host's reason otherwise
+    (``attempt`` 0 is the first try, 1-3 the retries of :func:`_retry_refused`)."""
     from . import bot_wake
 
-    outcome = await bot_wake.wake_and_log(ctx, bot, bot_wake.due_ref(lead_id, due_seq))
-    kind = "wake/refused" if outcome.startswith("refused") else "wake/sent"
-    ledger.append(root, fold.member_file(lead_id), kind, "app", {"due_seq": due_seq, "outcome": outcome})
+    key = (str(root), lead_id, due_seq)
+    _waking.add(key)
+    try:
+        outcome = await bot_wake.wake_and_log(ctx, bot, bot_wake.due_ref(lead_id, due_seq))
+        kind = "wake/refused" if outcome.startswith("refused") else "wake/sent"
+        ledger.append(root, fold.member_file(lead_id), kind, "app",
+                      {"due_seq": due_seq, "outcome": outcome, **({"attempt": attempt} if attempt else {})},
+                      now=now)
+    finally:
+        _waking.discard(key)
     return outcome
 
 
 async def run_loop(ctx: Any, root: Path, stop: asyncio.Event, interval: float = LOOP_SECS) -> None:
     while not stop.is_set():
         try:
-            await tick(ctx, root)
+            # wait=False: a slow secretary or host call finishes in the background, and the
+            # next pass still runs 2 s later for everyone else
+            await tick(ctx, root, wait=False)
         except Exception:  # noqa: BLE001 - keep the loop alive; the next tick retries
             log.exception("team-mode: wake tick failed")
         try:

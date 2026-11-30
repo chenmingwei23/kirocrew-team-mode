@@ -124,9 +124,11 @@ def _canon(env: dict) -> bytes:
                       separators=(",", ":"), ensure_ascii=False).encode()
 
 
-def sign(root: Path, kind: str, room: str, data: dict) -> dict:
+def sign(root: Path, kind: str, room: str, data: dict, env_id: str | None = None) -> dict:
+    """``env_id`` keeps one id across resends of the same outbox entry, so the reader
+    can drop a copy it already took (``crossowner._seen``)."""
     env = {"v": VERSION, "app": "team-mode", "kind": kind, "room": room, "from": self_id(root),
-           "id": secrets.token_hex(8), "ts": round(time.time(), 3), "data": data}
+           "id": env_id or secrets.token_hex(8), "ts": round(time.time(), 3), "data": data}
     env["sig"] = base64.b64encode(_private(root).sign(_canon(env))).decode()
     return env
 

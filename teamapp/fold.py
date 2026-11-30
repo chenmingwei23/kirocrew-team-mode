@@ -461,6 +461,10 @@ def fold_member(root: Path, lead_id: str, rows: list[dict] | None = None) -> dic
     delivered_ts: dict[int, float] = {}
     briefs: dict[str, dict] = {}
     skips: list[dict] = []  # the secretary chose not to wake (secretary.SKIPPED)
+    sent: set[int] = set()  # host wakes, by due seq (wake.py _wake_bot_lead)
+    refused: dict[int, list[float]] = {}  # host refusals per due seq, oldest first
+    refused_why: dict[int, str] = {}
+    gave_up: set[int] = set()
     for row in rows:
         t, d = row["type"], row["data"]
         if t == "inbox/acked":
@@ -483,9 +487,17 @@ def fold_member(root: Path, lead_id: str, rows: list[dict] | None = None) -> dic
             briefs[d["brief_id"]] = {"ts": row["ts"], **d}
         elif t == "wake/skipped":
             skips.append({"seq": row["seq"], "ts": row["ts"], **d})
+        elif t == "wake/sent":
+            sent.add(int(d["due_seq"]))
+        elif t == "wake/refused":
+            refused.setdefault(int(d["due_seq"]), []).append(row["ts"])
+            refused_why[int(d["due_seq"])] = str(d.get("outcome", ""))
+        elif t == "wake/given_up":
+            gave_up.add(int(d["due_seq"]))
     return {"lead_id": lead_id, "acked": acked, "max_hops_read": max_hops_read, "todos": todos,
             "dues": dues, "delivered": sorted(delivered), "delivered_ts": delivered_ts,
-            "briefs": briefs, "skips": skips, "seq": len(rows)}
+            "briefs": briefs, "skips": skips, "sent": sorted(sent), "refused": refused,
+            "refused_why": refused_why, "gave_up": sorted(gave_up), "seq": len(rows)}
 
 
 def lead_channels(root: Path, lead_id: str) -> list[dict]:

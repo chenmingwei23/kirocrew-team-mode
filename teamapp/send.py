@@ -12,6 +12,7 @@ writes nothing and spends nothing; a redirected one spends nothing and writes on
 from __future__ import annotations
 
 import hashlib
+import re
 import secrets
 import time
 from pathlib import Path
@@ -21,6 +22,17 @@ from . import decisions, fold, identity, ledger, limits, shared_rules
 OWNER = fold.OWNER
 CONTROL = limits.CONTROL
 BAR_RAISER = "bar_raiser"
+#: A sender's own key for one message, so a resend after a network error is not a second
+#: message: the same (sender, client_id) in one channel is admitted once (pi's requestId).
+CLIENT_ID_RE = re.compile(r"^[A-Za-z0-9_.:-]{1,64}$")
+
+
+def _sent_before(rows: list[dict], by: str, client_id: str | None) -> dict | None:
+    """The ``message/posted`` row ``by`` already wrote with this ``client_id``, if any."""
+    if client_id is None:
+        return None
+    return next((r for r in rows if r["type"] == "message/posted" and r["by"] == by
+                 and (r.get("data") or {}).get("client_id") == client_id), None)
 
 
 def _closed(rows: list[dict], timeline: str) -> bool:
@@ -230,10 +242,18 @@ def post(root: Path, sender: str, *, text: str, channel_id: str | None = None, t
          thread: str | None = "main", root_seq: int | None = None, also_main: bool = False,
          mentions: list[str] | None = None, cc: list[str] | None = None, everyone: bool = False,
          answers: str | None = None, response: str | None = None, reason: str | None = None,
-         reply_to: int | None = None, kind: str = "message", now: float | None = None) -> dict:
-    """Admit one message from ``sender`` (a lead id, or ``"owner"``)."""
+         reply_to: int | None = None, kind: str = "message", now: float | None = None,
+         client_id: str | None = None) -> dict:
+    """Admit one message from ``sender`` (a lead id, or ``"owner"``).
+
+    ``client_id`` (optional, the sender's own key) makes a resend safe: the same sender
+    and ``client_id`` in one channel is admitted once, checked under the same lock as
+    the write, and the resend gets the first message back with ``duplicate=True``."""
     now = time.time() if now is None else now
     is_owner = sender == OWNER
+    if client_id is not None and not (isinstance(client_id, str) and CLIENT_ID_RE.match(client_id)):
+        return _refused("bad_client_id", advice="client_id is 1-64 letters, digits or . _ : -; "
+                                                "fix the arguments and call again")
     if not isinstance(text, str) or not text.strip():
         return _refused("empty_text")
     if len(text) > limits.MAX_TEXT:
@@ -272,7 +292,8 @@ def post(root: Path, sender: str, *, text: str, channel_id: str | None = None, t
             and ledger.is_mirror(root, fold.channel_file(channel_id)):
         return _post_to_hub(root, sender, channel_id, text=text, thread=thread, root_seq=root_seq,
                             also_main=also_main, mentions=mentions, cc=cc, everyone=everyone, answers=answers,
-                            response=response, reason=reason, reply_to=reply_to, kind=kind, summon_br=summon_br)
+                            response=response, reason=reason, reply_to=reply_to, kind=kind, summon_br=summon_br,
+                            client_id=client_id)
 
     with ledger.transaction(root):
         if limits.stopped(root):
@@ -298,6 +319,10 @@ def post(root: Path, sender: str, *, text: str, channel_id: str | None = None, t
         ch = fold.fold_channel(root, channel_id, rows)
         if not ch["kind"]:
             return _refused("no_such_channel")
+        prev = _sent_before(rows, _by(sender), client_id)
+        if prev is not None:  # a resend: same answer as the first time, nothing written or spent
+            return {"status": "accepted", "duplicate": True, "msg_id": prev["data"]["msg_id"],
+                    "seq": prev["seq"], "channel_id": channel_id, "thread_id": prev["data"].get("thread_id")}
         if ch.get("closed"):
             return _refused("group_closed")
         if not is_owner and sender not in ch["members"]:
@@ -466,7 +491,8 @@ def post(root: Path, sender: str, *, text: str, channel_id: str | None = None, t
             "msg_id": msg_id, "thread_id": thread_id, "text": text, "kind": kind,
             "mentions": mentions + ([BAR_RAISER] if summon_br else []),
             "cc": cc, "everyone": bool(everyone), "also_main": bool(also_main), "reply_to": reply_to,
-            "answers": answer, "chain": chain, **({"ask_human": True} if ask_human else {})}))
+            "answers": answer, "chain": chain, **({"ask_human": True} if ask_human else {}),
+            **({"client_id": client_id} if client_id is not None else {})}))
         if hold_reason:
             out_rows.append((file, "message/held", "app", {"msg_id": msg_id, "reason": hold_reason}))
         else:
@@ -538,10 +564,11 @@ def _owner_name(root: Path, lead_id: str) -> str:
 
 
 def _post_to_hub(root: Path, sender: str, channel_id: str, *, text: str, thread, root_seq, also_main, mentions,
-                 cc, everyone, answers, response, reason, reply_to, kind, summon_br) -> dict:
+                 cc, everyone, answers, response, reason, reply_to, kind, summon_br, client_id=None) -> dict:
     """A post in a group another owner hosts (``peer.py``). Only the host's ``post``
     admits it, so here it is only checked enough to fail fast, then queued for the
-    pipe loop. Nothing is written to the mirror: the host's signed copy comes back."""
+    pipe loop. Nothing is written to the mirror: the host's signed copy comes back.
+    A resend with the same ``client_id`` gets the first queued envelope back."""
     from . import peer
 
     if everyone or summon_br:
@@ -549,16 +576,27 @@ def _post_to_hub(root: Path, sender: str, channel_id: str, *, text: str, thread,
     if sender != OWNER and shared_rules.marker(text) == "pass":
         return {"status": "accepted", "passed": True, "advice": "nothing was posted; end this turn"}
     with ledger.transaction(root):
+        st = peer.fold(root)
+        if client_id is not None:
+            who = "owner" if sender == OWNER else sender
+            prev = next((o for o in st["outbox"].values() if o["room"] == channel_id
+                         and o["data"].get("client_id") == client_id
+                         and o["data"].get("lead", "owner") == who), None)
+            if prev is not None:
+                return {"status": "accepted", "queued": True, "duplicate": True, "out_id": prev["out_id"],
+                        "channel_id": channel_id}
         if limits.stopped(root):
             return _refused("stopped")
-        if not peer.mirror_open(peer.fold(root), channel_id):
+        if not peer.mirror_open(st, channel_id):
             return _refused("group_closed", advice="you are no longer in this group; end this turn")
+        cid = {"client_id": client_id} if client_id is not None else {}
         rows = ledger.read(root, fold.channel_file(channel_id))
         if sender == OWNER:
             # the other owner is a person here: text only, it resets the Bot post count on both sides
             members = fold.fold_channel(root, channel_id, rows)["members"]
             named = [m for m in mentions if m in members]
-            out_id = peer.queue(root, channel_id, "say", {"text": text, **({"mentions": named} if named else {})})
+            out_id = peer.queue(root, channel_id, "say", {"text": text, **({"mentions": named} if named else {}),
+                                                          **cid})
             return {"status": "accepted", "queued": True, "out_id": out_id, "channel_id": channel_id}
         ch = fold.fold_channel(root, channel_id, rows)
         if sender not in ch["members"]:
@@ -572,7 +610,7 @@ def _post_to_hub(root: Path, sender: str, channel_id: str, *, text: str, thread,
         out_id = peer.queue(root, channel_id, "post", {
             "lead": sender, "text": text, "thread": thread, "root_seq": root_seq, "also_main": bool(also_main),
             "mentions": mentions, "cc": cc, "answers": answers, "response": response, "reason": reason,
-            "reply_to": reply_to, "kind": kind})
+            "reply_to": reply_to, "kind": kind, **cid})
     return {"status": "accepted", "queued": True, "out_id": out_id, "channel_id": channel_id,
             "advice": "sent to the gateway of the owner who hosts this group; it shows in the group once that "
                       "host admits it. Do not resend; end this turn."}

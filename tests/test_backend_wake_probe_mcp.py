@@ -200,7 +200,70 @@ def test_secretary_may_not_skip_an_at_the_bot_owes(tmp_path, monkeypatch):
     _with_secretary(monkeypatch, sec)
     send.post(tmp_path, a, channel_id=g, text="@b please check", mentions=[b], now=T0)
     did = asyncio.run(wake.tick(_Ctx(), tmp_path, T0 + 1))
-    assert [x[0] for x in did["dues"]] == [b] and (b, False) in sec.calls
+    # an @ the Bot owes wakes at once on the rules brief: the secretary is not even asked
+    assert [x[0] for x in did["dues"]] == [b] and sec.calls == []
+    briefed = [r["data"] for r in ledger.read(tmp_path, fold.member_file(b)) if r["type"] == "secretary/briefed"]
+    assert briefed[-1]["lane"] == "rules" and briefed[-1]["why"] == "must_wake"
+
+
+class _SlowSec(_Sec):
+    """A secretary that hangs until told to answer, like one that is about to time out."""
+
+    def __init__(self):
+        super().__init__()
+        self.release = None
+
+    async def brief_for(self, ctx, root, lead_id, items, skippable=False):
+        self.calls.append((lead_id, skippable))
+        await self.release.wait()
+        return {"brief_id": None, "skip": None}
+
+
+def test_a_hung_secretary_for_one_bot_does_not_hold_up_an_at_for_another(tmp_path, monkeypatch):
+    # red if the leads are woken one after another again: c's @ would wait for a's secretary
+    (a, b, c), g = _setup(tmp_path)
+    ledger.append(tmp_path, "control.jsonl", "app/started", "app", {})
+    sec = _SlowSec()
+    _with_secretary(monkeypatch, sec)
+    send.post(tmp_path, b, to=a, text="a plain DM, worth a brief", now=T0)
+    send.post(tmp_path, "owner", channel_id=g, text="@lead1 @lead2 go", mentions=[b, c], now=T0)
+
+    async def run():
+        sec.release = asyncio.Event()
+        did = await wake.tick(_Ctx(), tmp_path, T0 + 1, wait=False)
+        await asyncio.sleep(0.05)  # let the secretary task start
+        # the tick came back with the secretary still hanging for a, and both @s already due
+        assert sec.calls == [(a, True)] and sorted(x[0] for x in did["dues"]) == sorted([b, c])
+        again = await wake.tick(_Ctx(), tmp_path, T0 + 2, wait=False)
+        assert sec.calls == [(a, True)] and again["dues"] == []  # a's secretary is not asked twice
+        sec.release.set()
+        await asyncio.gather(*list(wake._background))
+        return did
+    did = asyncio.run(run())
+    assert sorted(x[0] for x in did["dues"]) == sorted([a, b, c])  # a's wake landed once its brief came
+    order = [(r["type"], r["ts"]) for r in ledger.read(tmp_path, fold.member_file(b))
+             if r["type"] in ("secretary/briefed", "wake/due")]
+    assert [t for t, _ in order] == ["secretary/briefed", "wake/due"]
+
+
+def test_an_at_while_the_secretary_runs_wakes_at_once_and_the_late_answer_is_dropped(tmp_path, monkeypatch):
+    # red if the secretary's late answer writes a second due over the @ wake
+    (a, b, c), g = _setup(tmp_path)
+    ledger.append(tmp_path, "control.jsonl", "app/started", "app", {})
+    sec = _SlowSec()
+    _with_secretary(monkeypatch, sec)
+    send.post(tmp_path, b, to=a, text="a plain DM", now=T0)
+
+    async def run():
+        sec.release = asyncio.Event()
+        await wake.tick(_Ctx(), tmp_path, T0 + 1, wait=False)
+        send.post(tmp_path, b, channel_id=g, text="@lead0 now please", mentions=[a], now=T0 + 2)
+        did = await wake.tick(_Ctx(), tmp_path, T0 + 3, wait=False)
+        assert [x[0] for x in did["dues"]] == [a]
+        sec.release.set()
+        await asyncio.gather(*list(wake._background))
+    asyncio.run(run())
+    assert len(fold.fold_member(tmp_path, a)["dues"]) == 1
 
 
 def test_inbox_thread_and_assignment_items_carry_words_not_ids(tmp_path, monkeypatch):
@@ -453,3 +516,68 @@ def test_state_cases_and_briefs_shape(tmp_path):
     assert res["status"] == "accepted" and res["post"]["status"] == "accepted"
     assert state.build(tmp_path)["cases"][0]["answer"]["text"] == "yes, go"
     assert state.answer_case(tmp_path, "C-1", "change", h, "again", now=T0)["reason"] == "already_used"
+
+
+# --------------------------------------------------------------------------- client_id, context
+
+
+def test_the_same_client_id_twice_is_one_message(tmp_path):
+    # red if the duplicate check leaves the lock or stops keying on (sender, client_id)
+    (a, b, c), g = _setup(tmp_path)
+    first = send.post(tmp_path, "owner", channel_id=g, text="ship it", client_id="web-1", now=T0)
+    again = send.post(tmp_path, "owner", channel_id=g, text="ship it", client_id="web-1", now=T0 + 40)
+    assert first["status"] == "accepted" and again["duplicate"] is True
+    assert (again["msg_id"], again["seq"]) == (first["msg_id"], first["seq"])
+    other = send.post(tmp_path, a, channel_id=g, text="ship it", client_id="web-1", now=T0 + 41)
+    assert other["status"] == "accepted" and not other.get("duplicate")  # another sender's key is its own
+    posted = [r for r in ledger.read(tmp_path, fold.channel_file(g)) if r["type"] == "message/posted"]
+    assert len(posted) == 2
+    assert send.post(tmp_path, a, channel_id=g, text="x", client_id="has space")["reason"] == "bad_client_id"
+
+
+def _chat(root, a, b, g, n, t0):
+    for i in range(1, n + 1):
+        send.post(root, a, channel_id=g, text=f"note {i}: the {i}th fact about the refund plan", now=t0 + i)
+
+
+def test_a_wake_brings_the_messages_before_the_unread_ones(tmp_path):
+    # red if inbox_read stops sending context, or sends what the Bot is about to read anyway
+    (a, b, c), g = _setup(tmp_path)
+    _chat(tmp_path, a, b, g, 8, T0)
+    wake.inbox_read(tmp_path, b)  # b read notes 1-8
+    for i in range(9, 16):
+        send.post(tmp_path, a, channel_id=g, text=f"note {i}: more", now=T0 + i)
+    send.post(tmp_path, "owner", channel_id=g, text="@lead1 what did note 3 say?", mentions=[b], now=T0 + 20)
+    got = wake.inbox_read(tmp_path, b)
+    ctx = got["context"][g]
+    said = [x["body"] for x in ctx["before"]]
+    assert any("note 3: the 3th fact" in s for s in said)
+    assert not any("note 9:" in s for s in said)  # unread items are not repeated
+    assert ctx["earlier"] == 0 and "advice" not in ctx
+    assert all(s.startswith("<peer-message ") for s in said)  # fenced like inbox items
+    # the room's rolling summary rides along: the owner's @ is waiting for an answer
+    assert any("what did note 3 say" in ln for ln in ctx["summary"]["Waiting for an answer"])
+
+
+def test_context_keeps_to_10_messages_and_4k_tokens_and_counts_the_rest(tmp_path):
+    (a, b, c), g = _setup(tmp_path)
+    _chat(tmp_path, a, b, g, 14, T0)
+    wake.inbox_read(tmp_path, b)
+    send.post(tmp_path, a, channel_id=g, text="new one", now=T0 + 30)
+    ctx = wake.inbox_read(tmp_path, b)["context"][g]
+    assert [x["seq"] for x in ctx["before"]] == sorted(x["seq"] for x in ctx["before"])
+    assert len(ctx["before"]) == 10 and ctx["earlier"] == 4 and "team_thread_read" in ctx["advice"]
+    # long bodies: the token cap wins over the count
+    big = "word " * 2000
+    for i in range(6):
+        send.post(tmp_path, a, channel_id=g, text=big + str(i), now=T0 + 40 + i)
+    wake.inbox_read(tmp_path, b)
+    send.post(tmp_path, a, channel_id=g, text="after the big ones", now=T0 + 60)
+    got = wake.inbox_read(tmp_path, b)
+    assert got["context_tokens"] <= wake.CONTEXT_TOKENS == 4000
+    assert all(len(x["body"]) < wake.CONTEXT_BODY_CHARS + 200 for x in got["context"][g]["before"])
+    handles = {k: v["handle"] for k, v in fold.directory(tmp_path)["leads"].items()}
+    items = fold.unread(tmp_path, b) or [{"channel_id": g, "seq": 10 ** 6}]
+    small, used = wake.before_context(tmp_path, b, items, handles, budget=1000)
+    assert used <= 1000 and 0 < len(small[g]["before"]) < 10  # the token cap wins over the count
+    assert small[g]["earlier"] + len(small[g]["before"]) == 22  # every message is shown or counted
