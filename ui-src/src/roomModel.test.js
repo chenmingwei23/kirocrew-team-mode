@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { blocks, dotState, inline, isLong, liveLines, roomBar, sleepLines, summary, taskCards } from './roomModel.js'
+import { blocks, dotState, inline, isLong, liveLines, roomBar, roomMentions, sleepLines, summary, taskCards } from './roomModel.js'
 
 test('a busy Bot gets one live line; a tool shows only its name', () => {
   const bots = [
@@ -58,6 +58,13 @@ test('light Markdown: code fences, lists, inline code, bold and only known @name
   const t = inline('ask @sage about `x` **now**, not @nobody', new Set(['sage']))
   assert.deepEqual(t.map((x) => x.t), ['text', 'mention', 'text', 'code', 'text', 'bold', 'text'])
   assert.equal(t.at(-1).v, ', not @nobody')
+})
+
+test('typing @Pike calls the other owner\'s Pike, whose handle is Pike.bob', () => {
+  const bots = [{ lead_id: 'L-1', name: 'Sage' }, { lead_id: 'L-2', name: 'Pike' }]
+  const leads = new Map([['L-1', { handle: 'Sage' }], ['L-2', { handle: 'Pike.bob' }]])
+  assert.deepEqual(roomMentions('@Pike and @pike.bob, please. @sage.', bots, leads), ['L-2', 'L-1'])
+  assert.deepEqual(roomMentions('mail me at a@b.c', bots, leads), [])
 })
 
 test('the top bar counts people and Bots and today\'s budget', () => {

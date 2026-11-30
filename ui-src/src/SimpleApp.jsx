@@ -11,9 +11,10 @@ import FullPage, { useTeamState } from './App.jsx'
 import RoomMemo from './RoomMemo.jsx'
 import { addBody, CHAT_TOOLS, chatToolsBody, chatToolsSwitch } from './botSource.js'
 import { useBots } from './useBots.js'
-import { fmtClock, foldChannel, leadIndex, parseOwnerMentions } from './model.js'
+import { fmtClock, foldChannel, leadIndex } from './model.js'
 import { botLine, cap, errorText, isBarRaiser, isWarnNote, notWokenLine, speaker, steps } from './simpleModel.js'
-import { DOT_WORDS, blocks, dotState, inline, isLong, liveLines, roomBar, sleepLines, summary, taskCards } from './roomModel.js'
+import { DOT_WORDS, blocks, dotState, inline, isLong, liveLines, roomBar, roomMentions, sleepLines, summary, taskCards } from './roomModel.js'
+import FileCard from './FileCard.jsx'
 
 const BASE = '/api/apps/team-mode'
 const DOC = 'https://space.kiro.aws.dev/artifact/'
@@ -295,7 +296,7 @@ function RoomView({ room, v, state, leads, bots, api, act, busy }) {
             {s.all && <Btn onClick={() => setShowSetup(false)}>Done</Btn>}
           </div>
         )}
-        <Messages folded={folded} room={room} leads={leads} people={v.people} serverNow={v.now} />
+        <Messages folded={folded} room={room} leads={leads} people={v.people} serverNow={v.now} web={v.ks_web} />
         <LiveLines room={room} />
         <Composer room={room} leads={leads} busy={busy} disabled={room.state === 'removed' || room.state === 'joining'}
           onSend={(body) => act(() => api.post(`${BASE}/messages`, body))} />
@@ -355,7 +356,7 @@ function LiveLines({ room }) {
 
 // One @ is one card: who gave it to whom, what they asked for, where it stands, and
 // the result once it is back (its first lines; "Show all" opens the whole answer).
-function TaskCard({ m, rows, room, leads, people, names, nowOf }) {
+function TaskCard({ m, rows, room, leads, people, names, nowOf, web }) {
   const from = speaker(m.by, room, leads, people)
   return (
     <div className="tms-task" data-testid="tms-task">
@@ -376,7 +377,7 @@ function TaskCard({ m, rows, room, leads, people, names, nowOf }) {
             </div>
             {r.take && r.state !== 'closed' && r.take.text && <div className="tms-task-take">{to.name}: {summary(r.take.text, 140).text}</div>}
             {r.reason && (r.state === 'declined' || r.state === 'unanswered') && <div className="tms-task-take">{r.reason}</div>}
-            {r.result && <TaskResult m={r.result} names={names} />}
+            {r.result && <TaskResult m={r.result} names={names} web={web} mine={to.mine !== false} />}
           </div>
         )
       })}
@@ -384,7 +385,7 @@ function TaskCard({ m, rows, room, leads, people, names, nowOf }) {
   )
 }
 
-function TaskResult({ m, names }) {
+function TaskResult({ m, names, web, mine }) {
   const [open, setOpen] = useState(false)
   const s = summary(m.text)
   return (
@@ -393,11 +394,12 @@ function TaskResult({ m, names }) {
       {open ? <div className="tms-rich"><Rich text={m.text} names={names} /></div> : <div className="tms-result-sum">{s.text}</div>}
       {s.cut && <button type="button" className="tms-more" onClick={() => setOpen(!open)} aria-expanded={open} data-testid="tms-result-more">
         {open ? <><ChevronUp size={13} />Show less</> : <><ChevronDown size={13} />Show all</>}</button>}
+      {m.files?.length > 0 && <FileCard files={m.files} web={web} mine={mine} />}
     </div>
   )
 }
 
-function Messages({ folded, room, leads, people, serverNow }) {
+function Messages({ folded, room, leads, people, serverNow, web }) {
   const ref = useRef(null)
   const names = useMemo(() => roomNames(room, leads), [room, leads])
   const { cards, hidden } = useMemo(() => taskCards(folded), [folded])
@@ -429,8 +431,9 @@ function Messages({ folded, room, leads, people, serverNow }) {
                 {rows && <span className="tms-pill">Task</span>}
               </div>
               {rows
-                ? <TaskCard m={m} rows={rows} room={room} leads={leads} people={people} names={names} nowOf={nowOf} />
+                ? <TaskCard m={m} rows={rows} room={room} leads={leads} people={people} names={names} nowOf={nowOf} web={web} />
                 : <div className="tms-bubble"><Text text={m.text} names={names} /></div>}
+              {!rows && m.files?.length > 0 && <FileCard files={m.files} web={web} mine={who.mine !== false} />}
             </div>
           </div>
         )
@@ -448,7 +451,7 @@ function Composer({ room, leads, busy, disabled, onSend }) {
   const send = async () => {
     const body = text.trim()
     if (!body || disabled) return
-    const { mentions } = parseOwnerMentions(body, leads)
+    const mentions = roomMentions(body, room.bots, leads)
     const ok = await onSend({ channel_id: room.id, thread: 'main', text: body, mentions, cc: [], everyone: false })
     if (ok) setText('')
   }

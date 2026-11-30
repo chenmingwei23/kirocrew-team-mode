@@ -172,6 +172,23 @@ export function inline(text, names) {
   return out
 }
 
+/**
+ * The Bots an outgoing message @s, as lead ids. A Bot of another owner has the handle
+ * "Pike.bob" but shows as "Pike", so "@Pike" (any case) counts too, as does its handle.
+ */
+export function roomMentions(text, bots, leads) {
+  const by = new Map()
+  for (const b of bots || []) {
+    for (const n of [b.name, b.handle, leads?.get?.(b.lead_id)?.handle]) if (n) by.set(String(n).toLowerCase(), b.lead_id)
+  }
+  const out = []
+  for (const m of String(text || '').matchAll(/@([\w.-]+)/g)) {
+    const id = by.get(m[1].toLowerCase()) || by.get(m[1].replace(/[.]+$/, '').toLowerCase())
+    if (id && !out.includes(id)) out.push(id)
+  }
+  return out
+}
+
 // ───────────────────────────────────────────── the room's top bar
 
 /** "312k" / "1.6M" / "900" */

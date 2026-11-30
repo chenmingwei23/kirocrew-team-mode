@@ -2,7 +2,7 @@ import { jsxs, jsx, Fragment } from "react/jsx-runtime";
 import { useMemo, useState, useCallback, useEffect, useRef, Fragment as Fragment$1 } from "react";
 import { useAppApi, useNotify, useChatLauncher, useNavigate } from "@kirocrew/app-sdk";
 import { Input, Badge, Btn, Modal } from "@kirocrew/app-sdk/ui";
-import { Radar, ChevronRight, Users, KeyRound, UserPlus, LogOut, Link2, Copy, Check, UserMinus, ShieldCheck, ShieldAlert, MessagesSquare, Inbox, Network, ScrollText, Hourglass, Play, CircleStop, TriangleAlert, MessageSquare, Sparkles, ClipboardList, ListChecks, Table2, Plus, ArrowRight, Hash, Lock, Archive, AtSign, Megaphone, ArrowUp, Gavel, X, NotebookText, Gauge, Moon, SlidersHorizontal, Cpu, FolderKanban, Minus, Bot, ChevronsUpDown, ChevronsDownUp, Maximize2, Vote, Pin, ExternalLink, User, ChevronUp, ChevronDown } from "lucide-react";
+import { Radar, ChevronRight, Users, KeyRound, UserPlus, LogOut, Link2, Copy, Check, UserMinus, ShieldCheck, ShieldAlert, MessagesSquare, Inbox, Network, ScrollText, Hourglass, Play, CircleStop, TriangleAlert, MessageSquare, Sparkles, ClipboardList, ListChecks, Table2, Plus, ArrowRight, Hash, Lock, Archive, AtSign, Megaphone, ArrowUp, Gavel, X, NotebookText, Gauge, Moon, SlidersHorizontal, Cpu, FolderKanban, Minus, Bot, ChevronsUpDown, ChevronsDownUp, Maximize2, Vote, Pin, FileText, ExternalLink, User, ChevronUp, ChevronDown } from "lucide-react";
 import { l as leadForBot, s as shortHandle, a as actorId, O as OWNER$2, f as fmtClock, b as leadKind, c as leadIndex, d as css, e as activeLeadCount, m as mergeState, u as useBots, g as foldChannel, t as teamLeadIds, h as allRelays, i as ledgerRows, j as channelName, M as MEETING_STATE, p as parseOwnerMentions, k as meetingRows, n as OWNER_NAME, r as reasonLabel, o as threadLabel, q as limitRows, v as fmtTokens, w as modelRows, I as INTENT_LABEL, x as errText, y as impactLines, z as removeFromTeam, A as teamTree, B as rosterLeadSource, C as loadExpanded, D as visibleTree, E as expandAllKeys, F as layoutTree, G as fitZoom, H as BOTS_PAGE, Z as ZOOM_MIN, J as ZOOM_MAX, K as addCheck, L as threadForRoot, N as OUTCOME, P as readableIds, Q as caseStatus, R as CASE_ACTION, S as PERSON_CLASS, T as evidenceParts, U as limitsBody, V as cardOpen, W as cardRows, X as cardVoidText, Y as saveExpanded, _ as roleCardFields, $ as countWorkers, a0 as addBody, a1 as addBotError, a2 as splitMentions, a3 as openGrants, a4 as cardAnswerBody, a5 as clampZoom, a6 as CHAT_TOOLS, a7 as chatToolsSwitch, a8 as chatToolsBody } from "./useBots.mjs";
 const STATUS = {
   waiting_you: { rank: 0, label: "Waiting on you", tone: "is-err" },
@@ -3384,7 +3384,7 @@ function memoError(reason) {
   }[reason] || "";
 }
 const BASE$1 = "/api/apps/team-mode";
-const CSS = `
+const CSS$1 = `
 .tmm { margin: 8px 0 4px; border: 1px solid var(--border); border-radius: var(--radius-md, 8px); padding: 8px 12px; background: var(--surface-subtle, transparent); font-size: 13px; }
 .tmm-head { display: flex; align-items: center; gap: 6px; font-weight: 600; }
 .tmm-head .tm-spacer { flex: 1; }
@@ -3446,7 +3446,7 @@ function RoomMemo({ room, act, api, busy }) {
   };
   const host = room.host_name ? `${room.host_name.charAt(0).toUpperCase()}${room.host_name.slice(1)}` : "the room maker";
   return /* @__PURE__ */ jsxs("section", { className: "tmm", "data-testid": "tmm", "aria-label": "Room memo", children: [
-    /* @__PURE__ */ jsx("style", { children: CSS }),
+    /* @__PURE__ */ jsx("style", { children: CSS$1 }),
     /* @__PURE__ */ jsxs("div", { className: "tmm-head", children: [
       /* @__PURE__ */ jsx(Pin, { size: 14 }),
       " Room memo",
@@ -3752,6 +3752,18 @@ function inline(text, names) {
   if (last < s.length) out.push({ t: "text", v: s.slice(last) });
   return out;
 }
+function roomMentions(text, bots, leads) {
+  const by = /* @__PURE__ */ new Map();
+  for (const b of bots || []) {
+    for (const n of [b.name, b.handle, leads?.get?.(b.lead_id)?.handle]) if (n) by.set(String(n).toLowerCase(), b.lead_id);
+  }
+  const out = [];
+  for (const m of String(text || "").matchAll(/@([\w.-]+)/g)) {
+    const id = by.get(m[1].toLowerCase()) || by.get(m[1].replace(/[.]+$/, "").toLowerCase());
+    if (id && !out.includes(id)) out.push(id);
+  }
+  return out;
+}
 function shortTokens(n) {
   const v = Number(n) || 0;
   if (v >= 1e6) return `${(v / 1e6).toFixed(v >= 1e7 ? 0 : 1).replace(/\.0$/, "")}M`;
@@ -3764,6 +3776,83 @@ function roomBar(room, budget) {
   const parts = [`${p} ${p === 1 ? "person" : "people"}`, `${b} ${b === 1 ? "Bot" : "Bots"}`];
   if (budget) parts.push(`${shortTokens(budget.today)} tokens today · ${shortTokens(budget.left)} of ${shortTokens(budget.cap)} left`);
   return parts;
+}
+const ART = /^art_[0-9a-f]{32}$/;
+const DEFAULT_WEB = "https://space.kiro.aws.dev";
+function sizeLabel(n) {
+  if (!Number.isInteger(n) || n < 0) return "";
+  if (n < 1024) return `${n} B`;
+  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
+  return `${(n / 1024 / 1024).toFixed(1)} MB`;
+}
+function kindLabel(name2, type) {
+  const t = String(type || "");
+  if (t === "text/markdown") return "Markdown";
+  if (t === "application/pdf") return "PDF";
+  if (t.startsWith("image/")) return "Image";
+  if (t.startsWith("video/")) return "Video";
+  if (t.startsWith("text/")) return "Text";
+  const ext = String(name2 || "").split(".").pop();
+  return ext && ext !== name2 ? ext.toUpperCase() : "File";
+}
+function fileHref(web, artifactId) {
+  const base = typeof web === "string" && web.startsWith("https://") ? web : DEFAULT_WEB;
+  return ART.test(String(artifactId || "")) ? `${base.replace(/\/+$/, "")}/artifact/${artifactId}` : "";
+}
+function fileCards(files, web, mine = true) {
+  if (!Array.isArray(files)) return [];
+  return files.slice(0, 5).map((f) => {
+    const href = fileHref(web, f?.artifact_id);
+    if (!href || typeof f.name !== "string" || !f.name) return null;
+    return {
+      id: f.artifact_id,
+      name: f.name,
+      href,
+      meta: [kindLabel(f.name, f.content_type), sizeLabel(f.size)].filter(Boolean).join(" · "),
+      hint: mine ? "Opens in your Kiro Space" : "In its owner's Kiro Space: opens if they shared it with you"
+    };
+  }).filter(Boolean);
+}
+const CSS = `
+.tmf { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.tmf-card { display: flex; align-items: center; gap: 8px; min-width: 200px; max-width: 320px; padding: 8px 10px; border: 1px solid var(--border); border-radius: var(--radius-md, 8px); background: var(--surface-subtle, transparent); color: inherit; text-decoration: none; }
+.tmf-card:hover, .tmf-card:focus-visible { border-color: var(--accent, var(--fg)); background: var(--hover, rgba(127,127,127,.08)); }
+.tmf-card:focus-visible { outline: 2px solid var(--accent, var(--fg)); outline-offset: 1px; }
+.tmf-icon { flex: none; color: var(--muted); }
+.tmf-text { flex: 1; min-width: 0; }
+.tmf-text > span { display: block; }
+.tmf-name { font-weight: 600; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tmf-meta { font-size: 12px; color: var(--muted); }
+.tmf-hint { font-size: 11px; color: var(--muted); }
+`;
+function FileCard({ files, web, mine = true }) {
+  const cards = fileCards(files, web, mine);
+  if (!cards.length) return null;
+  return /* @__PURE__ */ jsxs("div", { className: "tmf", "data-testid": "tmf", children: [
+    /* @__PURE__ */ jsx("style", { children: CSS }),
+    cards.map((c) => /* @__PURE__ */ jsxs(
+      "a",
+      {
+        className: "tmf-card",
+        href: c.href,
+        target: "_blank",
+        rel: "noopener noreferrer",
+        "data-testid": "tmf-card",
+        title: c.hint,
+        "aria-label": `${c.name}, ${c.meta}. ${c.hint}`,
+        children: [
+          /* @__PURE__ */ jsx(FileText, { size: 18, className: "tmf-icon", "aria-hidden": "true" }),
+          /* @__PURE__ */ jsxs("span", { className: "tmf-text", children: [
+            /* @__PURE__ */ jsx("span", { className: "tmf-name", children: c.name }),
+            /* @__PURE__ */ jsx("span", { className: "tmf-meta", children: c.meta }),
+            /* @__PURE__ */ jsx("span", { className: "tmf-hint", children: c.hint })
+          ] }),
+          /* @__PURE__ */ jsx(ExternalLink, { size: 14, className: "tmf-icon", "aria-hidden": "true" })
+        ]
+      },
+      c.id
+    ))
+  ] });
 }
 const BASE = "/api/apps/team-mode";
 const DOC = "https://space.kiro.aws.dev/artifact/";
@@ -4144,7 +4233,7 @@ function RoomView({ room, v, state, leads, bots, api, act, busy }) {
         /* @__PURE__ */ jsx(BotsStep, { room, bots, busy, act, api, done: s.done[2], now: s.next === 2 }),
         s.all && /* @__PURE__ */ jsx(Btn, { onClick: () => setShowSetup(false), children: "Done" })
       ] }),
-      /* @__PURE__ */ jsx(Messages, { folded, room, leads, people: v.people, serverNow: v.now }),
+      /* @__PURE__ */ jsx(Messages, { folded, room, leads, people: v.people, serverNow: v.now, web: v.ks_web }),
       /* @__PURE__ */ jsx(LiveLines, { room }),
       /* @__PURE__ */ jsx(
         Composer,
@@ -4204,7 +4293,7 @@ function LiveLines({ room }) {
     l.text
   ] }, l.id)) });
 }
-function TaskCard({ m, rows, room, leads, people, names, nowOf }) {
+function TaskCard({ m, rows, room, leads, people, names, nowOf, web }) {
   const from = speaker(m.by, room, leads, people);
   return /* @__PURE__ */ jsxs("div", { className: "tms-task", "data-testid": "tms-task", children: [
     /* @__PURE__ */ jsx("div", { className: "tms-task-ask", children: /* @__PURE__ */ jsx(Text, { text: m.text, names }) }),
@@ -4234,12 +4323,12 @@ function TaskCard({ m, rows, room, leads, people, names, nowOf }) {
           summary(r.take.text, 140).text
         ] }),
         r.reason && (r.state === "declined" || r.state === "unanswered") && /* @__PURE__ */ jsx("div", { className: "tms-task-take", children: r.reason }),
-        r.result && /* @__PURE__ */ jsx(TaskResult, { m: r.result, names })
+        r.result && /* @__PURE__ */ jsx(TaskResult, { m: r.result, names, web, mine: to.mine !== false })
       ] }, r.assignment_id);
     })
   ] });
 }
-function TaskResult({ m, names }) {
+function TaskResult({ m, names, web, mine }) {
   const [open, setOpen] = useState(false);
   const s = summary(m.text);
   return /* @__PURE__ */ jsxs("div", { className: "tms-result", "data-testid": "tms-result", children: [
@@ -4255,10 +4344,11 @@ function TaskResult({ m, names }) {
     ] }) : /* @__PURE__ */ jsxs(Fragment, { children: [
       /* @__PURE__ */ jsx(ChevronDown, { size: 13 }),
       "Show all"
-    ] }) })
+    ] }) }),
+    m.files?.length > 0 && /* @__PURE__ */ jsx(FileCard, { files: m.files, web, mine })
   ] });
 }
-function Messages({ folded, room, leads, people, serverNow }) {
+function Messages({ folded, room, leads, people, serverNow, web }) {
   const ref = useRef(null);
   const names = useMemo(() => roomNames(room, leads), [room, leads]);
   const { cards, hidden } = useMemo(() => taskCards(folded), [folded]);
@@ -4303,7 +4393,8 @@ function Messages({ folded, room, leads, people, serverNow }) {
             /* @__PURE__ */ jsx("span", { className: "tms-time", children: fmtClock(m.ts) }),
             rows && /* @__PURE__ */ jsx("span", { className: "tms-pill", children: "Task" })
           ] }),
-          rows ? /* @__PURE__ */ jsx(TaskCard, { m, rows, room, leads, people, names, nowOf }) : /* @__PURE__ */ jsx("div", { className: "tms-bubble", children: /* @__PURE__ */ jsx(Text, { text: m.text, names }) })
+          rows ? /* @__PURE__ */ jsx(TaskCard, { m, rows, room, leads, people, names, nowOf, web }) : /* @__PURE__ */ jsx("div", { className: "tms-bubble", children: /* @__PURE__ */ jsx(Text, { text: m.text, names }) }),
+          !rows && m.files?.length > 0 && /* @__PURE__ */ jsx(FileCard, { files: m.files, web, mine: who.mine !== false })
         ] })
       ] }, m.seq);
     })
@@ -4322,7 +4413,7 @@ function Composer({ room, leads, busy, disabled, onSend }) {
   const send = async () => {
     const body = text.trim();
     if (!body || disabled) return;
-    const { mentions } = parseOwnerMentions(body, leads);
+    const mentions = roomMentions(body, room.bots, leads);
     const ok = await onSend({ channel_id: room.id, thread: "main", text: body, mentions, cc: [], everyone: false });
     if (ok) setText("");
   };
