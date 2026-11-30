@@ -4363,7 +4363,8 @@ function RoomView({ room, v, state, leads, bots, api, act, busy, poll }) {
           room,
           leads,
           disabled: room.state === "removed" || room.state === "joining",
-          onSend: send
+          onSend: send,
+          landed: (id) => folded.messages.some((m) => m.client_id === id)
         }
       )
     ] }),
@@ -4576,11 +4577,17 @@ function MessageRow({ m, room, leads, people, names, cards, nowOf, web }) {
     ] })
   ] });
 }
-function Composer({ room, leads, disabled, onSend }) {
+function Composer({ room, leads, disabled, onSend, landed }) {
   const [text, setText] = useState("");
   const [shut, setShut] = useState(false);
   const [hi, setHi] = useState(0);
   const [failed, setFailed] = useState(null);
+  const arrived = !!failed && landed(failed.client_id);
+  useEffect(() => {
+    if (!arrived) return;
+    setText((t) => t === failed.text ? "" : t);
+    setFailed(null);
+  }, [arrived]);
   const ta = useRef(null);
   const q = mentionQuery(text);
   const options = q === null || shut ? [] : mentionOptions(room, leads, q, botLine);

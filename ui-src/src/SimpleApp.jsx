@@ -326,7 +326,7 @@ function RoomView({ room, v, state, leads, bots, api, act, busy, poll }) {
           pending={shown} />
         <LiveLines room={room} />
         <Composer room={room} leads={leads} disabled={room.state === 'removed' || room.state === 'joining'}
-          onSend={send} />
+          onSend={send} landed={(id) => folded.messages.some((m) => m.client_id === id)} />
       </section>
       <Members room={room} act={act} api={api} busy={busy} onSetup={() => setShowSetup(true)} />
     </div>
@@ -498,11 +498,18 @@ function MessageRow({ m, room, leads, people, names, cards, nowOf, web }) {
         )
 }
 
-function Composer({ room, leads, disabled, onSend }) {
+function Composer({ room, leads, disabled, onSend, landed }) {
   const [text, setText] = useState('')
   const [shut, setShut] = useState(false) // Escape closed the pop-up for this @word
   const [hi, setHi] = useState(0)
   const [failed, setFailed] = useState(null) // {client_id, text, why}: a retry of these words keeps the id
+  // a send that timed out may still have arrived: once the room shows it, there is nothing to retry
+  const arrived = !!failed && landed(failed.client_id)
+  useEffect(() => {
+    if (!arrived) return
+    setText((t) => (t === failed.text ? '' : t))
+    setFailed(null)
+  }, [arrived]) // eslint-disable-line react-hooks/exhaustive-deps
   const ta = useRef(null)
   const q = mentionQuery(text)
   const options = q === null || shut ? [] : mentionOptions(room, leads, q, botLine)
