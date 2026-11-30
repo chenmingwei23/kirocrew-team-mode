@@ -54,6 +54,7 @@ test('light Markdown: code fences, lists, inline code, bold and only known @name
   assert.equal(b[1].lang, 'py')
   assert.deepEqual(b[2], { type: 'list', ordered: false, items: ['one', 'two'] })
   assert.equal(b[3].ordered, true)
+  assert.equal(inline('hi @Sage.alice', new Set(['sage']))[1].t, 'mention')
   const t = inline('ask @sage about `x` **now**, not @nobody', new Set(['sage']))
   assert.deepEqual(t.map((x) => x.t), ['text', 'mention', 'text', 'code', 'text', 'bold', 'text'])
   assert.equal(t.at(-1).v, ', not @nobody')

@@ -3741,7 +3741,8 @@ function inline(text, names) {
   let last = 0;
   for (const m of s.matchAll(re)) {
     const tok = m[0];
-    if (m[3] && !(names?.has?.(tok.slice(1)) || names?.has?.(tok.slice(1).toLowerCase()))) continue;
+    const known = (n) => names?.has?.(n) || names?.has?.(n.toLowerCase());
+    if (m[3] && !known(tok.slice(1)) && !known(tok.slice(1).split(".")[0])) continue;
     if (m.index > last) out.push({ t: "text", v: s.slice(last, m.index) });
     if (m[1]) out.push({ t: "code", v: tok.slice(1, -1) });
     else if (m[2]) out.push({ t: "bold", v: tok.slice(2, -2) });

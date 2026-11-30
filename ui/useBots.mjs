@@ -554,7 +554,10 @@ const css = `/* Team Mode page. Every colour, radius and font reads a host desig
 .tms-rich { display: flex; flex-direction: column; gap: 6px; }
 .tms-rich.is-folded { max-height: 13.5em; overflow: hidden; -webkit-mask-image: linear-gradient(#000 70%, transparent); mask-image: linear-gradient(#000 70%, transparent); }
 .tms-p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
-.tms-list { margin: 0; padding-left: 20px; }
+.tms-list { margin: 0; padding-left: 22px; }
+ul.tms-list { list-style: disc; }
+ol.tms-list { list-style: decimal; }
+.tms-list li { display: list-item; }
 .tms-pre { margin: 0; padding: 8px 10px; border-radius: 8px; background: var(--bg-elevated); border: 1px solid var(--border); font-family: var(--mono); font-size: 12.5px; overflow-x: auto; white-space: pre; }
 .tms-code { font-family: var(--mono); font-size: .92em; padding: 0 4px; border-radius: 4px; background: var(--bg-elevated); border: 1px solid var(--border); }
 .tms-more { align-self: flex-start; display: inline-flex; align-items: center; gap: 3px; margin-top: 2px; padding: 0; border: 0; background: none; color: var(--accent); font-size: 12px; cursor: pointer; }

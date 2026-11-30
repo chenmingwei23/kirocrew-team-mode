@@ -691,7 +691,9 @@ async def _publish_activity(root: Path, pipe: Any, st: dict, rooms: set | None) 
         mine = activity.mine_in_room(root, room)
         key = (str(root), getattr(pipe, "key", ""), room)
         prev = _sent_activity.get(key)
-        if not mine or (prev and prev[1] == mine and time.time() - prev[0] < ACTIVITY_RESEND_SECS):
+        same = prev and {k: {**v, "age_min": 0} for k, v in prev[1].items()} == \
+            {k: {**v, "age_min": 0} for k, v in mine.items()}  # a minute passing is no change
+        if not mine or (same and time.time() - prev[0] < ACTIVITY_RESEND_SECS):
             continue
         env = peer.sign(root, "activity", room, {"bots": mine})
         await pipe.post(_wire(pipe, env))

@@ -197,12 +197,12 @@ def set_remote(room: str, lead_id: str, report: dict, now: float | None = None) 
     """Keep what another owner's gateway said its Bot is doing. False if malformed."""
     if not isinstance(report, dict) or report.get("state") not in STATES:
         return False
-    tool, why = report.get("tool", ""), report.get("why", "")
-    if not isinstance(tool, str) or not isinstance(why, str):
+    tool, why, age = report.get("tool", ""), report.get("why", ""), report.get("age_min", 0)
+    if not isinstance(tool, str) or not isinstance(why, str) or not isinstance(age, int) or isinstance(age, bool):
         return False
+    now = time.time() if now is None else now
     _remote[(room, lead_id)] = {"state": report["state"], "tool": tool[:64], "why": why[:80],
-                                "since": time.time() if now is None else now,
-                                "ts": time.time() if now is None else now}
+                                "since": now - 60 * min(max(age, 0), 24 * 60), "ts": now}
     return True
 
 
@@ -214,9 +214,12 @@ def remote_now(room: str, lead_id: str, now: float | None = None) -> dict:
     return {k: r[k] for k in ("state", "tool", "why", "since")}
 
 
-def wire(state: dict) -> dict:
-    """The part of a state another gateway gets: no timestamps (its clock is its own)."""
-    return {"state": state["state"], "tool": state["tool"], "why": state["why"]}
+def wire(state: dict, now: float | None = None) -> dict:
+    """The part of a state another gateway gets: an age in whole minutes, never a
+    timestamp (its clock is its own)."""
+    now = time.time() if now is None else now
+    age = int((now - state["since"]) // 60) if state.get("since") else 0
+    return {"state": state["state"], "tool": state["tool"], "why": state["why"], "age_min": max(0, age)}
 
 
 def mine_in_room(root: Path, room: str, now: float | None = None) -> dict[str, dict]:
@@ -228,5 +231,5 @@ def mine_in_room(root: Path, room: str, now: float | None = None) -> dict[str, d
         return {}
     rows = ledger.read(root, fold.channel_file(room))
     leads = identity.active_leads(root)
-    return {lid: wire(bot_now(root, lid, room, now, rows)) for lid in ch["members"]
+    return {lid: wire(bot_now(root, lid, room, now, rows), now) for lid in ch["members"]
             if lid in leads and leads[lid].get("kind") != "remote"}
