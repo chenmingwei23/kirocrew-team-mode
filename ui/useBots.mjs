@@ -540,7 +540,7 @@ const css = `/* Team Mode page. Every colour, radius and font reads a host desig
 .tms-dot.is-woken { background: var(--warn); animation: tms-pulse 1.2s ease-in-out infinite; }
 .tms-dot.is-working { background: var(--info, var(--accent)); animation: tms-pulse 1s ease-in-out infinite; }
 .tms-dot.is-done { background: var(--ok); }
-@keyframes tms-pulse { 50% { box-shadow: 0 0 0 4px color-mix(in srgb, currentColor 0%, transparent), 0 0 0 3px color-mix(in srgb, var(--info, var(--accent)) 30%, transparent); } }
+@keyframes tms-pulse { 50% { opacity: .45; } }
 @media (prefers-reduced-motion: reduce) { .tms-dot, .tms-typing i { animation: none !important; } }
 .tms-live { padding: 4px 18px 0; display: flex; flex-direction: column; gap: 2px; }
 .tms-live-line { display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--muted); font-style: italic; }
