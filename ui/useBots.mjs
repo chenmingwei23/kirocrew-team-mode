@@ -580,6 +580,15 @@ ol.tms-list { list-style: decimal; }
 .tms-result-sum { line-height: 1.45; overflow-wrap: anywhere; }
 .tms-memo { padding: 0 18px; }
 .tms-memo:empty { display: none; }
+/* ── chat basics: sending, New messages line, scroll lock, @ pop-up, links ── */
+.tms-scroll-wrap { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.tms-msg.is-pending { opacity: .6; }
+.tms-new-line { display: flex; align-items: center; gap: 10px; color: var(--danger-text, var(--danger)); font-size: 12px; font-weight: 600; }
+.tms-new-line::before, .tms-new-line::after { content: ""; flex: 1; height: 1px; background: color-mix(in srgb, var(--danger) 55%, transparent); }
+.tms-jump { position: absolute; left: 50%; bottom: 10px; transform: translateX(-50%); display: inline-flex; align-items: center; gap: 6px; padding: 5px 12px; border-radius: 999px; border: 1px solid var(--border-strong, var(--border)); background: var(--accent); color: var(--accent-fg); font-size: 12.5px; font-weight: 600; cursor: pointer; box-shadow: 0 4px 14px rgba(0,0,0,.25); }
+.tms-pop-item.is-hi { background: var(--accent-subtle); }
+.tms-send-err { margin-bottom: 6px; font-size: 12.5px; color: var(--danger-text, var(--danger)); }
+.tms-a { color: var(--accent); text-decoration: underline; text-underline-offset: 2px; overflow-wrap: anywhere; }
 `;
 function isBot(row) {
   return !!row && typeof row.name === "string" && row.name !== "default" && row.source !== "builtin";

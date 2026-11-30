@@ -1,8 +1,8 @@
 import { jsxs, jsx, Fragment } from "react/jsx-runtime";
-import { useMemo, useState, useCallback, useEffect, useRef, Fragment as Fragment$1 } from "react";
+import { useMemo, useState, useCallback, useEffect, useRef, Fragment as Fragment$1, createElement, useLayoutEffect } from "react";
 import { useAppApi, useNotify, useChatLauncher, useNavigate } from "@kirocrew/app-sdk";
 import { Input, Badge, Btn, Modal } from "@kirocrew/app-sdk/ui";
-import { Radar, ChevronRight, Users, KeyRound, UserPlus, LogOut, Link2, Copy, Check, UserMinus, ShieldCheck, ShieldAlert, MessagesSquare, Inbox, Network, ScrollText, Hourglass, Play, CircleStop, TriangleAlert, MessageSquare, Sparkles, ClipboardList, ListChecks, Table2, Plus, ArrowRight, Hash, Lock, Archive, AtSign, Megaphone, ArrowUp, Gavel, X, NotebookText, Gauge, Moon, SlidersHorizontal, Cpu, FolderKanban, Minus, Bot, ChevronsUpDown, ChevronsDownUp, Maximize2, Vote, Pin, FileText, ExternalLink, User, ChevronUp, ChevronDown } from "lucide-react";
+import { Radar, ChevronRight, Users, KeyRound, UserPlus, LogOut, Link2, Copy, Check, UserMinus, ShieldCheck, ShieldAlert, MessagesSquare, Inbox, Network, ScrollText, Hourglass, Play, CircleStop, TriangleAlert, MessageSquare, Sparkles, ClipboardList, ListChecks, Table2, Plus, ArrowRight, Hash, Lock, Archive, AtSign, Megaphone, ArrowUp, Gavel, X, NotebookText, Gauge, Moon, SlidersHorizontal, Cpu, FolderKanban, Minus, Bot, ChevronsUpDown, ChevronsDownUp, Maximize2, Vote, Pin, FileText, ExternalLink, ArrowDown, User, ChevronUp, ChevronDown } from "lucide-react";
 import { l as leadForBot, s as shortHandle, a as actorId, O as OWNER$2, f as fmtClock, b as leadKind, c as leadIndex, d as css, e as activeLeadCount, m as mergeState, u as useBots, g as foldChannel, t as teamLeadIds, h as allRelays, i as ledgerRows, j as channelName, M as MEETING_STATE, p as parseOwnerMentions, k as meetingRows, n as OWNER_NAME, r as reasonLabel, o as threadLabel, q as limitRows, v as fmtTokens, w as modelRows, I as INTENT_LABEL, x as errText, y as impactLines, z as removeFromTeam, A as teamTree, B as rosterLeadSource, C as loadExpanded, D as visibleTree, E as expandAllKeys, F as layoutTree, G as fitZoom, H as BOTS_PAGE, Z as ZOOM_MIN, J as ZOOM_MAX, K as addCheck, L as threadForRoot, N as OUTCOME, P as readableIds, Q as caseStatus, R as CASE_ACTION, S as PERSON_CLASS, T as evidenceParts, U as limitsBody, V as cardOpen, W as cardRows, X as cardVoidText, Y as saveExpanded, _ as roleCardFields, $ as countWorkers, a0 as addBody, a1 as addBotError, a2 as splitMentions, a3 as openGrants, a4 as cardAnswerBody, a5 as clampZoom, a6 as CHAT_TOOLS, a7 as chatToolsSwitch, a8 as chatToolsBody } from "./useBots.mjs";
 const STATUS = {
   waiting_you: { rank: 0, label: "Waiting on you", tone: "is-err" },
@@ -3736,7 +3736,7 @@ function blocks(text) {
 }
 function inline(text, names) {
   const out = [];
-  const re = /(`[^`\n]+`)|(\*\*[^*\n]+\*\*)|(@[\w.-]+)/g;
+  const re = /(`[^`\n]+`)|(\*\*[^*\n]+\*\*)|(@[\w.-]+)|(\[[^\]\n]+\]\(https?:\/\/[^\s()<>]+\))|(https?:\/\/[^\s<>()]+[^\s<>().,;:!?'"])/g;
   const s = String(text || "");
   let last = 0;
   for (const m of s.matchAll(re)) {
@@ -3746,6 +3746,10 @@ function inline(text, names) {
     if (m.index > last) out.push({ t: "text", v: s.slice(last, m.index) });
     if (m[1]) out.push({ t: "code", v: tok.slice(1, -1) });
     else if (m[2]) out.push({ t: "bold", v: tok.slice(2, -2) });
+    else if (m[4]) {
+      const at = tok.lastIndexOf("](");
+      out.push({ t: "link", v: tok.slice(1, at), href: tok.slice(at + 2, -1) });
+    } else if (m[5]) out.push({ t: "link", v: tok, href: tok });
     else out.push({ t: "mention", v: tok });
     last = m.index + tok.length;
   }
@@ -3776,6 +3780,93 @@ function roomBar(room, budget) {
   const parts = [`${p} ${p === 1 ? "person" : "people"}`, `${b} ${b === 1 ? "Bot" : "Bots"}`];
   if (budget) parts.push(`${shortTokens(budget.today)} tokens today · ${shortTokens(budget.left)} of ${shortTokens(budget.cap)} left`);
   return parts;
+}
+const SAFE = /^https?:\/\//i;
+function Inline({ text, names }) {
+  return createElement(Fragment$1, null, ...inline(text, names).map((p, i) => {
+    if (p.t === "code") return createElement("code", { key: i, className: "tms-code" }, p.v);
+    if (p.t === "bold") return createElement("b", { key: i }, p.v);
+    if (p.t === "mention") return createElement("span", { key: i, className: "tm-mention" }, p.v);
+    if (p.t === "link" && SAFE.test(p.href)) {
+      return createElement("a", { key: i, className: "tms-a", href: p.href, target: "_blank", rel: "noreferrer noopener" }, p.v);
+    }
+    return createElement("span", { key: i }, p.v);
+  }));
+}
+function Rich({ text, names }) {
+  return createElement(Fragment$1, null, ...blocks(text).map((b, i) => {
+    if (b.type === "code") return createElement("pre", { key: i, className: "tms-pre", "data-lang": b.lang || void 0 }, createElement("code", null, b.text));
+    if (b.type === "list") {
+      return createElement(
+        b.ordered ? "ol" : "ul",
+        { key: i, className: "tms-list" },
+        ...b.items.map((t, j) => createElement("li", { key: j }, createElement(Inline, { text: t, names })))
+      );
+    }
+    return createElement("p", { key: i, className: "tms-p" }, createElement(Inline, { text: b.text, names }));
+  }));
+}
+function newClientId(rand = Math.random, now = Date.now) {
+  return `c-${now().toString(36)}-${Math.floor(rand() * 2 ** 32).toString(36)}`;
+}
+function draftId(failed, text, make = newClientId) {
+  return failed && failed.text === text ? failed.client_id : make();
+}
+function visiblePending(pending, messages, me = "owner") {
+  const rows = messages || [];
+  const ids = new Set(rows.map((m) => m.client_id).filter(Boolean));
+  return (pending || []).filter((p) => !ids.has(p.client_id) && !rows.some((m) => m.by === me && m.seq > (p.afterSeq || 0) && m.text === p.text));
+}
+function rollback(pending, clientId) {
+  return (pending || []).filter((p) => p.client_id !== clientId);
+}
+function sendError(err, explain) {
+  if (err?.name === "AbortError" || err?.timeout) return "It took too long. Check your connection, then press Enter to try again.";
+  let reason = "";
+  try {
+    reason = JSON.parse(err?.body || "").reason || "";
+  } catch {
+  }
+  if (!reason && !err?.status) return "Could not reach Team Mode. Check your connection, then press Enter to try again.";
+  return (explain ? explain(err) : "") || "It was not sent. Try again.";
+}
+function dividerSeq(messages, lastSeen, isMine) {
+  if (lastSeen == null) return null;
+  const first = (messages || []).find((m) => m.seq > lastSeen && !isMine(m));
+  return first ? first.seq : null;
+}
+function atBottom(el, slack = 80) {
+  return !!el && el.scrollHeight - el.scrollTop - el.clientHeight <= slack;
+}
+function onNewRows(unseen, added, { bottom, mine }) {
+  if (added <= 0) return { follow: false, unseen };
+  if (bottom || mine) return { follow: true, unseen: 0 };
+  return { follow: false, unseen: unseen + added };
+}
+function mentionOptions(room, leads, query, botLine2 = () => "") {
+  const q = String(query || "").toLowerCase();
+  const bots = (room?.bots || []).map((b) => {
+    const handle = leads?.get?.(b.lead_id)?.handle || b.name;
+    return { key: b.lead_id, kind: "bot", label: b.name, sub: botLine2(b), insert: handle };
+  });
+  const people = (room?.people || []).filter((p) => !p.you && p.name).map((p) => ({
+    key: p.id,
+    kind: "person",
+    label: p.name[0].toUpperCase() + p.name.slice(1),
+    sub: "Person",
+    insert: p.name
+  }));
+  return [...bots, ...people].filter((o) => !q || o.label.toLowerCase().startsWith(q) || o.insert.toLowerCase().startsWith(q));
+}
+function mentionQuery(text) {
+  const m = String(text || "").match(/(?:^|\s)@([\w.-]*)$/);
+  return m ? m[1] : null;
+}
+function moveIndex(i, n, key) {
+  if (!n) return 0;
+  if (key === "ArrowDown") return (i + 1) % n;
+  if (key === "ArrowUp") return (i - 1 + n) % n;
+  return i;
 }
 const ART = /^art_[0-9a-f]{32}$/;
 const DEFAULT_WEB = "https://space.kiro.aws.dev";
@@ -3969,7 +4060,7 @@ function Rooms({ v, api, reload }) {
     /* @__PURE__ */ jsx("main", { className: "tms-main", children: making || blank ? /* @__PURE__ */ jsx(MakeRoom, { v, busy, act, api, onMade: (id) => {
       setCurrent(id);
       setMaking(false);
-    } }) : room ? /* @__PURE__ */ jsx(RoomView, { room, v, state, leads, bots, api, act, busy }, room.id) : /* @__PURE__ */ jsx("div", { className: "tm-empty", children: rooms.length ? "Pick a room." : "Press Join to enter the room." }) })
+    } }) : room ? /* @__PURE__ */ jsx(RoomView, { room, v, state, leads, bots, api, act, busy, poll }, room.id) : /* @__PURE__ */ jsx("div", { className: "tm-empty", children: rooms.length ? "Pick a room." : "Press Join to enter the room." }) })
   ] });
 }
 function StepNum({ n, done }) {
@@ -4201,10 +4292,30 @@ function Name({ who }) {
     who.you && /* @__PURE__ */ jsx("span", { className: "tms-owner", children: "(you)" })
   ] });
 }
-function RoomView({ room, v, state, leads, bots, api, act, busy }) {
+const SEND_TIMEOUT_MS = 12e3;
+function RoomView({ room, v, state, leads, bots, api, act, busy, poll }) {
   const s = steps(room);
   const folded = useMemo(() => foldChannel(state?.entries?.[room.id] || []), [state, room.id]);
   const [showSetup, setShowSetup] = useState(false);
+  const [pending, setPending] = useState([]);
+  const shown = useMemo(() => visiblePending(pending, folded.messages), [pending, folded]);
+  const send = useCallback(async (body, failed) => {
+    const client_id = draftId(failed, body.text);
+    const lastSeq = folded.messages.at(-1)?.seq || 0;
+    setPending((p) => [...rollback(p, client_id), { client_id, text: body.text, ts: Date.now() / 1e3, afterSeq: lastSeq }]);
+    const ctl = new AbortController();
+    const timer = setTimeout(() => ctl.abort(), SEND_TIMEOUT_MS);
+    try {
+      await api.post(`${BASE}/messages`, { ...body, client_id }, { signal: ctl.signal });
+      poll?.(true);
+      return { ok: true };
+    } catch (e) {
+      setPending((p) => rollback(p, client_id));
+      return { ok: false, client_id, why: sendError(ctl.signal.aborted ? { timeout: true } : e, errorText) };
+    } finally {
+      clearTimeout(timer);
+    }
+  }, [api, folded, poll]);
   const setup = room.host && (!s.all || showSetup);
   return /* @__PURE__ */ jsxs("div", { className: "tms-room-grid", children: [
     /* @__PURE__ */ jsxs("section", { className: "tms-center", children: [
@@ -4233,16 +4344,26 @@ function RoomView({ room, v, state, leads, bots, api, act, busy }) {
         /* @__PURE__ */ jsx(BotsStep, { room, bots, busy, act, api, done: s.done[2], now: s.next === 2 }),
         s.all && /* @__PURE__ */ jsx(Btn, { onClick: () => setShowSetup(false), children: "Done" })
       ] }),
-      /* @__PURE__ */ jsx(Messages, { folded, room, leads, people: v.people, serverNow: v.now, web: v.ks_web }),
+      /* @__PURE__ */ jsx(
+        Messages,
+        {
+          folded,
+          room,
+          leads,
+          people: v.people,
+          serverNow: v.now,
+          web: v.ks_web,
+          pending: shown
+        }
+      ),
       /* @__PURE__ */ jsx(LiveLines, { room }),
       /* @__PURE__ */ jsx(
         Composer,
         {
           room,
           leads,
-          busy,
           disabled: room.state === "removed" || room.state === "joining",
-          onSend: (body) => act(() => api.post(`${BASE}/messages`, body))
+          onSend: send
         }
       )
     ] }),
@@ -4260,12 +4381,6 @@ function roomNames(room, leads) {
     out.add(p.name.toLowerCase());
   }
   return out;
-}
-function Inline({ text, names }) {
-  return /* @__PURE__ */ jsx(Fragment, { children: inline(text, names).map((p, i) => p.t === "code" ? /* @__PURE__ */ jsx("code", { className: "tms-code", children: p.v }, i) : p.t === "bold" ? /* @__PURE__ */ jsx("b", { children: p.v }, i) : p.t === "mention" ? /* @__PURE__ */ jsx("span", { className: "tm-mention", children: p.v }, i) : /* @__PURE__ */ jsx("span", { children: p.v }, i)) });
-}
-function Rich({ text, names }) {
-  return /* @__PURE__ */ jsx(Fragment, { children: blocks(text).map((b, i) => b.type === "code" ? /* @__PURE__ */ jsx("pre", { className: "tms-pre", "data-lang": b.lang || void 0, children: /* @__PURE__ */ jsx("code", { children: b.text }) }, i) : b.type === "list" ? b.ordered ? /* @__PURE__ */ jsx("ol", { className: "tms-list", children: b.items.map((t, j) => /* @__PURE__ */ jsx("li", { children: /* @__PURE__ */ jsx(Inline, { text: t, names }) }, j)) }, i) : /* @__PURE__ */ jsx("ul", { className: "tms-list", children: b.items.map((t, j) => /* @__PURE__ */ jsx("li", { children: /* @__PURE__ */ jsx(Inline, { text: t, names }) }, j)) }, i) : /* @__PURE__ */ jsx("p", { className: "tms-p", children: /* @__PURE__ */ jsx(Inline, { text: b.text, names }) }, i)) });
 }
 function Text({ text, names }) {
   const [open, setOpen] = useState(false);
@@ -4348,8 +4463,22 @@ function TaskResult({ m, names, web, mine }) {
     m.files?.length > 0 && /* @__PURE__ */ jsx(FileCard, { files: m.files, web, mine })
   ] });
 }
-function Messages({ folded, room, leads, people, serverNow, web }) {
+const SEEN_KEY = "kirocrew.team-mode.seen.";
+function Messages({ folded, room, leads, people, serverNow, web, pending }) {
   const ref = useRef(null);
+  const [lastSeen] = useState(() => {
+    const n = Number(localStorage.getItem(SEEN_KEY + room.id));
+    return Number.isFinite(n) && n > 0 ? n : null;
+  });
+  const divider = useMemo(() => dividerSeq(folded.main, lastSeen, (m) => m.by === "owner"), [folded, lastSeen]);
+  const bottom = useRef(true);
+  const [unseen, setUnseen] = useState(0);
+  const toBottom = () => {
+    const el = ref.current;
+    if (el) el.scrollTop = el.scrollHeight;
+    bottom.current = true;
+    setUnseen(0);
+  };
   const names = useMemo(() => roomNames(room, leads), [room, leads]);
   const { cards, hidden } = useMemo(() => taskCards(folded), [folded]);
   const nowOf = (id) => room.bots.find((b) => b.lead_id === id)?.now;
@@ -4358,77 +4487,172 @@ function Messages({ folded, room, leads, people, serverNow, web }) {
     for (const s of sleepLines(room.bots, serverNow)) out.push({ ts: s.ts, s });
     return out.sort((a, b) => a.ts - b.ts);
   }, [folded, hidden, room.bots, serverNow]);
-  const count = items.length;
-  useEffect(() => {
+  const count = items.length + pending.length;
+  const prev = useRef(null);
+  useLayoutEffect(() => {
     const el = ref.current;
-    if (el) el.scrollTop = el.scrollHeight;
+    if (!el) return;
+    if (prev.current === null) {
+      const line = el.querySelector('[data-testid="tms-new-line"]');
+      if (line) {
+        line.scrollIntoView({ block: "center" });
+        bottom.current = atBottom(el);
+      } else toBottom();
+    } else {
+      const mine = pending.length > prev.current.pending;
+      const d = onNewRows(unseen, count - prev.current.count, { bottom: bottom.current, mine });
+      if (d.follow) toBottom();
+      else if (d.unseen !== unseen) setUnseen(d.unseen);
+    }
+    prev.current = { count, pending: pending.length };
   }, [count]);
-  return /* @__PURE__ */ jsxs("div", { className: "tms-scroll", ref, "data-testid": "tms-messages", children: [
-    count === 0 && /* @__PURE__ */ jsx("div", { className: "tm-empty", children: "No messages yet. Say hi, and type @ to call a Bot." }),
-    items.map(({ m, s }) => {
-      if (s) return /* @__PURE__ */ jsxs("div", { className: "tms-sleep", role: "note", "data-testid": "tms-sleep", children: [
-        s.text,
-        " · ",
-        fmtClock(s.ts)
-      ] }, s.key);
-      const who = speaker(m.by, room, leads, people);
-      if (who.kind === "app" || m.kind === "system" || m.kind === "pause") {
-        return /* @__PURE__ */ jsx(
-          "div",
-          {
-            className: `tms-note ${isWarnNote(m.text) ? "is-warn" : ""} ${isBarRaiser(m.text) ? "is-br" : ""}`,
-            role: "note",
-            "data-testid": "tms-note",
-            children: m.text
-          },
-          m.seq
-        );
-      }
-      const rows = cards.get(m.seq);
-      return /* @__PURE__ */ jsxs("div", { className: `tms-msg is-${who.kind}`, "data-testid": "tms-msg", "data-kind": who.kind, children: [
-        /* @__PURE__ */ jsx(Avatar, { who, now: who.kind === "bot" ? nowOf(m.by) : void 0 }),
+  const newest = folded.main.at(-1)?.seq || 0;
+  useEffect(() => {
+    if (bottom.current && newest) try {
+      localStorage.setItem(SEEN_KEY + room.id, String(newest));
+    } catch {
+    }
+  }, [newest, unseen, room.id]);
+  const onScroll = () => {
+    bottom.current = atBottom(ref.current);
+    if (bottom.current && unseen) setUnseen(0);
+  };
+  return /* @__PURE__ */ jsxs("div", { className: "tms-scroll-wrap", children: [
+    /* @__PURE__ */ jsxs("div", { className: "tms-scroll", ref, "data-testid": "tms-messages", onScroll, children: [
+      count === 0 && /* @__PURE__ */ jsx("div", { className: "tm-empty", children: "No messages yet. Say hi, and type @ to call a Bot." }),
+      items.map(({ m, s }) => {
+        if (s) return /* @__PURE__ */ jsxs("div", { className: "tms-sleep", role: "note", "data-testid": "tms-sleep", children: [
+          s.text,
+          " · ",
+          fmtClock(s.ts)
+        ] }, s.key);
+        const line = m.seq === divider && /* @__PURE__ */ jsx("div", { className: "tms-new-line", "data-testid": "tms-new-line", role: "separator", children: /* @__PURE__ */ jsx("span", { children: "New messages" }) }, `new-${m.seq}`);
+        if (line) return [line, /* @__PURE__ */ jsx(MessageRow, { m, room, leads, people, names, cards, nowOf, web }, m.seq)];
+        return /* @__PURE__ */ jsx(MessageRow, { m, room, leads, people, names, cards, nowOf, web }, m.seq);
+      }),
+      pending.map((p) => /* @__PURE__ */ jsxs("div", { className: "tms-msg is-person is-pending", "data-testid": "tms-pending", "data-client-id": p.client_id, children: [
+        /* @__PURE__ */ jsx(Avatar, { who: { kind: "person", you: true } }),
         /* @__PURE__ */ jsxs("div", { className: "tms-msg-body", children: [
           /* @__PURE__ */ jsxs("div", { className: "tms-msg-head", children: [
-            /* @__PURE__ */ jsx(Name, { who }),
-            /* @__PURE__ */ jsx("span", { className: "tms-time", children: fmtClock(m.ts) }),
-            rows && /* @__PURE__ */ jsx("span", { className: "tms-pill", children: "Task" })
+            /* @__PURE__ */ jsx(Name, { who: speaker("owner", room) }),
+            /* @__PURE__ */ jsx("span", { className: "tms-time", children: "Sending…" })
           ] }),
-          rows ? /* @__PURE__ */ jsx(TaskCard, { m, rows, room, leads, people, names, nowOf, web }) : /* @__PURE__ */ jsx("div", { className: "tms-bubble", children: /* @__PURE__ */ jsx(Text, { text: m.text, names }) }),
-          !rows && m.files?.length > 0 && /* @__PURE__ */ jsx(FileCard, { files: m.files, web, mine: who.mine !== false })
+          /* @__PURE__ */ jsx("div", { className: "tms-bubble", children: /* @__PURE__ */ jsx(Text, { text: p.text, names }) })
         ] })
-      ] }, m.seq);
-    })
+      ] }, p.client_id))
+    ] }),
+    unseen > 0 && /* @__PURE__ */ jsxs("button", { type: "button", className: "tms-jump", onClick: toBottom, "data-testid": "tms-jump", children: [
+      /* @__PURE__ */ jsx(ArrowDown, { size: 14 }),
+      unseen,
+      " new ",
+      unseen === 1 ? "message" : "messages"
+    ] })
   ] });
 }
-function Composer({ room, leads, busy, disabled, onSend }) {
+function MessageRow({ m, room, leads, people, names, cards, nowOf, web }) {
+  const who = speaker(m.by, room, leads, people);
+  if (who.kind === "app" || m.kind === "system" || m.kind === "pause") {
+    return /* @__PURE__ */ jsx(
+      "div",
+      {
+        className: `tms-note ${isWarnNote(m.text) ? "is-warn" : ""} ${isBarRaiser(m.text) ? "is-br" : ""}`,
+        role: "note",
+        "data-testid": "tms-note",
+        children: m.text
+      }
+    );
+  }
+  const rows = cards.get(m.seq);
+  return /* @__PURE__ */ jsxs("div", { className: `tms-msg is-${who.kind}`, "data-testid": "tms-msg", "data-kind": who.kind, children: [
+    /* @__PURE__ */ jsx(Avatar, { who, now: who.kind === "bot" ? nowOf(m.by) : void 0 }),
+    /* @__PURE__ */ jsxs("div", { className: "tms-msg-body", children: [
+      /* @__PURE__ */ jsxs("div", { className: "tms-msg-head", children: [
+        /* @__PURE__ */ jsx(Name, { who }),
+        /* @__PURE__ */ jsx("span", { className: "tms-time", children: fmtClock(m.ts) }),
+        rows && /* @__PURE__ */ jsx("span", { className: "tms-pill", children: "Task" })
+      ] }),
+      rows ? /* @__PURE__ */ jsx(TaskCard, { m, rows, room, leads, people, names, nowOf, web }) : /* @__PURE__ */ jsx("div", { className: "tms-bubble", children: /* @__PURE__ */ jsx(Text, { text: m.text, names }) }),
+      !rows && m.files?.length > 0 && /* @__PURE__ */ jsx(FileCard, { files: m.files, web, mine: who.mine !== false })
+    ] })
+  ] });
+}
+function Composer({ room, leads, disabled, onSend }) {
   const [text, setText] = useState("");
-  const [pop, setPop] = useState(false);
+  const [shut, setShut] = useState(false);
+  const [hi, setHi] = useState(0);
+  const [failed, setFailed] = useState(null);
   const ta = useRef(null);
-  const handles = room.bots.map((b) => ({ ...b, handle: leads.get(b.lead_id)?.handle || b.name }));
-  const pick = (h) => {
-    setText((t) => `${t.replace(/@[\w.-]*$/, "")}@${h} `);
-    setPop(false);
+  const q = mentionQuery(text);
+  const options = q === null || shut ? [] : mentionOptions(room, leads, q, botLine);
+  const pick = (o) => {
+    setText((t) => `${t.replace(/@[\w.-]*$/, "")}@${o.insert} `);
+    setShut(false);
+    setHi(0);
     ta.current?.focus();
   };
   const send = async () => {
     const body = text.trim();
     if (!body || disabled) return;
     const mentions = roomMentions(body, room.bots, leads);
-    const ok = await onSend({ channel_id: room.id, thread: "main", text: body, mentions, cc: [], everyone: false });
-    if (ok) setText("");
+    setText("");
+    const r = await onSend({ channel_id: room.id, thread: "main", text: body, mentions, cc: [], everyone: false }, failed);
+    if (r.ok) {
+      setFailed(null);
+      return;
+    }
+    setFailed({ client_id: r.client_id, text: body, why: r.why });
+    setText((t) => t || body);
+  };
+  const onKey = (e) => {
+    if (e.nativeEvent.isComposing) return;
+    if (options.length && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
+      e.preventDefault();
+      setHi((i) => moveIndex(i, options.length, e.key));
+      return;
+    }
+    if (options.length && (e.key === "Enter" || e.key === "Tab") && !e.shiftKey) {
+      e.preventDefault();
+      pick(options[Math.min(hi, options.length - 1)]);
+      return;
+    }
+    if (options.length && e.key === "Escape") {
+      e.preventDefault();
+      setShut(true);
+      return;
+    }
+    if (e.key === "Enter" && !e.shiftKey) {
+      e.preventDefault();
+      send();
+    }
   };
   return /* @__PURE__ */ jsxs("div", { className: "tms-composer", children: [
-    pop && handles.length > 0 && /* @__PURE__ */ jsx("div", { className: "tms-pop", role: "listbox", "aria-label": "Call a Bot", children: handles.map((b) => /* @__PURE__ */ jsxs("button", { role: "option", className: "tms-pop-item", onMouseDown: (e) => {
-      e.preventDefault();
-      pick(b.handle);
-    }, children: [
-      /* @__PURE__ */ jsx("span", { className: "tms-av is-bot sm", children: /* @__PURE__ */ jsx(Bot, { size: 13 }) }),
-      /* @__PURE__ */ jsx("b", { children: b.name }),
-      /* @__PURE__ */ jsxs("span", { className: "tms-owner", children: [
-        "· ",
-        botLine(b)
-      ] })
-    ] }, b.lead_id)) }),
+    options.length > 0 && /* @__PURE__ */ jsx("div", { className: "tms-pop", role: "listbox", "aria-label": "Mention someone", "data-testid": "tms-pop", children: options.map((o, i) => /* @__PURE__ */ jsxs(
+      "button",
+      {
+        role: "option",
+        "aria-selected": i === hi,
+        className: `tms-pop-item ${i === hi ? "is-hi" : ""}`,
+        onMouseEnter: () => setHi(i),
+        onMouseDown: (e) => {
+          e.preventDefault();
+          pick(o);
+        },
+        "data-kind": o.kind,
+        children: [
+          o.kind === "bot" ? /* @__PURE__ */ jsx("span", { className: "tms-av is-bot sm", children: /* @__PURE__ */ jsx(Bot, { size: 13 }) }) : /* @__PURE__ */ jsx("span", { className: "tms-av is-person sm", children: /* @__PURE__ */ jsx(User, { size: 13 }) }),
+          /* @__PURE__ */ jsx("b", { children: o.label }),
+          /* @__PURE__ */ jsxs("span", { className: "tms-owner", children: [
+            "· ",
+            o.sub
+          ] })
+        ]
+      },
+      o.key
+    )) }),
+    failed && text === failed.text && /* @__PURE__ */ jsxs("div", { className: "tms-send-err", role: "alert", "data-testid": "tms-send-err", children: [
+      "Not sent: ",
+      failed.why
+    ] }),
     /* @__PURE__ */ jsxs("div", { className: "tms-composer-box", children: [
       /* @__PURE__ */ jsx(
         "textarea",
@@ -4437,23 +4661,18 @@ function Composer({ room, leads, busy, disabled, onSend }) {
           className: "tm-textarea",
           rows: 1,
           value: text,
-          disabled: disabled || busy,
+          disabled,
           "aria-label": "Message",
-          placeholder: "Say something. Type @ to call a Bot.",
+          placeholder: "Say something. Type @ to mention someone.",
           onChange: (e) => {
             setText(e.target.value);
-            setPop(/(^|\s)@[\w.-]*$/.test(e.target.value));
+            setShut(false);
+            setHi(0);
           },
-          onKeyDown: (e) => {
-            if (e.nativeEvent.isComposing) return;
-            if (e.key === "Enter" && !e.shiftKey) {
-              e.preventDefault();
-              send();
-            }
-          }
+          onKeyDown: onKey
         }
       ),
-      /* @__PURE__ */ jsx("button", { className: "tm-send", onClick: send, disabled: disabled || busy || !text.trim(), "aria-label": "Send", children: /* @__PURE__ */ jsx(ArrowUp, { size: 16 }) })
+      /* @__PURE__ */ jsx("button", { className: "tm-send", onClick: send, disabled: disabled || !text.trim(), "aria-label": "Send", children: /* @__PURE__ */ jsx(ArrowUp, { size: 16 }) })
     ] })
   ] });
 }
