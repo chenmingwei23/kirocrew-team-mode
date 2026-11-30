@@ -177,8 +177,13 @@ def bot_now(root: Path, lead_id: str, room: str, now: float | None = None,
     b = _busy.get(str(lead.get("bot", "")).strip().lower()) or {}
     fresh = b and now - b["ts"] < BUSY_STALE_SECS
     if wake is not None and now - wake["ts"] < ACTIVE_SECS and (skip is None or wake["ts"] >= skip["ts"]):
+        t = last_tool(root, lead_id)
+        if posted >= wake["ts"] and posted >= t.get("ts", 0) - 1:
+            # it answered here and has called nothing since: its turn may still be closing,
+            # but for the room the job is done
+            return {"state": "done", "tool": "", "why": "", "since": posted} \
+                if now - posted < DONE_SECS else idle
         if fresh and b["busy"]:
-            t = last_tool(root, lead_id)
             if t and now - t.get("ts", 0) < TOOL_SECS and t.get("ts", 0) >= wake["ts"]:
                 return {"state": "tool", "tool": t["tool"], "why": "", "since": t["ts"]}
             return {"state": "working", "tool": "", "why": "", "since": max(b["since"], wake["ts"])}
