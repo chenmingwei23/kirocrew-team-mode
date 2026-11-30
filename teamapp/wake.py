@@ -819,6 +819,11 @@ async def run_loop(ctx: Any, root: Path, stop: asyncio.Event, interval: float = 
         except Exception:  # noqa: BLE001 - keep the loop alive; the next tick retries
             log.exception("team-mode: wake tick failed")
         try:
+            from . import activity
+            await activity.poll(ctx, root)  # busy/idle of Bots woken lately, for the room's live line
+        except Exception:  # noqa: BLE001 - a status read must not stop the wakes
+            log.exception("team-mode: activity poll failed")
+        try:
             await asyncio.wait_for(stop.wait(), interval)
         except asyncio.TimeoutError:
             pass

@@ -22,7 +22,7 @@ from pathlib import Path
 APP_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(APP_ROOT))
 
-from teamapp import conclusions, features, files, fold, identity, ledger, limits, meeting, memo, offswitch, send, wake  # noqa: E402
+from teamapp import activity, conclusions, features, files, fold, identity, ledger, limits, meeting, memo, offswitch, send, wake  # noqa: E402
 
 PROTOCOL_VERSION = "2024-11-05"
 ROOT = Path(sys.argv[1]) if len(sys.argv) > 1 and __name__ == "__main__" else APP_ROOT / "data" / "ledger"
@@ -334,6 +334,7 @@ def call(name: str, args: dict, root: Path = None) -> dict:
         out["ids_rule"] = NO_IDS_RULE
         return out
     me = _caller(root)
+    activity.note_tool(root, me, name)  # the room shows "Sage is using team_send…"
     if name == "team_directory":
         return {"leads": [{"lead_id": l["lead_id"], "handle": l["handle"], "kind": l["kind"],
                            "project": l.get("project", "")}

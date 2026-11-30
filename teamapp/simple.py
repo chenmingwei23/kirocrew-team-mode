@@ -22,7 +22,7 @@ import time
 from pathlib import Path
 from typing import Any
 
-from . import crossowner, files, fold, identity, ledger, memo, peer, pipe_kirospace, room_rules, send
+from . import activity, crossowner, files, fold, identity, ledger, limits, memo, peer, pipe_kirospace, room_rules, send
 
 SCAN_SECS = 10.0
 INVITE = "invite"
@@ -179,6 +179,7 @@ def view(root: Path) -> dict:
             people.append({"id": f"peer:{joined['hub']}", "name": joined.get("hub_name", ""), "you": False,
                            "host": True})
         bots = []
+        ch_rows = ledger.read(root, fold.channel_file(cid))
         for lid in ch["members"]:
             lead = leads.get(lid)
             if not lead or not lead.get("active", True):
@@ -188,7 +189,9 @@ def view(root: Path) -> dict:
             bots.append({"lead_id": lid, "name": _bot_name(lead, owner),
                          "owner": owner or ("Guest" if remote else "You"),
                          "owner_id": f"peer:{lead['peer']}" if remote else fold.OWNER, "mine": not remote,
-                         "not_woken": [] if remote else _not_woken(root, lid, cid)})
+                         "not_woken": [] if remote else _not_woken(root, lid, cid),
+                         "now": activity.remote_now(cid, lid) if remote
+                         else activity.bot_now(root, lid, cid, channel_rows=ch_rows)})
         invited = []
         if is_host:
             for inv in st["invites"].values():
@@ -203,7 +206,25 @@ def view(root: Path) -> dict:
     _kick_scan({d for r, d in st["docs"].items() if r in st["hosted"] or peer.mirror_open(st, r)})
     return {"name": me_name, "ks_ready": pipe_kirospace.find_ks() is not None,
             "ks_user": _scan["whoami"], "ks_web": _scan.get("web", ""), "rooms": rooms, "invites": invites_for_me(root, st),
-            "people": {f"peer:{p}": n for p, n in names.items()}}
+            "people": {f"peer:{p}": n for p, n in names.items()}, "budget": budget_today(root),
+            "now": time.time()}
+
+
+def budget_today(root: Path, now: float | None = None) -> dict:
+    """Tokens this gateway's Bots spent since local midnight, and what the one budget has
+    left: ``{today, used, cap, left}`` (estimates, the same ones ``limits`` stops on).
+    shortcut: the budget is one per gateway, not per room, so every room shows the same
+    numbers; split it when charges carry a room."""
+    now = time.time() if now is None else now
+    lt = time.localtime(now)
+    midnight = time.mktime((lt.tm_year, lt.tm_mon, lt.tm_mday, 0, 0, 0, 0, 0, -1))
+    rows = limits._control(root)
+    today = sum(int(r["data"].get("n", 0)) for r in rows if r["type"] == "budget/charged"
+                and r["data"].get("kind") == "tokens" and r["ts"] >= midnight)
+    u = limits.usage(root, now, rows)
+    cap = u["caps"]["total_tokens_est"]
+    used = u["totals"]["tokens"]
+    return {"today": today, "used": used, "cap": cap, "left": max(0, cap - used)}
 
 
 # --------------------------------------------------------------------------- actions
