@@ -49,6 +49,16 @@ def test_woken_working_tool_done(tmp_path):
     assert activity.bot_now(root, sage, room, t + 40 + activity.DONE_SECS + 1)["state"] == "idle"
 
 
+def test_a_post_after_the_wake_is_done(tmp_path):
+    root = tmp_path / "ledger"
+    sage = identity.register_bot(root, "sage", "member-sage")
+    room = send.open_group(root, fold.OWNER, "Bake sale", [sage])["channel_id"]
+    t = __import__("time").time()
+    _wake(root, sage, room, t - 5)
+    send.post(root, sage, channel_id=room, text="Here it is")  # written as lead:L-...
+    assert activity.bot_now(root, sage, room, t + 1)["state"] == "done"
+
+
 def test_skipped_shows_why_and_only_in_its_room(tmp_path):
     root = tmp_path / "ledger"
     sage = identity.register_bot(root, "sage", "member-sage")

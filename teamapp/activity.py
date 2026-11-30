@@ -172,8 +172,8 @@ def bot_now(root: Path, lead_id: str, room: str, now: float | None = None,
             break
     if channel_rows is None:
         channel_rows = ledger.read(root, fold.channel_file(room))
-    posted = max((r["ts"] for r in channel_rows if r["type"] == "message/posted" and r["by"] == lead_id),
-                 default=0.0)
+    posted = max((r["ts"] for r in channel_rows
+                  if r["type"] == "message/posted" and fold.actor(r["by"]) == lead_id), default=0.0)
     b = _busy.get(str(lead.get("bot", "")).strip().lower()) or {}
     fresh = b and now - b["ts"] < BUSY_STALE_SECS
     if wake is not None and now - wake["ts"] < ACTIVE_SECS and (skip is None or wake["ts"] >= skip["ts"]):
