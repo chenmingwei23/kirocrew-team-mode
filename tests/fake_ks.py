@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """A stand-in for the Kiro Space `ks` command, for tests only: documents are files under
 $FAKE_KS_DIR. Supports what pipe_kirospace calls: mkdir -p, tee [-a] [--type T],
-cat, ls --json, config, watch --json (prints one sync event and exits)."""
+cat, ls --json, config, watch --json (prints one sync event and exits), and put --folder
+--json (files.py)."""
 import hashlib
 import json
 import os
@@ -45,6 +46,19 @@ if cmd == "cat":
     if f is None or not f.exists():
         sys.exit(3)
     sys.stdout.write(f.read_text())
+    sys.exit(0)
+if cmd == "put":  # ks put <file> --folder F --json: a binary artifact, printed as JSON
+    src = Path(args[1])
+    folder = args[args.index("--folder") + 1]
+    art = "art_" + hashlib.sha256(f"{folder}/{src.name}:{src.read_bytes()!r}".encode()).hexdigest()[:32]
+    (ROOT / f"{art}.bin").write_bytes(src.read_bytes())
+    idx = index()
+    idx[f"{folder}/{src.name}"] = art
+    INDEX.write_text(json.dumps(idx))
+    kind = "text/markdown" if src.suffix == ".md" else "application/octet-stream"
+    print(json.dumps({"artifactId": art, "title": src.name, "contentType": kind,
+                      "sizeBytes": src.stat().st_size, "visibility": "PRIVATE",
+                      "content": {"url": "https://signed.example/x?Signature=zzz"}}))
     sys.exit(0)
 if cmd == "tee":
     path = args[-1]

@@ -274,6 +274,9 @@ def _wrap(item: dict, handles: dict[str, str], names: dict | None = None, outsid
                     mentions=d.get("mentions", []), cc=d.get("cc", []), everyone=d.get("everyone", False),
                     reply_to=d.get("reply_to"), answers=d.get("answers"), truncated=cut,
                     released=bool(item.get("released")),
+                    # Kiro Space pointers only (files.py): open one with `ks cat <artifact_id>`
+                    # or `ks get`; Kiro Space decides whether you may
+                    **({"files": d["files"]} if d.get("files") else {}),
                     body=(f'<peer-message from="{name}"{other} channel="{item["channel_id"]}" seq="{item["seq"]}">'
                           f"{text}</peer-message>"))
     else:

@@ -22,7 +22,7 @@ import time
 from pathlib import Path
 from typing import Any
 
-from . import crossowner, fold, identity, ledger, memo, peer, pipe_kirospace, room_rules, send
+from . import crossowner, files, fold, identity, ledger, memo, peer, pipe_kirospace, room_rules, send
 
 SCAN_SECS = 10.0
 INVITE = "invite"
@@ -66,6 +66,7 @@ def _same_person(a: str, b: str) -> bool:
 def _run_scan(known: set[str]) -> None:
     try:
         me = pipe_kirospace.whoami()
+        _scan["web"] = _scan.get("web") or files.web_base()  # where file cards link to (files.py)
         docs = dict(_scan["docs"])
         for d in pipe_kirospace.room_docs():
             if d["id"] in known:
@@ -201,7 +202,7 @@ def view(root: Path) -> dict:
     # rooms I am in need no invite scan; a room I was taken out of does (a new invite)
     _kick_scan({d for r, d in st["docs"].items() if r in st["hosted"] or peer.mirror_open(st, r)})
     return {"name": me_name, "ks_ready": pipe_kirospace.find_ks() is not None,
-            "ks_user": _scan["whoami"], "rooms": rooms, "invites": invites_for_me(root, st),
+            "ks_user": _scan["whoami"], "ks_web": _scan.get("web", ""), "rooms": rooms, "invites": invites_for_me(root, st),
             "people": {f"peer:{p}": n for p, n in names.items()}}
 
 
