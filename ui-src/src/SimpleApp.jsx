@@ -368,7 +368,11 @@ function TaskCard({ m, rows, room, leads, people, names, nowOf }) {
               <span className="tms-task-who"><b>{from.kind === 'bot' ? from.name : cap(from.name)}</b><ArrowRight size={13} aria-label="to" />
                 <Avatar who={to} now={nowOf(r.to)} /><b>{to.name}</b>{to.kind === 'bot' && <span className="tms-owner">· {botLine(to)}</span>}</span>
               <span className="tm-spacer" />
-              <span className={`tms-state ${r.tone}`} data-testid="tms-task-state">{r.label}</span>
+              {(() => {
+                // an @ nobody has taken yet, while its Bot is already at work, reads "In progress"
+                const live = r.state === 'open' && dotState(nowOf(r.to)) === 'working'
+                return <span className={`tms-state ${live ? 'is-work' : r.tone}`} data-testid="tms-task-state">{live ? 'In progress' : r.label}</span>
+              })()}
             </div>
             {r.take && r.state !== 'closed' && r.take.text && <div className="tms-task-take">{to.name}: {summary(r.take.text, 140).text}</div>}
             {r.reason && (r.state === 'declined' || r.state === 'unanswered') && <div className="tms-task-take">{r.reason}</div>}

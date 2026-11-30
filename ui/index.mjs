@@ -4223,7 +4223,10 @@ function TaskCard({ m, rows, room, leads, people, names, nowOf }) {
             ] })
           ] }),
           /* @__PURE__ */ jsx("span", { className: "tm-spacer" }),
-          /* @__PURE__ */ jsx("span", { className: `tms-state ${r.tone}`, "data-testid": "tms-task-state", children: r.label })
+          (() => {
+            const live = r.state === "open" && dotState(nowOf(r.to)) === "working";
+            return /* @__PURE__ */ jsx("span", { className: `tms-state ${live ? "is-work" : r.tone}`, "data-testid": "tms-task-state", children: live ? "In progress" : r.label });
+          })()
         ] }),
         r.take && r.state !== "closed" && r.take.text && /* @__PURE__ */ jsxs("div", { className: "tms-task-take", children: [
           to.name,
