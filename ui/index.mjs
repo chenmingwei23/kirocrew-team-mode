@@ -2,7 +2,7 @@ import { jsxs, jsx, Fragment } from "react/jsx-runtime";
 import { useMemo, useState, useCallback, useEffect, useRef, Fragment as Fragment$1 } from "react";
 import { useAppApi, useNotify, useChatLauncher, useNavigate } from "@kirocrew/app-sdk";
 import { Input, Badge, Btn, Modal } from "@kirocrew/app-sdk/ui";
-import { Radar, ChevronRight, Users, KeyRound, UserPlus, LogOut, Link2, Copy, Check, UserMinus, ShieldCheck, ShieldAlert, MessagesSquare, Inbox, Network, ScrollText, Hourglass, Play, CircleStop, TriangleAlert, MessageSquare, Sparkles, ClipboardList, ListChecks, Table2, Plus, ArrowRight, Hash, Lock, Archive, AtSign, Megaphone, ArrowUp, Gavel, X, NotebookText, Gauge, Moon, SlidersHorizontal, Cpu, FolderKanban, Minus, Bot, ChevronsUpDown, ChevronsDownUp, Maximize2, Vote, ExternalLink, User } from "lucide-react";
+import { Radar, ChevronRight, Users, KeyRound, UserPlus, LogOut, Link2, Copy, Check, UserMinus, ShieldCheck, ShieldAlert, MessagesSquare, Inbox, Network, ScrollText, Hourglass, Play, CircleStop, TriangleAlert, MessageSquare, Sparkles, ClipboardList, ListChecks, Table2, Plus, ArrowRight, Hash, Lock, Archive, AtSign, Megaphone, ArrowUp, Gavel, X, NotebookText, Gauge, Moon, SlidersHorizontal, Cpu, FolderKanban, Minus, Bot, ChevronsUpDown, ChevronsDownUp, Maximize2, Vote, Pin, FileText, ExternalLink, User, ChevronUp, ChevronDown } from "lucide-react";
 import { l as leadForBot, s as shortHandle, a as actorId, O as OWNER$2, f as fmtClock, b as leadKind, c as leadIndex, d as css, e as activeLeadCount, m as mergeState, u as useBots, g as foldChannel, t as teamLeadIds, h as allRelays, i as ledgerRows, j as channelName, M as MEETING_STATE, p as parseOwnerMentions, k as meetingRows, n as OWNER_NAME, r as reasonLabel, o as threadLabel, q as limitRows, v as fmtTokens, w as modelRows, I as INTENT_LABEL, x as errText, y as impactLines, z as removeFromTeam, A as teamTree, B as rosterLeadSource, C as loadExpanded, D as visibleTree, E as expandAllKeys, F as layoutTree, G as fitZoom, H as BOTS_PAGE, Z as ZOOM_MIN, J as ZOOM_MAX, K as addCheck, L as threadForRoot, N as OUTCOME, P as readableIds, Q as caseStatus, R as CASE_ACTION, S as PERSON_CLASS, T as evidenceParts, U as limitsBody, V as cardOpen, W as cardRows, X as cardVoidText, Y as saveExpanded, _ as roleCardFields, $ as countWorkers, a0 as addBody, a1 as addBotError, a2 as splitMentions, a3 as openGrants, a4 as cardAnswerBody, a5 as clampZoom, a6 as CHAT_TOOLS, a7 as chatToolsSwitch, a8 as chatToolsBody } from "./useBots.mjs";
 const STATUS = {
   waiting_you: { rank: 0, label: "Waiting on you", tone: "is-err" },
@@ -330,7 +330,7 @@ function LeadsNowCard({ state, avatar, onOpen, bots = null }) {
     /* @__PURE__ */ jsx("div", { className: "tm-muted tm-now-foot", children: "Order: waiting on you › @ unanswered › held back › working › no signal. Counted from the ledger by fixed rules." })
   ] });
 }
-const BASE$2 = "/api/apps/team-mode";
+const BASE$3 = "/api/apps/team-mode";
 const REASON = {
   screened: "Withheld: failed content screening",
   bad_signature: "Bad signature",
@@ -341,7 +341,7 @@ const REASON = {
   bad_proof: "Invite proof did not match",
   bad_join: "Join request malformed"
 };
-function reasonOf(e) {
+function reasonOf$1(e) {
   try {
     return JSON.parse(e?.body || "").reason || e?.message;
   } catch {
@@ -353,10 +353,10 @@ function useCross(api) {
   const [error, setError] = useState("");
   const load = useCallback(async () => {
     try {
-      setCross(await api.get(`${BASE$2}/cross`));
+      setCross(await api.get(`${BASE$3}/cross`));
       setError("");
     } catch (e) {
-      setError(reasonOf(e));
+      setError(reasonOf$1(e));
     }
   }, [api]);
   useEffect(() => {
@@ -381,7 +381,7 @@ function CrossOwnerView({ state, leads }) {
       await load();
       return r;
     } catch (e) {
-      notify?.(`Failed: ${reasonOf(e)}`, { type: "error" });
+      notify?.(`Failed: ${reasonOf$1(e)}`, { type: "error" });
       return null;
     } finally {
       setBusy(false);
@@ -453,7 +453,7 @@ function SetupCard({ cross, busy, act, api }) {
         primary: true,
         disabled: busy || !name2,
         "data-testid": "tm-cross-save",
-        onClick: () => act(() => api.post(`${BASE$2}/cross/setup`, { name: name2, channel, ...token ? { token } : {} }), "Saved").then(() => setToken("")),
+        onClick: () => act(() => api.post(`${BASE$3}/cross/setup`, { name: name2, channel, ...token ? { token } : {} }), "Saved").then(() => setToken("")),
         children: "Save"
       }
     )
@@ -482,7 +482,7 @@ function HostCard({ cross, groups, busy, act, api }) {
         {
           disabled: busy || !room || !cross.name,
           "data-testid": "tm-cross-invite",
-          onClick: () => act(() => api.post(`${BASE$2}/cross/invite`, { channel_id: room })).then((r) => {
+          onClick: () => act(() => api.post(`${BASE$3}/cross/invite`, { channel_id: room })).then((r) => {
             if (r) {
               setCode(r.code);
               setDoc(r.doc || "");
@@ -531,11 +531,11 @@ function HostCard({ cross, groups, busy, act, api }) {
             primary: true,
             disabled: busy,
             "data-testid": "tm-cross-admit",
-            onClick: () => act(() => api.post(`${BASE$2}/cross/admit`, { peer: q.peer, room: h.room }), `${q.name}'s Bots joined`),
+            onClick: () => act(() => api.post(`${BASE$3}/cross/admit`, { peer: q.peer, room: h.room }), `${q.name}'s Bots joined`),
             children: "Admit"
           }
         ),
-        /* @__PURE__ */ jsx(Btn, { disabled: busy, onClick: () => act(() => api.post(`${BASE$2}/cross/admit`, { peer: q.peer, room: h.room, approve: false }), "Declined"), children: "Decline" })
+        /* @__PURE__ */ jsx(Btn, { disabled: busy, onClick: () => act(() => api.post(`${BASE$3}/cross/admit`, { peer: q.peer, room: h.room, approve: false }), "Declined"), children: "Decline" })
       ] }, q.peer)),
       h.peers.map((p) => /* @__PURE__ */ jsxs("div", { className: "tm-cross-line", "data-testid": "tm-cross-peer", children: [
         /* @__PURE__ */ jsx(Check, { size: 13 }),
@@ -548,7 +548,7 @@ function HostCard({ cross, groups, busy, act, api }) {
           {
             disabled: busy,
             "data-testid": "tm-cross-remove",
-            onClick: () => act(() => api.post(`${BASE$2}/cross/remove`, { peer: p.peer, room: h.room }), `${p.name} removed`),
+            onClick: () => act(() => api.post(`${BASE$3}/cross/remove`, { peer: p.peer, room: h.room }), `${p.name} removed`),
             children: [
               /* @__PURE__ */ jsx(UserMinus, { size: 13 }),
               "Remove"
@@ -585,7 +585,7 @@ function JoinCard({ cross, bots, busy, act, api }) {
         primary: true,
         disabled: busy || !code || !picked.length || !cross.name,
         "data-testid": "tm-cross-join-send",
-        onClick: () => act(() => api.post(`${BASE$2}/cross/join`, { code: code.trim(), bots: picked }), "Asked to join. The host owner must admit you.").then((r) => {
+        onClick: () => act(() => api.post(`${BASE$3}/cross/join`, { code: code.trim(), bots: picked }), "Asked to join. The host owner must admit you.").then((r) => {
           if (r) {
             setCode("");
             setPicked([]);
@@ -619,7 +619,7 @@ function JoinedCard({ cross, busy, act, api }) {
       ] }),
       " · ",
       /* @__PURE__ */ jsx(Badge, { variant: j.state === "joined" ? j.synced ? "ok" : "warn" : "err", children: j.state === "joined" && !j.synced ? "waiting for the host to admit" : label[j.state] }),
-      j.state === "joined" && /* @__PURE__ */ jsxs(Btn, { disabled: busy, onClick: () => act(() => api.post(`${BASE$2}/cross/rooms/${j.room}/leave`, {}), "Left the group"), children: [
+      j.state === "joined" && /* @__PURE__ */ jsxs(Btn, { disabled: busy, onClick: () => act(() => api.post(`${BASE$3}/cross/rooms/${j.room}/leave`, {}), "Left the group"), children: [
         /* @__PURE__ */ jsx(LogOut, { size: 13 }),
         "Leave"
       ] })
@@ -629,7 +629,7 @@ function JoinedCard({ cross, busy, act, api }) {
 function PendingCard({ cross, busy, act, api }) {
   if (!cross.pending.length) return null;
   const answer = (p, approve, trust) => act(
-    () => api.post(`${BASE$2}/cross/pending/${p.pending_id}/answer`, { approve, trust }),
+    () => api.post(`${BASE$3}/cross/pending/${p.pending_id}/answer`, { approve, trust }),
     approve ? "Let through" : "Declined"
   );
   return /* @__PURE__ */ jsxs("div", { className: "tm-card is-warn", "data-testid": "tm-cross-pending", children: [
@@ -829,7 +829,7 @@ function clickFlips(target, selectedText = "") {
   if (selectedText) return false;
   return !target?.closest?.("a, button, input, textarea, select");
 }
-const BASE$1 = "/api/apps/team-mode";
+const BASE$2 = "/api/apps/team-mode";
 const POLL_MS = 2e3;
 const APPROX = {
   wake: { label: "wake ≤ 60 s", tip: "Approximate: a Bot lead is woken through Kiro Crew and reads its inbox when its current turn ends; an older lead chat is woken by the 60-second script cron it set up itself." },
@@ -872,7 +872,7 @@ function useTeamState() {
     busyRef.current = true;
     try {
       const since = !full && cursorRef.current ? `?since=${encodeURIComponent(cursorRef.current)}` : "";
-      const next = await api.get(`${BASE$1}/state${since}`);
+      const next = await api.get(`${BASE$2}/state${since}`);
       cursorRef.current = next?.cursor ?? null;
       setState((prev) => full ? mergeState(null, next) : mergeState(prev, next));
       setError(null);
@@ -953,10 +953,10 @@ function TeamModePage() {
           /* @__PURE__ */ jsx("span", { className: `tm-dot ${stopped ? "is-stopped" : error ? "is-off" : ""}` }),
           /* @__PURE__ */ jsx("span", { className: "tm-live-text", children: stopped ? "Stopped" : error ? "Backend unreachable" : "Running" })
         ] }),
-        stopped ? /* @__PURE__ */ jsxs("button", { className: "tm-resume", disabled: busy, onClick: () => write(() => api.post(`${BASE$1}/resume`, {}), "Resumed"), children: [
+        stopped ? /* @__PURE__ */ jsxs("button", { className: "tm-resume", disabled: busy, onClick: () => write(() => api.post(`${BASE$2}/resume`, {}), "Resumed"), children: [
           /* @__PURE__ */ jsx(Play, { size: 14 }),
           "Resume"
-        ] }) : /* @__PURE__ */ jsxs("button", { className: "tm-stop", disabled: busy || !state, onClick: () => write(() => api.post(`${BASE$1}/stop`, { reason: "owner" }), "Emergency stop is on"), children: [
+        ] }) : /* @__PURE__ */ jsxs("button", { className: "tm-stop", disabled: busy || !state, onClick: () => write(() => api.post(`${BASE$2}/stop`, { reason: "owner" }), "Emergency stop is on"), children: [
           /* @__PURE__ */ jsx(CircleStop, { size: 15 }),
           "Emergency stop"
         ] })
@@ -1070,7 +1070,7 @@ function ChatView({ state, leads, api, write, busy, focus, onNeeds }) {
             threadId: null,
             disabled: busy || state.stopped || channel.closed,
             stopped: state.stopped,
-            onSend: (body) => write(() => api.post(`${BASE$1}/messages`, body))
+            onSend: (body) => write(() => api.post(`${BASE$2}/messages`, body))
           }
         ),
         closing === channel.id && /* @__PURE__ */ jsx(
@@ -1079,7 +1079,7 @@ function ChatView({ state, leads, api, write, busy, focus, onNeeds }) {
             ch: channel,
             busy,
             onClose: () => setClosing(null),
-            onConfirm: () => write(() => api.post(`${BASE$1}/groups/${encodeURIComponent(channel.id)}/close`, {}), `#${channel.title} closed`).then((ok) => {
+            onConfirm: () => write(() => api.post(`${BASE$2}/groups/${encodeURIComponent(channel.id)}/close`, {}), `#${channel.title} closed`).then((ok) => {
               if (ok) setClosing(null);
             })
           }
@@ -1096,8 +1096,8 @@ function ChatView({ state, leads, api, write, busy, focus, onNeeds }) {
           onClose: () => setMeetingId(null),
           disabled: busy || state.stopped,
           stopped: state.stopped,
-          onSend: (body) => write(() => api.post(`${BASE$1}/messages`, body)),
-          onAdjourn: () => write(() => api.post(`${BASE$1}/meetings/${encodeURIComponent(meeting.meeting_id)}/adjourn`, { reason: "owner" }), "Meeting adjourned")
+          onSend: (body) => write(() => api.post(`${BASE$2}/messages`, body)),
+          onAdjourn: () => write(() => api.post(`${BASE$2}/meetings/${encodeURIComponent(meeting.meeting_id)}/adjourn`, { reason: "owner" }), "Meeting adjourned")
         }
       ),
       channel && threadId && /* @__PURE__ */ jsx(
@@ -1111,7 +1111,7 @@ function ChatView({ state, leads, api, write, busy, focus, onNeeds }) {
           onClose: () => setThreadId(null),
           disabled: busy || state.stopped,
           stopped: state.stopped,
-          onSend: (body) => write(() => api.post(`${BASE$1}/messages`, body))
+          onSend: (body) => write(() => api.post(`${BASE$2}/messages`, body))
         }
       ),
       /* @__PURE__ */ jsxs("aside", { className: "tm-side", "aria-label": "Leads now, room memory, secretary briefs, bar raiser and budget", children: [
@@ -2393,10 +2393,10 @@ function NeedsYouView({ state, leads, waiting, api, write, busy, onOpen }) {
         busy: busy || state.stopped,
         stopped: state.stopped,
         onOpen,
-        onAnswer: (text) => write(() => api.post(`${BASE$1}/decisions/answer`, { key: d.key, text }), "Answer sent"),
-        onSkip: () => write(() => api.post(`${BASE$1}/decisions/answer`, { key: d.key, skip: true }), "Skipped · counted as No"),
+        onAnswer: (text) => write(() => api.post(`${BASE$2}/decisions/answer`, { key: d.key, text }), "Answer sent"),
+        onSkip: () => write(() => api.post(`${BASE$2}/decisions/answer`, { key: d.key, skip: true }), "Skipped · counted as No"),
         onCard: (body) => write(
-          () => api.post(`${BASE$1}/decisions/answer`, { key: d.key, ...body }),
+          () => api.post(`${BASE$2}/decisions/answer`, { key: d.key, ...body }),
           body.skip ? "Skipped · counted as No" : { approve: "Approved this version", no: "Said no", change: "Change sent" }[body.decision] || "Answer sent"
         )
       },
@@ -2610,7 +2610,7 @@ function BudgetCard({ state, leads, api, write, busy }) {
         rows,
         busy,
         onClose: () => setEditing(false),
-        onSave: (body) => write(() => api.post(`${BASE$1}/limits`, body), "Limits saved").then((ok) => {
+        onSave: (body) => write(() => api.post(`${BASE$2}/limits`, body), "Limits saved").then((ok) => {
           if (ok) setEditing(false);
         })
       }
@@ -2694,7 +2694,7 @@ function ModelsCard({ state, api, write, busy }) {
         cfg,
         busy,
         onClose: () => setEditing(false),
-        onSave: (body) => write(() => api.post(`${BASE$1}/models`, body), "Models saved").then((ok) => {
+        onSave: (body) => write(() => api.post(`${BASE$2}/models`, body), "Models saved").then((ok) => {
           if (ok) setEditing(false);
         })
       }
@@ -2743,7 +2743,7 @@ function AddBotsCard({ bots, botsError, leads, api, write, busy, reload }) {
     setErr("");
     return write(async () => {
       try {
-        await api.post(`${BASE$1}/leads`, addBody(b));
+        await api.post(`${BASE$2}/leads`, addBody(b));
       } catch (e) {
         const msg = addBotError(e);
         setErr(`${b.name}: ${msg}`);
@@ -3058,7 +3058,7 @@ function MembersView({ state, leads, api, write, busy }) {
   const [view, setView] = useState("tree");
   const notify = useNotify();
   const openGroup = (t) => write(async () => {
-    const r = await api.post(`${BASE$1}/groups`, { title: t, members: picked, managers: mgr ? [mgr] : [] });
+    const r = await api.post(`${BASE$2}/groups`, { title: t, members: picked, managers: mgr ? [mgr] : [] });
     notify?.(r?.reused?.length ? `#${t} already exists with these members. Reused it.` : `Created #${t}. Nobody is woken until the first message.`, { type: "success" });
   });
   return /* @__PURE__ */ jsxs("div", { className: "tm-page", children: [
@@ -3208,7 +3208,7 @@ function RemoveLeadDialog({ lead, api, write, busy, onClose }) {
   const [err, setErr] = useState("");
   useEffect(() => {
     let live = true;
-    api.get(`${BASE$1}/leads/${encodeURIComponent(lead.lead_id)}/impact`).then((r) => {
+    api.get(`${BASE$2}/leads/${encodeURIComponent(lead.lead_id)}/impact`).then((r) => {
       if (live) setImp(r);
     }, (e) => {
       if (live) setErr(errText(e));
@@ -3337,6 +3337,209 @@ function LedgerView({ state }) {
     shown.length === 0 && /* @__PURE__ */ jsx("div", { className: "tm-empty", children: "No rows." })
   ] }) });
 }
+function memoModel(memo) {
+  const m = memo || {};
+  const dont = m.dont || [];
+  const decided = m.decided || [];
+  const pending = m.pending || [];
+  return {
+    dont,
+    decided,
+    pending,
+    editable: !!m.editable,
+    empty: !dont.length && !decided.length && !pending.length,
+    max: m.max_chars || 200,
+    // the Don't part has a fixed share of each wake, so it can always be sent whole
+    dontFull: (m.dont_used || 0) >= (m.dont_tokens || Infinity)
+  };
+}
+function suggestedBy(p, room) {
+  const bot = (room?.bots || []).find((b) => b.lead_id === p.by);
+  const name2 = bot?.name || p.by_name || "A Bot";
+  const owner = bot?.owner ? `${bot.owner.charAt(0).toUpperCase()}${bot.owner.slice(1)}'s Bot` : "Bot";
+  const via = p.source === "secretary" ? "'s secretary" : "";
+  return `${name2}${via} (${owner}${p.outside ? ", another owner" : ""})`;
+}
+function memoBody(action, arg = {}) {
+  if (action === "confirm" || action === "dismiss") return { action, proposal_id: arg.proposal_id };
+  if (action === "remove") return { action, item_id: arg.item_id };
+  if (action === "add") return { action, section: arg.section === "dont" ? "dont" : "decided", text: String(arg.text || "").trim() };
+  throw new Error(`unknown memo action: ${action}`);
+}
+function reasonOf(err) {
+  try {
+    const r = JSON.parse(err?.body || "").reason;
+    if (r) return r;
+  } catch {
+  }
+  return (String(err?.body || err?.message || "").match(/"reason"\s*:\s*"([a-z_]+)"/) || [])[1] || "";
+}
+function memoError(reason) {
+  return {
+    dont_full: "Don't is full. Remove a line first.",
+    text_too_long: "Keep it to one short line.",
+    already_there: "That line is already pinned.",
+    not_your_room: "Only the person who made this room can change the memo.",
+    no_such_suggestion: "That suggestion is gone."
+  }[reason] || "";
+}
+const BASE$1 = "/api/apps/team-mode";
+const CSS$1 = `
+.tmm { margin: 8px 0 4px; border: 1px solid var(--border); border-radius: var(--radius-md, 8px); padding: 8px 12px; background: var(--surface-subtle, transparent); font-size: 13px; }
+.tmm-head { display: flex; align-items: center; gap: 6px; font-weight: 600; }
+.tmm-head .tm-spacer { flex: 1; }
+.tmm-part { margin-top: 6px; }
+.tmm-part-title { font-size: 12px; font-weight: 600; color: var(--muted); text-transform: none; margin-bottom: 2px; }
+.tmm-part.is-dont .tmm-part-title { color: var(--warn-text, var(--warn)); }
+.tmm-line { display: flex; align-items: flex-start; gap: 6px; line-height: 1.4; padding: 1px 0; }
+.tmm-line > span { flex: 1; }
+.tmm-x { background: none; border: 0; padding: 2px; color: var(--muted); cursor: pointer; border-radius: 4px; }
+.tmm-x:hover { color: var(--fg); background: var(--hover, rgba(127,127,127,.12)); }
+.tmm-sugg { margin-top: 8px; border-top: 1px dashed var(--border); padding-top: 6px; }
+.tmm-sugg-line { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding: 3px 0; }
+.tmm-sugg-line > .tmm-sugg-text { flex: 1; min-width: 160px; }
+.tmm-tag { font-size: 11px; padding: 0 6px; border-radius: 999px; border: 1px solid var(--border); color: var(--muted); }
+.tmm-tag.is-dont { color: var(--warn-text, var(--warn)); border-color: color-mix(in srgb, var(--warn) 45%, transparent); }
+.tmm-by { font-size: 12px; color: var(--muted); }
+.tmm-add { display: flex; gap: 6px; align-items: center; margin-top: 8px; flex-wrap: wrap; }
+.tmm-add select { font: inherit; padding: 4px 6px; border-radius: 6px; border: 1px solid var(--border); background: transparent; color: inherit; }
+.tmm-add > div:nth-child(2) { flex: 1; min-width: 180px; }
+.tmm-hint { color: var(--muted); font-size: 12px; }
+`;
+function Line({ it, editable, busy, onRemove }) {
+  return /* @__PURE__ */ jsxs("div", { className: "tmm-line", "data-testid": "tmm-line", children: [
+    /* @__PURE__ */ jsx("span", { children: it.withheld ? `(withheld: ${it.withheld})` : it.text }),
+    editable && /* @__PURE__ */ jsx(
+      "button",
+      {
+        type: "button",
+        className: "tmm-x",
+        "aria-label": `Remove: ${it.text}`,
+        disabled: busy,
+        onClick: () => onRemove(it),
+        children: /* @__PURE__ */ jsx(X, { size: 13 })
+      }
+    )
+  ] });
+}
+function RoomMemo({ room, act, api, busy }) {
+  const m = memoModel(room?.memo);
+  const [adding, setAdding] = useState(false);
+  const [section, setSection] = useState("dont");
+  const [text, setText] = useState("");
+  const [err, setErr] = useState("");
+  if (!room?.memo) return null;
+  const send = (action, arg, ok) => act(async () => {
+    setErr("");
+    try {
+      return await api.post(`${BASE$1}/simple/rooms/${room.id}/memo`, memoBody(action, arg));
+    } catch (e) {
+      setErr(memoError(reasonOf(e)));
+      throw e;
+    }
+  }, ok);
+  const add = async () => {
+    if (await send("add", { section, text }, "Pinned")) {
+      setText("");
+      setAdding(false);
+    }
+  };
+  const host = room.host_name ? `${room.host_name.charAt(0).toUpperCase()}${room.host_name.slice(1)}` : "the room maker";
+  return /* @__PURE__ */ jsxs("section", { className: "tmm", "data-testid": "tmm", "aria-label": "Room memo", children: [
+    /* @__PURE__ */ jsx("style", { children: CSS$1 }),
+    /* @__PURE__ */ jsxs("div", { className: "tmm-head", children: [
+      /* @__PURE__ */ jsx(Pin, { size: 14 }),
+      " Room memo",
+      /* @__PURE__ */ jsx("span", { className: "tm-spacer" }),
+      m.editable && !adding && /* @__PURE__ */ jsxs(Btn, { onClick: () => setAdding(true), "data-testid": "tmm-add-open", children: [
+        /* @__PURE__ */ jsx(Plus, { size: 13 }),
+        "Pin a line"
+      ] })
+    ] }),
+    m.empty && !adding && /* @__PURE__ */ jsx("div", { className: "tmm-hint", children: "Nothing pinned yet. Bots read this on every wake." }),
+    m.dont.length > 0 && /* @__PURE__ */ jsxs("div", { className: "tmm-part is-dont", "data-testid": "tmm-dont", children: [
+      /* @__PURE__ */ jsx("div", { className: "tmm-part-title", children: "Don't" }),
+      m.dont.map((it) => /* @__PURE__ */ jsx(
+        Line,
+        {
+          it,
+          editable: m.editable,
+          busy,
+          onRemove: (x) => send("remove", x, "Removed")
+        },
+        it.item_id
+      ))
+    ] }),
+    m.decided.length > 0 && /* @__PURE__ */ jsxs("div", { className: "tmm-part", "data-testid": "tmm-decided", children: [
+      /* @__PURE__ */ jsx("div", { className: "tmm-part-title", children: "Decided" }),
+      m.decided.map((it) => /* @__PURE__ */ jsx(
+        Line,
+        {
+          it,
+          editable: m.editable,
+          busy,
+          onRemove: (x) => send("remove", x, "Removed")
+        },
+        it.item_id
+      ))
+    ] }),
+    m.pending.length > 0 && /* @__PURE__ */ jsxs("div", { className: "tmm-sugg", "data-testid": "tmm-suggestions", children: [
+      /* @__PURE__ */ jsx("div", { className: "tmm-part-title", children: m.editable ? "Suggested. Nothing counts until you confirm." : `Suggested. Waiting for ${host} to confirm.` }),
+      m.pending.map((p) => /* @__PURE__ */ jsxs("div", { className: "tmm-sugg-line", "data-testid": "tmm-suggestion", children: [
+        /* @__PURE__ */ jsx("span", { className: `tmm-tag${p.section === "dont" ? " is-dont" : ""}`, children: p.section === "dont" ? "Don't" : "Decided" }),
+        /* @__PURE__ */ jsxs("span", { className: "tmm-sugg-text", children: [
+          p.text,
+          " ",
+          /* @__PURE__ */ jsxs("span", { className: "tmm-by", children: [
+            "by ",
+            suggestedBy(p, room)
+          ] })
+        ] }),
+        m.editable && /* @__PURE__ */ jsxs(Fragment, { children: [
+          /* @__PURE__ */ jsxs(
+            Btn,
+            {
+              primary: true,
+              disabled: busy || p.section === "dont" && m.dontFull,
+              "data-testid": "tmm-confirm",
+              onClick: () => send("confirm", p, "Pinned"),
+              children: [
+                /* @__PURE__ */ jsx(Check, { size: 13 }),
+                "Confirm"
+              ]
+            }
+          ),
+          /* @__PURE__ */ jsx(Btn, { disabled: busy, "data-testid": "tmm-dismiss", onClick: () => send("dismiss", p, "Dismissed"), children: "Dismiss" })
+        ] })
+      ] }, p.proposal_id))
+    ] }),
+    adding && /* @__PURE__ */ jsxs("div", { className: "tmm-add", "data-testid": "tmm-add", children: [
+      /* @__PURE__ */ jsxs("select", { "aria-label": "Part", value: section, onChange: (e) => setSection(e.target.value), children: [
+        /* @__PURE__ */ jsx("option", { value: "dont", children: "Don't" }),
+        /* @__PURE__ */ jsx("option", { value: "decided", children: "Decided" })
+      ] }),
+      /* @__PURE__ */ jsx(
+        Input,
+        {
+          value: text,
+          maxLength: m.max,
+          placeholder: section === "dont" ? "e.g. Do not use Slack" : "e.g. Ship on Tuesday",
+          "aria-label": "Memo line",
+          onChange: (e) => setText(e.target.value),
+          onKeyDown: (e) => {
+            if (e.key === "Enter" && text.trim()) add();
+          }
+        }
+      ),
+      /* @__PURE__ */ jsx(Btn, { primary: true, disabled: busy || !text.trim() || section === "dont" && m.dontFull, onClick: add, "data-testid": "tmm-add-save", children: "Pin" }),
+      /* @__PURE__ */ jsx(Btn, { onClick: () => {
+        setAdding(false);
+        setText("");
+      }, children: "Cancel" })
+    ] }),
+    err ? /* @__PURE__ */ jsx("div", { className: "tmm-hint", role: "status", children: err }) : m.editable && m.dontFull && /* @__PURE__ */ jsx("div", { className: "tmm-hint", children: memoError("dont_full") })
+  ] });
+}
 const OWNER = "owner";
 function speaker(by, room, leads, people) {
   if (by === OWNER) {
@@ -3406,7 +3609,251 @@ function errorText(err) {
   if (!reason) reason = (String(err?.body || err?.message || "").match(/"reason"\s*:\s*"([a-z_]+)"/) || [])[1] || "";
   return WORDS[reason] || "That did not work. Try again.";
 }
-const WORK = { open: "Waiting", asked: "Has a question", taken: "Working", declined: "Said no", closed: "Done", unanswered: "No answer" };
+function dotState(now) {
+  const s = now?.state;
+  if (s === "tool" || s === "working") return "working";
+  if (s === "woken" || s === "done") return s;
+  return "idle";
+}
+const DOT_WORDS = { idle: "Idle", woken: "Woken", working: "Working", done: "Done" };
+function liveLines(bots) {
+  const out = [];
+  for (const b of bots || []) {
+    const s = b.now?.state;
+    if (s === "tool" && b.now.tool) out.push({ id: b.lead_id, text: `${b.name} is using ${b.now.tool}…` });
+    else if (s === "working") out.push({ id: b.lead_id, text: `${b.name} is writing a reply…` });
+    else if (s === "woken") out.push({ id: b.lead_id, text: `${b.name} is waking up…` });
+  }
+  return out;
+}
+function sleepLines(bots, serverNow) {
+  const out = [];
+  for (const b of bots || []) {
+    for (const n of b.not_woken || []) out.push({ ts: n.ts, key: `${b.lead_id}-${n.ts}`, text: `${b.name} was not woken: ${n.why}` });
+    if (!b.mine && b.now?.state === "skipped") {
+      const ts = b.now.since || serverNow || 0;
+      out.push({ ts, key: `${b.lead_id}-r`, text: `${b.name} was not woken: ${b.now.why || "nothing new for it"}` });
+    }
+  }
+  return out.sort((a, b) => a.ts - b.ts);
+}
+const TASK = {
+  open: ["Waiting", ""],
+  taken: ["In progress", "is-work"],
+  asked: ["Has a question", "is-warn"],
+  declined: ["Said no", "is-warn"],
+  closed: ["Delivered", "is-ok"],
+  unanswered: ["No answer", "is-warn"]
+};
+function taskCards(folded) {
+  const cards = /* @__PURE__ */ new Map();
+  const hidden = /* @__PURE__ */ new Set();
+  const rowById = /* @__PURE__ */ new Map();
+  for (const m of folded?.main || []) {
+    if (!m.assignments?.length) continue;
+    const rows = m.assignments.map((a) => {
+      const st = a.state === "closed" && a.empty ? "closed" : a.state;
+      const [label, tone] = TASK[st] || [st, ""];
+      const row = { assignment_id: a.assignment_id, to: a.to, from: a.from, state: a.state, label: a.state === "closed" && a.empty ? "Delivered, no result" : label, tone, take: null, result: null, reason: a.reason || "" };
+      rowById.set(a.assignment_id, row);
+      return row;
+    });
+    cards.set(m.seq, rows);
+  }
+  for (const m of folded?.messages || []) {
+    const ans = m.answers;
+    const row = ans && rowById.get(ans.assignment_id);
+    if (!row) continue;
+    if (ans.response === "result" || ans.response === "no_result") {
+      row.result = m;
+      hidden.add(m.seq);
+    } else if (ans.response === "take") {
+      row.take = m;
+      hidden.add(m.seq);
+    } else if (ans.response === "decline") {
+      row.reason = row.reason || ans.reason || m.text;
+      hidden.add(m.seq);
+    }
+  }
+  return { cards, hidden };
+}
+function summary(text, n = 220) {
+  const t = String(text || "").replace(/```[\s\S]*?```/g, "[code]").replace(/\s+/g, " ").trim();
+  if (t.length <= n) return { text: t, cut: t !== String(text || "").trim() };
+  const cut = t.slice(0, n);
+  return { text: `${cut.slice(0, Math.max(cut.lastIndexOf(" "), n - 30)).trimEnd()}…`, cut: true };
+}
+function isLong(text, { lines = 12, chars = 700 } = {}) {
+  const t = String(text || "");
+  return t.length > chars || t.split("\n").length > lines;
+}
+function blocks(text) {
+  const out = [];
+  const lines = String(text || "").split("\n");
+  let i = 0;
+  let para = [];
+  const flush = () => {
+    if (para.length) {
+      out.push({ type: "p", text: para.join("\n") });
+      para = [];
+    }
+  };
+  while (i < lines.length) {
+    const line = lines[i];
+    const fence = line.match(/^\s*```\s*([\w+-]*)\s*$/);
+    if (fence) {
+      flush();
+      const body = [];
+      i += 1;
+      while (i < lines.length && !/^\s*```\s*$/.test(lines[i])) {
+        body.push(lines[i]);
+        i += 1;
+      }
+      out.push({ type: "code", lang: fence[1] || "", text: body.join("\n") });
+      i += 1;
+      continue;
+    }
+    const li = line.match(/^\s*(?:([-*•])|(\d+)[.)])\s+(.*)$/);
+    if (li) {
+      flush();
+      const ordered = !li[1];
+      const items = [];
+      while (i < lines.length) {
+        const m = lines[i].match(/^\s*(?:([-*•])|(\d+)[.)])\s+(.*)$/);
+        if (!m || !m[1] !== ordered) break;
+        items.push(m[3]);
+        i += 1;
+      }
+      out.push({ type: "list", ordered, items });
+      continue;
+    }
+    if (!line.trim()) flush();
+    else para.push(line);
+    i += 1;
+  }
+  flush();
+  return out;
+}
+function inline(text, names) {
+  const out = [];
+  const re = /(`[^`\n]+`)|(\*\*[^*\n]+\*\*)|(@[\w.-]+)/g;
+  const s = String(text || "");
+  let last = 0;
+  for (const m of s.matchAll(re)) {
+    const tok = m[0];
+    const known = (n) => names?.has?.(n) || names?.has?.(n.toLowerCase());
+    if (m[3] && !known(tok.slice(1)) && !known(tok.slice(1).split(".")[0])) continue;
+    if (m.index > last) out.push({ t: "text", v: s.slice(last, m.index) });
+    if (m[1]) out.push({ t: "code", v: tok.slice(1, -1) });
+    else if (m[2]) out.push({ t: "bold", v: tok.slice(2, -2) });
+    else out.push({ t: "mention", v: tok });
+    last = m.index + tok.length;
+  }
+  if (last < s.length) out.push({ t: "text", v: s.slice(last) });
+  return out;
+}
+function roomMentions(text, bots, leads) {
+  const by = /* @__PURE__ */ new Map();
+  for (const b of bots || []) {
+    for (const n of [b.name, b.handle, leads?.get?.(b.lead_id)?.handle]) if (n) by.set(String(n).toLowerCase(), b.lead_id);
+  }
+  const out = [];
+  for (const m of String(text || "").matchAll(/@([\w.-]+)/g)) {
+    const id = by.get(m[1].toLowerCase()) || by.get(m[1].replace(/[.]+$/, "").toLowerCase());
+    if (id && !out.includes(id)) out.push(id);
+  }
+  return out;
+}
+function shortTokens(n) {
+  const v = Number(n) || 0;
+  if (v >= 1e6) return `${(v / 1e6).toFixed(v >= 1e7 ? 0 : 1).replace(/\.0$/, "")}M`;
+  if (v >= 1e3) return `${Math.round(v / 1e3)}k`;
+  return String(v);
+}
+function roomBar(room, budget) {
+  const p = room?.people?.length || 0;
+  const b = room?.bots?.length || 0;
+  const parts = [`${p} ${p === 1 ? "person" : "people"}`, `${b} ${b === 1 ? "Bot" : "Bots"}`];
+  if (budget) parts.push(`${shortTokens(budget.today)} tokens today · ${shortTokens(budget.left)} of ${shortTokens(budget.cap)} left`);
+  return parts;
+}
+const ART = /^art_[0-9a-f]{32}$/;
+const DEFAULT_WEB = "https://space.kiro.aws.dev";
+function sizeLabel(n) {
+  if (!Number.isInteger(n) || n < 0) return "";
+  if (n < 1024) return `${n} B`;
+  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
+  return `${(n / 1024 / 1024).toFixed(1)} MB`;
+}
+function kindLabel(name2, type) {
+  const t = String(type || "");
+  if (t === "text/markdown") return "Markdown";
+  if (t === "application/pdf") return "PDF";
+  if (t.startsWith("image/")) return "Image";
+  if (t.startsWith("video/")) return "Video";
+  if (t.startsWith("text/")) return "Text";
+  const ext = String(name2 || "").split(".").pop();
+  return ext && ext !== name2 ? ext.toUpperCase() : "File";
+}
+function fileHref(web, artifactId) {
+  const base = typeof web === "string" && web.startsWith("https://") ? web : DEFAULT_WEB;
+  return ART.test(String(artifactId || "")) ? `${base.replace(/\/+$/, "")}/artifact/${artifactId}` : "";
+}
+function fileCards(files, web, mine = true) {
+  if (!Array.isArray(files)) return [];
+  return files.slice(0, 5).map((f) => {
+    const href = fileHref(web, f?.artifact_id);
+    if (!href || typeof f.name !== "string" || !f.name) return null;
+    return {
+      id: f.artifact_id,
+      name: f.name,
+      href,
+      meta: [kindLabel(f.name, f.content_type), sizeLabel(f.size)].filter(Boolean).join(" · "),
+      hint: mine ? "Opens in your Kiro Space" : "In its owner's Kiro Space: opens if they shared it with you"
+    };
+  }).filter(Boolean);
+}
+const CSS = `
+.tmf { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.tmf-card { display: flex; align-items: center; gap: 8px; min-width: 200px; max-width: 320px; padding: 8px 10px; border: 1px solid var(--border); border-radius: var(--radius-md, 8px); background: var(--surface-subtle, transparent); color: inherit; text-decoration: none; }
+.tmf-card:hover, .tmf-card:focus-visible { border-color: var(--accent, var(--fg)); background: var(--hover, rgba(127,127,127,.08)); }
+.tmf-card:focus-visible { outline: 2px solid var(--accent, var(--fg)); outline-offset: 1px; }
+.tmf-icon { flex: none; color: var(--muted); }
+.tmf-text { flex: 1; min-width: 0; }
+.tmf-text > span { display: block; }
+.tmf-name { font-weight: 600; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tmf-meta { font-size: 12px; color: var(--muted); }
+.tmf-hint { font-size: 11px; color: var(--muted); }
+`;
+function FileCard({ files, web, mine = true }) {
+  const cards = fileCards(files, web, mine);
+  if (!cards.length) return null;
+  return /* @__PURE__ */ jsxs("div", { className: "tmf", "data-testid": "tmf", children: [
+    /* @__PURE__ */ jsx("style", { children: CSS }),
+    cards.map((c) => /* @__PURE__ */ jsxs(
+      "a",
+      {
+        className: "tmf-card",
+        href: c.href,
+        target: "_blank",
+        rel: "noopener noreferrer",
+        "data-testid": "tmf-card",
+        title: c.hint,
+        "aria-label": `${c.name}, ${c.meta}. ${c.hint}`,
+        children: [
+          /* @__PURE__ */ jsx(FileText, { size: 18, className: "tmf-icon", "aria-hidden": "true" }),
+          /* @__PURE__ */ jsxs("span", { className: "tmf-text", children: [
+            /* @__PURE__ */ jsx("span", { className: "tmf-name", children: c.name }),
+            /* @__PURE__ */ jsx("span", { className: "tmf-meta", children: c.meta }),
+            /* @__PURE__ */ jsx("span", { className: "tmf-hint", children: c.hint })
+          ] }),
+          /* @__PURE__ */ jsx(ExternalLink, { size: 14, className: "tmf-icon", "aria-hidden": "true" })
+        ]
+      },
+      c.id
+    ))
+  ] });
+}
 const BASE = "/api/apps/team-mode";
 const DOC = "https://space.kiro.aws.dev/artifact/";
 const HIDE_KEY = "kirocrew.team-mode.hidden-invites";
@@ -3730,8 +4177,13 @@ function InviteCard({ inv, v, bots, api, act, busy, onJoined, onHide }) {
     /* @__PURE__ */ jsx(Btn, { primary: true, className: "tms-big", disabled: busy || !picked.length || !v.name && !name2.trim(), onClick: go, "data-testid": "tms-join", children: "Join" })
   ] });
 }
-function Avatar({ who }) {
-  return who.kind === "bot" ? /* @__PURE__ */ jsx("span", { className: "tms-av is-bot", "aria-hidden": "true", children: /* @__PURE__ */ jsx(Bot, { size: 18 }) }) : /* @__PURE__ */ jsx("span", { className: `tms-av is-person ${who.you ? "is-you" : ""}`, "aria-hidden": "true", children: /* @__PURE__ */ jsx(User, { size: 18 }) });
+function Avatar({ who, now }) {
+  if (who.kind !== "bot") return /* @__PURE__ */ jsx("span", { className: `tms-av is-person ${who.you ? "is-you" : ""}`, "aria-hidden": "true", children: /* @__PURE__ */ jsx(User, { size: 18 }) });
+  const dot = now === void 0 ? null : dotState(now);
+  return /* @__PURE__ */ jsxs("span", { className: "tms-av-wrap", children: [
+    /* @__PURE__ */ jsx("span", { className: "tms-av is-bot", "aria-hidden": "true", children: /* @__PURE__ */ jsx(Bot, { size: 18 }) }),
+    dot && /* @__PURE__ */ jsx("span", { className: `tms-dot is-${dot}`, role: "img", "aria-label": DOT_WORDS[dot], title: DOT_WORDS[dot], "data-testid": "tms-dot", "data-state": dot })
+  ] });
 }
 function Name({ who }) {
   if (who.kind === "bot") {
@@ -3770,6 +4222,8 @@ function RoomView({ room, v, state, leads, bots, api, act, busy }) {
           /* @__PURE__ */ jsx(ExternalLink, { size: 12 })
         ] })
       ] }),
+      /* @__PURE__ */ jsx("div", { className: "tms-bar", "data-testid": "tms-bar", children: roomBar(room, v.budget).map((t, i) => /* @__PURE__ */ jsx("span", { children: t }, i)) }),
+      /* @__PURE__ */ jsx("div", { className: "tms-memo", children: /* @__PURE__ */ jsx(RoomMemo, { room, act, api, busy }) }),
       setup && /* @__PURE__ */ jsxs("div", { className: "tms-steps is-inline", "data-testid": "tms-setup", children: [
         /* @__PURE__ */ jsxs("div", { className: "tms-step", children: [
           /* @__PURE__ */ jsx(StepNum, { n: 1, done: true }),
@@ -3779,7 +4233,8 @@ function RoomView({ room, v, state, leads, bots, api, act, busy }) {
         /* @__PURE__ */ jsx(BotsStep, { room, bots, busy, act, api, done: s.done[2], now: s.next === 2 }),
         s.all && /* @__PURE__ */ jsx(Btn, { onClick: () => setShowSetup(false), children: "Done" })
       ] }),
-      /* @__PURE__ */ jsx(Messages, { folded, room, leads, people: v.people }),
+      /* @__PURE__ */ jsx(Messages, { folded, room, leads, people: v.people, serverNow: v.now, web: v.ks_web }),
+      /* @__PURE__ */ jsx(LiveLines, { room }),
       /* @__PURE__ */ jsx(
         Composer,
         {
@@ -3794,21 +4249,128 @@ function RoomView({ room, v, state, leads, bots, api, act, busy }) {
     /* @__PURE__ */ jsx(Members, { room, act, api, busy, onSetup: () => setShowSetup(true) })
   ] });
 }
-function Text({ text, room }) {
-  const handles = new Set(room.bots.map((b) => b.handle || b.name));
-  const all = /* @__PURE__ */ new Set([...handles, ...[...(text || "").matchAll(/@([\w.-]+)/g)].map((m) => m[1])]);
-  return /* @__PURE__ */ jsx(Fragment, { children: splitMentions(text, all).map((p, i) => p.mention ? /* @__PURE__ */ jsx("span", { className: "tm-mention", children: p.text }, i) : /* @__PURE__ */ jsx("span", { children: p.text }, i)) });
+function roomNames(room, leads) {
+  const out = /* @__PURE__ */ new Set();
+  for (const b of room.bots) for (const n of [b.name, b.handle, leads?.get?.(b.lead_id)?.handle]) if (n) {
+    out.add(n);
+    out.add(n.toLowerCase());
+  }
+  for (const p of room.people) if (p.name) {
+    out.add(p.name);
+    out.add(p.name.toLowerCase());
+  }
+  return out;
 }
-function Messages({ folded, room, leads, people }) {
+function Inline({ text, names }) {
+  return /* @__PURE__ */ jsx(Fragment, { children: inline(text, names).map((p, i) => p.t === "code" ? /* @__PURE__ */ jsx("code", { className: "tms-code", children: p.v }, i) : p.t === "bold" ? /* @__PURE__ */ jsx("b", { children: p.v }, i) : p.t === "mention" ? /* @__PURE__ */ jsx("span", { className: "tm-mention", children: p.v }, i) : /* @__PURE__ */ jsx("span", { children: p.v }, i)) });
+}
+function Rich({ text, names }) {
+  return /* @__PURE__ */ jsx(Fragment, { children: blocks(text).map((b, i) => b.type === "code" ? /* @__PURE__ */ jsx("pre", { className: "tms-pre", "data-lang": b.lang || void 0, children: /* @__PURE__ */ jsx("code", { children: b.text }) }, i) : b.type === "list" ? b.ordered ? /* @__PURE__ */ jsx("ol", { className: "tms-list", children: b.items.map((t, j) => /* @__PURE__ */ jsx("li", { children: /* @__PURE__ */ jsx(Inline, { text: t, names }) }, j)) }, i) : /* @__PURE__ */ jsx("ul", { className: "tms-list", children: b.items.map((t, j) => /* @__PURE__ */ jsx("li", { children: /* @__PURE__ */ jsx(Inline, { text: t, names }) }, j)) }, i) : /* @__PURE__ */ jsx("p", { className: "tms-p", children: /* @__PURE__ */ jsx(Inline, { text: b.text, names }) }, i)) });
+}
+function Text({ text, names }) {
+  const [open, setOpen] = useState(false);
+  const long = isLong(text);
+  return /* @__PURE__ */ jsxs(Fragment, { children: [
+    /* @__PURE__ */ jsx("div", { className: `tms-rich ${long && !open ? "is-folded" : ""}`, "data-testid": "tms-rich", children: /* @__PURE__ */ jsx(Rich, { text, names }) }),
+    long && /* @__PURE__ */ jsx("button", { type: "button", className: "tms-more", onClick: () => setOpen(!open), "data-testid": "tms-more", "aria-expanded": open, children: open ? /* @__PURE__ */ jsxs(Fragment, { children: [
+      /* @__PURE__ */ jsx(ChevronUp, { size: 13 }),
+      "Show less"
+    ] }) : /* @__PURE__ */ jsxs(Fragment, { children: [
+      /* @__PURE__ */ jsx(ChevronDown, { size: 13 }),
+      "Show more"
+    ] }) })
+  ] });
+}
+function LiveLines({ room }) {
+  const lines = liveLines(room.bots);
+  if (!lines.length) return null;
+  return /* @__PURE__ */ jsx("div", { className: "tms-live", "aria-live": "polite", "data-testid": "tms-live", children: lines.map((l) => /* @__PURE__ */ jsxs("div", { className: "tms-live-line", children: [
+    /* @__PURE__ */ jsxs("span", { className: "tms-typing", "aria-hidden": "true", children: [
+      /* @__PURE__ */ jsx("i", {}),
+      /* @__PURE__ */ jsx("i", {}),
+      /* @__PURE__ */ jsx("i", {})
+    ] }),
+    l.text
+  ] }, l.id)) });
+}
+function TaskCard({ m, rows, room, leads, people, names, nowOf, web }) {
+  const from = speaker(m.by, room, leads, people);
+  return /* @__PURE__ */ jsxs("div", { className: "tms-task", "data-testid": "tms-task", children: [
+    /* @__PURE__ */ jsx("div", { className: "tms-task-ask", children: /* @__PURE__ */ jsx(Text, { text: m.text, names }) }),
+    rows.map((r) => {
+      const to = speaker(r.to, room, leads, people);
+      return /* @__PURE__ */ jsxs("div", { className: "tms-task-row", "data-testid": "tms-task-row", "data-state": r.state, children: [
+        /* @__PURE__ */ jsxs("div", { className: "tms-task-head", children: [
+          /* @__PURE__ */ jsxs("span", { className: "tms-task-who", children: [
+            /* @__PURE__ */ jsx("b", { children: from.kind === "bot" ? from.name : cap(from.name) }),
+            /* @__PURE__ */ jsx(ArrowRight, { size: 13, "aria-label": "to" }),
+            /* @__PURE__ */ jsx(Avatar, { who: to, now: nowOf(r.to) }),
+            /* @__PURE__ */ jsx("b", { children: to.name }),
+            to.kind === "bot" && /* @__PURE__ */ jsxs("span", { className: "tms-owner", children: [
+              "· ",
+              botLine(to)
+            ] })
+          ] }),
+          /* @__PURE__ */ jsx("span", { className: "tm-spacer" }),
+          (() => {
+            const live = r.state === "open" && dotState(nowOf(r.to)) === "working";
+            return /* @__PURE__ */ jsx("span", { className: `tms-state ${live ? "is-work" : r.tone}`, "data-testid": "tms-task-state", children: live ? "In progress" : r.label });
+          })()
+        ] }),
+        r.take && r.state !== "closed" && r.take.text && /* @__PURE__ */ jsxs("div", { className: "tms-task-take", children: [
+          to.name,
+          ": ",
+          summary(r.take.text, 140).text
+        ] }),
+        r.reason && (r.state === "declined" || r.state === "unanswered") && /* @__PURE__ */ jsx("div", { className: "tms-task-take", children: r.reason }),
+        r.result && /* @__PURE__ */ jsx(TaskResult, { m: r.result, names, web, mine: to.mine !== false })
+      ] }, r.assignment_id);
+    })
+  ] });
+}
+function TaskResult({ m, names, web, mine }) {
+  const [open, setOpen] = useState(false);
+  const s = summary(m.text);
+  return /* @__PURE__ */ jsxs("div", { className: "tms-result", "data-testid": "tms-result", children: [
+    /* @__PURE__ */ jsxs("div", { className: "tms-result-label", children: [
+      /* @__PURE__ */ jsx(Check, { size: 12 }),
+      "Result · ",
+      fmtClock(m.ts)
+    ] }),
+    open ? /* @__PURE__ */ jsx("div", { className: "tms-rich", children: /* @__PURE__ */ jsx(Rich, { text: m.text, names }) }) : /* @__PURE__ */ jsx("div", { className: "tms-result-sum", children: s.text }),
+    s.cut && /* @__PURE__ */ jsx("button", { type: "button", className: "tms-more", onClick: () => setOpen(!open), "aria-expanded": open, "data-testid": "tms-result-more", children: open ? /* @__PURE__ */ jsxs(Fragment, { children: [
+      /* @__PURE__ */ jsx(ChevronUp, { size: 13 }),
+      "Show less"
+    ] }) : /* @__PURE__ */ jsxs(Fragment, { children: [
+      /* @__PURE__ */ jsx(ChevronDown, { size: 13 }),
+      "Show all"
+    ] }) }),
+    m.files?.length > 0 && /* @__PURE__ */ jsx(FileCard, { files: m.files, web, mine })
+  ] });
+}
+function Messages({ folded, room, leads, people, serverNow, web }) {
   const ref = useRef(null);
-  const count = folded.main.length;
+  const names = useMemo(() => roomNames(room, leads), [room, leads]);
+  const { cards, hidden } = useMemo(() => taskCards(folded), [folded]);
+  const nowOf = (id) => room.bots.find((b) => b.lead_id === id)?.now;
+  const items = useMemo(() => {
+    const out = folded.main.filter((m) => !hidden.has(m.seq)).map((m) => ({ ts: m.ts, m }));
+    for (const s of sleepLines(room.bots, serverNow)) out.push({ ts: s.ts, s });
+    return out.sort((a, b) => a.ts - b.ts);
+  }, [folded, hidden, room.bots, serverNow]);
+  const count = items.length;
   useEffect(() => {
     const el = ref.current;
     if (el) el.scrollTop = el.scrollHeight;
   }, [count]);
   return /* @__PURE__ */ jsxs("div", { className: "tms-scroll", ref, "data-testid": "tms-messages", children: [
     count === 0 && /* @__PURE__ */ jsx("div", { className: "tm-empty", children: "No messages yet. Say hi, and type @ to call a Bot." }),
-    folded.main.map((m) => {
+    items.map(({ m, s }) => {
+      if (s) return /* @__PURE__ */ jsxs("div", { className: "tms-sleep", role: "note", "data-testid": "tms-sleep", children: [
+        s.text,
+        " · ",
+        fmtClock(s.ts)
+      ] }, s.key);
       const who = speaker(m.by, room, leads, people);
       if (who.kind === "app" || m.kind === "system" || m.kind === "pause") {
         return /* @__PURE__ */ jsx(
@@ -3822,29 +4384,17 @@ function Messages({ folded, room, leads, people }) {
           m.seq
         );
       }
-      const answer = m.answers?.response;
+      const rows = cards.get(m.seq);
       return /* @__PURE__ */ jsxs("div", { className: `tms-msg is-${who.kind}`, "data-testid": "tms-msg", "data-kind": who.kind, children: [
-        /* @__PURE__ */ jsx(Avatar, { who }),
+        /* @__PURE__ */ jsx(Avatar, { who, now: who.kind === "bot" ? nowOf(m.by) : void 0 }),
         /* @__PURE__ */ jsxs("div", { className: "tms-msg-body", children: [
           /* @__PURE__ */ jsxs("div", { className: "tms-msg-head", children: [
             /* @__PURE__ */ jsx(Name, { who }),
             /* @__PURE__ */ jsx("span", { className: "tms-time", children: fmtClock(m.ts) }),
-            answer === "result" && /* @__PURE__ */ jsxs("span", { className: "tms-pill is-ok", children: [
-              /* @__PURE__ */ jsx(Check, { size: 12 }),
-              "Result"
-            ] }),
-            answer === "take" && /* @__PURE__ */ jsx("span", { className: "tms-pill", children: "On it" })
+            rows && /* @__PURE__ */ jsx("span", { className: "tms-pill", children: "Task" })
           ] }),
-          /* @__PURE__ */ jsx("div", { className: "tms-bubble", children: /* @__PURE__ */ jsx(Text, { text: m.text, room }) }),
-          m.assignments.length > 0 && /* @__PURE__ */ jsx("div", { className: "tms-work", children: m.assignments.map((a) => {
-            const b = speaker(a.to, room, leads, people);
-            return /* @__PURE__ */ jsxs("span", { className: `tms-pill ${a.state === "closed" ? "is-ok" : ""}`, "data-testid": "tms-work", children: [
-              /* @__PURE__ */ jsx(Bot, { size: 12 }),
-              b.name,
-              ": ",
-              WORK[a.state] || a.state
-            ] }, a.assignment_id);
-          }) })
+          rows ? /* @__PURE__ */ jsx(TaskCard, { m, rows, room, leads, people, names, nowOf, web }) : /* @__PURE__ */ jsx("div", { className: "tms-bubble", children: /* @__PURE__ */ jsx(Text, { text: m.text, names }) }),
+          !rows && m.files?.length > 0 && /* @__PURE__ */ jsx(FileCard, { files: m.files, web, mine: who.mine !== false })
         ] })
       ] }, m.seq);
     })
@@ -3863,7 +4413,7 @@ function Composer({ room, leads, busy, disabled, onSend }) {
   const send = async () => {
     const body = text.trim();
     if (!body || disabled) return;
-    const { mentions } = parseOwnerMentions(body, leads);
+    const mentions = roomMentions(body, room.bots, leads);
     const ok = await onSend({ channel_id: room.id, thread: "main", text: body, mentions, cc: [], everyone: false });
     if (ok) setText("");
   };
@@ -3922,7 +4472,7 @@ function Members({ room, act, api, busy, onSetup }) {
     room.bots.length === 0 && /* @__PURE__ */ jsx("div", { className: "tms-hint", children: "No Bots yet." }),
     room.bots.map((b) => /* @__PURE__ */ jsxs("div", { className: "tms-member-wrap", children: [
       /* @__PURE__ */ jsxs("div", { className: "tms-member", "data-testid": "tms-bot", children: [
-        /* @__PURE__ */ jsx(Avatar, { who: { kind: "bot" } }),
+        /* @__PURE__ */ jsx(Avatar, { who: { kind: "bot" }, now: b.now || null }),
         /* @__PURE__ */ jsx(Name, { who: { kind: "bot", name: b.name, owner: b.owner } }),
         /* @__PURE__ */ jsx("span", { className: "tm-spacer" }),
         room.host && /* @__PURE__ */ jsx("button", { className: "tms-x", "aria-label": `Remove ${b.name}`, disabled: busy, onClick: () => removeBot(b), children: /* @__PURE__ */ jsx(X, { size: 14 }) })

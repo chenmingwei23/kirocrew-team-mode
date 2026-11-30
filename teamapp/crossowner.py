@@ -38,7 +38,7 @@ import time
 from pathlib import Path
 from typing import Any
 
-from . import files, fold, identity, ledger, limits, peer, room_rules, send, shared_rules
+from . import activity, files, fold, identity, ledger, limits, peer, room_rules, send, shared_rules
 
 log = logging.getLogger("kirocrew.app.team-mode")
 
@@ -373,6 +373,9 @@ def _on_hub(ctx: Any, root: Path, st: dict, env: dict) -> None:
     if kind == "memo":
         _on_memo(ctx, root, src, room, d)
         return
+    if kind == "activity":
+        _on_activity(root, room, src, d)
+        return
     if kind != "post":
         return
     if any(p["post"].get("client_id") == d["client_id"] for p in st["pending"].values()):
@@ -591,6 +594,10 @@ def _on_mirror(ctx: Any, root: Path, st: dict, env: dict) -> None:
     if env["kind"] == "removed" and d.get("peer") == me:
         ledger.append(root, peer.PEERS, "peer/removed", "app", {"peer": me, "room": room})
         return
+    if env["kind"] == "activity":
+        if j["state"] == "joined":
+            _on_activity(root, room, j["hub"], d)
+        return
     if env["kind"] != "rows" or j["state"] != "joined":
         return
     for r in d.get("roster") or []:
@@ -654,6 +661,43 @@ def _on_mirror(ctx: Any, root: Path, st: dict, env: dict) -> None:
 
 
 _last_resync: dict[tuple, float] = {}
+
+# --------------------------------------------------------------------------- live activity
+
+#: Send my Bots' activity again after this long even if nothing changed, so the other
+#: side's copy (activity.REMOTE_SECS) does not run out.
+ACTIVITY_RESEND_SECS = 600
+_sent_activity: dict[tuple, tuple[float, dict]] = {}
+
+
+def _on_activity(root: Path, room: str, src: str, d: dict) -> None:
+    """Another owner's gateway says what ITS Bots are doing. A gateway speaks only for
+    its own Bots (rule 1), and nothing here is written to a ledger or wakes anyone."""
+    bots = d.get("bots")
+    if not isinstance(bots, dict) or len(bots) > 8:
+        return
+    leads = identity.active_leads(root)
+    for lid, report in bots.items():
+        lead = leads.get(lid)
+        if lead and lead.get("kind") == "remote" and lead.get("peer") == src:
+            activity.set_remote(room, lid, report)
+
+
+async def _publish_activity(root: Path, pipe: Any, st: dict, rooms: set | None) -> None:
+    live = set(st["hosted"]) | {r for r, j in st["joined"].items() if j["state"] == "joined"}
+    for room in sorted(live if rooms is None else live & rooms):
+        if room in st["hosted"] and not any(r == room for (_, r) in st["admitted"]):
+            continue  # nobody else is in the room yet
+        mine = activity.mine_in_room(root, room)
+        key = (str(root), getattr(pipe, "key", ""), room)
+        prev = _sent_activity.get(key)
+        same = prev and {k: {**v, "age_min": 0} for k, v in prev[1].items()} == \
+            {k: {**v, "age_min": 0} for k, v in mine.items()}  # a minute passing is no change
+        if not mine or (same and time.time() - prev[0] < ACTIVITY_RESEND_SECS):
+            continue
+        env = peer.sign(root, "activity", room, {"bots": mine})
+        await pipe.post(_wire(pipe, env))
+        _sent_activity[key] = (time.time(), mine)
 
 
 def _ask_resync(root: Path, st: dict, room: str, from_seq: int) -> None:
@@ -722,6 +766,10 @@ async def _tick_one(ctx: Any, root: Path, pipe: Any, rooms: set | None) -> int:
     key = getattr(pipe, "key", "")
     await _flush_outbox(ctx, root, pipe, st, rooms)
     await _publish(ctx, root, pipe, peer.fold(root), rooms)
+    try:
+        await _publish_activity(root, pipe, peer.fold(root), rooms)
+    except Exception:  # noqa: BLE001 - a status line must never stall the messages
+        log.exception("team-mode: activity publish failed")
     me = peer.self_id(root)
     n = 0
     msgs = await pipe.read(st["cursors"].get(key, ""))

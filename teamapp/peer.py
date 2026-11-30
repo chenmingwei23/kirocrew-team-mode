@@ -55,7 +55,7 @@ from . import ledger
 PEERS = "peers.jsonl"
 VERSION = 1
 INVITE_SECS = 24 * 3600
-KINDS = ("join", "post", "say", "memo", "leave", "resync", "rows", "nack", "removed")
+KINDS = ("join", "post", "say", "memo", "leave", "resync", "rows", "nack", "removed", "activity")
 _PEER_RE = re.compile(r"^P-[0-9a-f]{8}$")
 _ROOM_RE = re.compile(r"^G-[0-9a-f]{8}$")
 _NAME_RE = re.compile(r"^[A-Za-z0-9_-]{1,20}$")

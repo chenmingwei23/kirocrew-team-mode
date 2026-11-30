@@ -5,13 +5,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useAppApi, useNavigate, useNotify } from '@kirocrew/app-sdk'
 import { Btn, Input } from '@kirocrew/app-sdk/ui'
-import { ArrowUp, Bot, Check, ExternalLink, LogOut, Plus, User, UserPlus, X } from 'lucide-react'
+import { ArrowRight, ArrowUp, Bot, Check, ChevronDown, ChevronUp, ExternalLink, LogOut, Plus, User, UserPlus, X } from 'lucide-react'
 import css from './styles.css?inline'
 import FullPage, { useTeamState } from './App.jsx'
+import RoomMemo from './RoomMemo.jsx'
 import { addBody, CHAT_TOOLS, chatToolsBody, chatToolsSwitch } from './botSource.js'
 import { useBots } from './useBots.js'
-import { fmtClock, foldChannel, leadIndex, parseOwnerMentions, splitMentions } from './model.js'
-import { WORK, botLine, cap, errorText, isBarRaiser, isWarnNote, notWokenLine, speaker, steps } from './simpleModel.js'
+import { fmtClock, foldChannel, leadIndex } from './model.js'
+import { botLine, cap, errorText, isBarRaiser, isWarnNote, notWokenLine, speaker, steps } from './simpleModel.js'
+import { DOT_WORDS, blocks, dotState, inline, isLong, liveLines, roomBar, roomMentions, sleepLines, summary, taskCards } from './roomModel.js'
+import FileCard from './FileCard.jsx'
 
 const BASE = '/api/apps/team-mode'
 const DOC = 'https://space.kiro.aws.dev/artifact/'
@@ -247,10 +250,15 @@ function InviteCard({ inv, v, bots, api, act, busy, onJoined, onHide }) {
 
 // ───────────────────────────────────────────── a room
 
-function Avatar({ who }) {
-  return who.kind === 'bot'
-    ? <span className="tms-av is-bot" aria-hidden="true"><Bot size={18} /></span>
-    : <span className={`tms-av is-person ${who.you ? 'is-you' : ''}`} aria-hidden="true"><User size={18} /></span>
+function Avatar({ who, now }) {
+  if (who.kind !== 'bot') return <span className={`tms-av is-person ${who.you ? 'is-you' : ''}`} aria-hidden="true"><User size={18} /></span>
+  const dot = now === undefined ? null : dotState(now)
+  return (
+    <span className="tms-av-wrap">
+      <span className="tms-av is-bot" aria-hidden="true"><Bot size={18} /></span>
+      {dot && <span className={`tms-dot is-${dot}`} role="img" aria-label={DOT_WORDS[dot]} title={DOT_WORDS[dot]} data-testid="tms-dot" data-state={dot} />}
+    </span>
+  )
 }
 
 function Name({ who }) {
@@ -276,6 +284,10 @@ function RoomView({ room, v, state, leads, bots, api, act, busy }) {
           <span className="tm-spacer" />
           {room.doc && <a className="tms-small-link" href={`${DOC}${room.doc}`} target="_blank" rel="noreferrer">Open in Kiro Space <ExternalLink size={12} /></a>}
         </div>
+        <div className="tms-bar" data-testid="tms-bar">
+          {roomBar(room, v.budget).map((t, i) => <span key={i}>{t}</span>)}
+        </div>
+        <div className="tms-memo"><RoomMemo room={room} act={act} api={api} busy={busy} /></div>
         {setup && (
           <div className="tms-steps is-inline" data-testid="tms-setup">
             <div className="tms-step"><StepNum n={1} done /><div className="tms-step-body"><div className="tms-step-say">Room made.</div></div></div>
@@ -284,7 +296,8 @@ function RoomView({ room, v, state, leads, bots, api, act, busy }) {
             {s.all && <Btn onClick={() => setShowSetup(false)}>Done</Btn>}
           </div>
         )}
-        <Messages folded={folded} room={room} leads={leads} people={v.people} />
+        <Messages folded={folded} room={room} leads={leads} people={v.people} serverNow={v.now} web={v.ks_web} />
+        <LiveLines room={room} />
         <Composer room={room} leads={leads} busy={busy} disabled={room.state === 'removed' || room.state === 'joining'}
           onSend={(body) => act(() => api.post(`${BASE}/messages`, body))} />
       </section>
@@ -293,42 +306,134 @@ function RoomView({ room, v, state, leads, bots, api, act, busy }) {
   )
 }
 
-function Text({ text, room }) {
-  const handles = new Set(room.bots.map((b) => b.handle || b.name))
-  const all = new Set([...handles, ...[...(text || '').matchAll(/@([\w.-]+)/g)].map((m) => m[1])])
-  return <>{splitMentions(text, all).map((p, i) => p.mention ? <span key={i} className="tm-mention">{p.text}</span> : <span key={i}>{p.text}</span>)}</>
+// The @ names to light up: the room's Bots (by handle and name) and its people.
+function roomNames(room, leads) {
+  const out = new Set()
+  for (const b of room.bots) for (const n of [b.name, b.handle, leads?.get?.(b.lead_id)?.handle]) if (n) { out.add(n); out.add(n.toLowerCase()) }
+  for (const p of room.people) if (p.name) { out.add(p.name); out.add(p.name.toLowerCase()) }
+  return out
 }
 
-function Messages({ folded, room, leads, people }) {
+function Inline({ text, names }) {
+  return <>{inline(text, names).map((p, i) => p.t === 'code' ? <code key={i} className="tms-code">{p.v}</code>
+    : p.t === 'bold' ? <b key={i}>{p.v}</b>
+      : p.t === 'mention' ? <span key={i} className="tm-mention">{p.v}</span> : <span key={i}>{p.v}</span>)}</>
+}
+
+// Light Markdown (roomModel.blocks), drawn as elements: no message can inject HTML.
+function Rich({ text, names }) {
+  return <>{blocks(text).map((b, i) => b.type === 'code'
+    ? <pre key={i} className="tms-pre" data-lang={b.lang || undefined}><code>{b.text}</code></pre>
+    : b.type === 'list'
+      ? (b.ordered
+        ? <ol key={i} className="tms-list">{b.items.map((t, j) => <li key={j}><Inline text={t} names={names} /></li>)}</ol>
+        : <ul key={i} className="tms-list">{b.items.map((t, j) => <li key={j}><Inline text={t} names={names} /></li>)}</ul>)
+      : <p key={i} className="tms-p"><Inline text={b.text} names={names} /></p>)}</>
+}
+
+// A long message shows its first lines; "Show more" opens the rest.
+function Text({ text, names }) {
+  const [open, setOpen] = useState(false)
+  const long = isLong(text)
+  return (
+    <>
+      <div className={`tms-rich ${long && !open ? 'is-folded' : ''}`} data-testid="tms-rich"><Rich text={text} names={names} /></div>
+      {long && <button type="button" className="tms-more" onClick={() => setOpen(!open)} data-testid="tms-more" aria-expanded={open}>
+        {open ? <><ChevronUp size={13} />Show less</> : <><ChevronDown size={13} />Show more</>}</button>}
+    </>
+  )
+}
+
+function LiveLines({ room }) {
+  const lines = liveLines(room.bots)
+  if (!lines.length) return null
+  return (
+    <div className="tms-live" aria-live="polite" data-testid="tms-live">
+      {lines.map((l) => <div key={l.id} className="tms-live-line"><span className="tms-typing" aria-hidden="true"><i /><i /><i /></span>{l.text}</div>)}
+    </div>
+  )
+}
+
+// One @ is one card: who gave it to whom, what they asked for, where it stands, and
+// the result once it is back (its first lines; "Show all" opens the whole answer).
+function TaskCard({ m, rows, room, leads, people, names, nowOf, web }) {
+  const from = speaker(m.by, room, leads, people)
+  return (
+    <div className="tms-task" data-testid="tms-task">
+      <div className="tms-task-ask"><Text text={m.text} names={names} /></div>
+      {rows.map((r) => {
+        const to = speaker(r.to, room, leads, people)
+        return (
+          <div key={r.assignment_id} className="tms-task-row" data-testid="tms-task-row" data-state={r.state}>
+            <div className="tms-task-head">
+              <span className="tms-task-who"><b>{from.kind === 'bot' ? from.name : cap(from.name)}</b><ArrowRight size={13} aria-label="to" />
+                <Avatar who={to} now={nowOf(r.to)} /><b>{to.name}</b>{to.kind === 'bot' && <span className="tms-owner">· {botLine(to)}</span>}</span>
+              <span className="tm-spacer" />
+              {(() => {
+                // an @ nobody has taken yet, while its Bot is already at work, reads "In progress"
+                const live = r.state === 'open' && dotState(nowOf(r.to)) === 'working'
+                return <span className={`tms-state ${live ? 'is-work' : r.tone}`} data-testid="tms-task-state">{live ? 'In progress' : r.label}</span>
+              })()}
+            </div>
+            {r.take && r.state !== 'closed' && r.take.text && <div className="tms-task-take">{to.name}: {summary(r.take.text, 140).text}</div>}
+            {r.reason && (r.state === 'declined' || r.state === 'unanswered') && <div className="tms-task-take">{r.reason}</div>}
+            {r.result && <TaskResult m={r.result} names={names} web={web} mine={to.mine !== false} />}
+          </div>
+        )
+      })}
+    </div>
+  )
+}
+
+function TaskResult({ m, names, web, mine }) {
+  const [open, setOpen] = useState(false)
+  const s = summary(m.text)
+  return (
+    <div className="tms-result" data-testid="tms-result">
+      <div className="tms-result-label"><Check size={12} />Result · {fmtClock(m.ts)}</div>
+      {open ? <div className="tms-rich"><Rich text={m.text} names={names} /></div> : <div className="tms-result-sum">{s.text}</div>}
+      {s.cut && <button type="button" className="tms-more" onClick={() => setOpen(!open)} aria-expanded={open} data-testid="tms-result-more">
+        {open ? <><ChevronUp size={13} />Show less</> : <><ChevronDown size={13} />Show all</>}</button>}
+      {m.files?.length > 0 && <FileCard files={m.files} web={web} mine={mine} />}
+    </div>
+  )
+}
+
+function Messages({ folded, room, leads, people, serverNow, web }) {
   const ref = useRef(null)
-  const count = folded.main.length
+  const names = useMemo(() => roomNames(room, leads), [room, leads])
+  const { cards, hidden } = useMemo(() => taskCards(folded), [folded])
+  const nowOf = (id) => room.bots.find((b) => b.lead_id === id)?.now
+  // the chat, with each held-back wake as a grey line at its time; results live on their card
+  const items = useMemo(() => {
+    const out = folded.main.filter((m) => !hidden.has(m.seq)).map((m) => ({ ts: m.ts, m }))
+    for (const s of sleepLines(room.bots, serverNow)) out.push({ ts: s.ts, s })
+    return out.sort((a, b) => a.ts - b.ts)
+  }, [folded, hidden, room.bots, serverNow])
+  const count = items.length
   useEffect(() => { const el = ref.current; if (el) el.scrollTop = el.scrollHeight }, [count])
   return (
     <div className="tms-scroll" ref={ref} data-testid="tms-messages">
       {count === 0 && <div className="tm-empty">No messages yet. Say hi, and type @ to call a Bot.</div>}
-      {folded.main.map((m) => {
+      {items.map(({ m, s }) => {
+        if (s) return <div key={s.key} className="tms-sleep" role="note" data-testid="tms-sleep">{s.text} · {fmtClock(s.ts)}</div>
         const who = speaker(m.by, room, leads, people)
         if (who.kind === 'app' || m.kind === 'system' || m.kind === 'pause') {
           return <div key={m.seq} className={`tms-note ${isWarnNote(m.text) ? 'is-warn' : ''} ${isBarRaiser(m.text) ? 'is-br' : ''}`}
             role="note" data-testid="tms-note">{m.text}</div>
         }
-        const answer = m.answers?.response
+        const rows = cards.get(m.seq)
         return (
           <div key={m.seq} className={`tms-msg is-${who.kind}`} data-testid="tms-msg" data-kind={who.kind}>
-            <Avatar who={who} />
+            <Avatar who={who} now={who.kind === 'bot' ? nowOf(m.by) : undefined} />
             <div className="tms-msg-body">
               <div className="tms-msg-head"><Name who={who} /><span className="tms-time">{fmtClock(m.ts)}</span>
-                {answer === 'result' && <span className="tms-pill is-ok"><Check size={12} />Result</span>}
-                {answer === 'take' && <span className="tms-pill">On it</span>}
+                {rows && <span className="tms-pill">Task</span>}
               </div>
-              <div className="tms-bubble"><Text text={m.text} room={room} /></div>
-              {m.assignments.length > 0 && <div className="tms-work">
-                {m.assignments.map((a) => {
-                  const b = speaker(a.to, room, leads, people)
-                  return <span key={a.assignment_id} className={`tms-pill ${a.state === 'closed' ? 'is-ok' : ''}`} data-testid="tms-work">
-                    <Bot size={12} />{b.name}: {WORK[a.state] || a.state}</span>
-                })}
-              </div>}
+              {rows
+                ? <TaskCard m={m} rows={rows} room={room} leads={leads} people={people} names={names} nowOf={nowOf} web={web} />
+                : <div className="tms-bubble"><Text text={m.text} names={names} /></div>}
+              {!rows && m.files?.length > 0 && <FileCard files={m.files} web={web} mine={who.mine !== false} />}
             </div>
           </div>
         )
@@ -346,7 +451,7 @@ function Composer({ room, leads, busy, disabled, onSend }) {
   const send = async () => {
     const body = text.trim()
     if (!body || disabled) return
-    const { mentions } = parseOwnerMentions(body, leads)
+    const mentions = roomMentions(body, room.bots, leads)
     const ok = await onSend({ channel_id: room.id, thread: 'main', text: body, mentions, cc: [], everyone: false })
     if (ok) setText('')
   }
@@ -390,7 +495,7 @@ function Members({ room, act, api, busy, onSetup }) {
       {room.bots.map((b) => (
         <div key={b.lead_id} className="tms-member-wrap">
           <div className="tms-member" data-testid="tms-bot">
-            <Avatar who={{ kind: 'bot' }} /><Name who={{ kind: 'bot', name: b.name, owner: b.owner }} />
+            <Avatar who={{ kind: 'bot' }} now={b.now || null} /><Name who={{ kind: 'bot', name: b.name, owner: b.owner }} />
             <span className="tm-spacer" />
             {room.host && <button className="tms-x" aria-label={`Remove ${b.name}`} disabled={busy} onClick={() => removeBot(b)}><X size={14} /></button>}
           </div>
