@@ -2,10 +2,10 @@
 // give work and get results, take someone out. Everything else (meetings, secretary,
 // bar raiser, limits ...) lives on in App.jsx, shown only when the backend runs with
 // every feature on (GET /simple -> full).
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useAppApi, useNavigate, useNotify } from '@kirocrew/app-sdk'
 import { Btn, Input } from '@kirocrew/app-sdk/ui'
-import { ArrowRight, ArrowUp, Bot, Check, ChevronDown, ChevronUp, ExternalLink, LogOut, Plus, User, UserPlus, X } from 'lucide-react'
+import { ArrowDown, ArrowRight, ArrowUp, Bot, Check, ChevronDown, ChevronUp, ExternalLink, LogOut, Plus, User, UserPlus, X } from 'lucide-react'
 import css from './styles.css?inline'
 import FullPage, { useTeamState } from './App.jsx'
 import RoomMemo from './RoomMemo.jsx'
@@ -13,7 +13,9 @@ import { addBody, CHAT_TOOLS, chatToolsBody, chatToolsSwitch } from './botSource
 import { useBots } from './useBots.js'
 import { fmtClock, foldChannel, leadIndex } from './model.js'
 import { botLine, cap, errorText, isBarRaiser, isWarnNote, notWokenLine, speaker, steps } from './simpleModel.js'
-import { DOT_WORDS, blocks, dotState, inline, isLong, liveLines, roomBar, roomMentions, sleepLines, summary, taskCards } from './roomModel.js'
+import { DOT_WORDS, dotState, isLong, liveLines, roomBar, roomMentions, sleepLines, summary, taskCards } from './roomModel.js'
+import { Rich } from './rich.js'
+import { atBottom, dividerSeq, draftId, mentionOptions, mentionQuery, moveIndex, onNewRows, rollback, sendError, visiblePending } from './chatModel.js'
 import FileCard from './FileCard.jsx'
 
 const BASE = '/api/apps/team-mode'
@@ -90,7 +92,7 @@ function Rooms({ v, api, reload }) {
         {(making || blank) ? (
           <MakeRoom v={v} busy={busy} act={act} api={api} onMade={(id) => { setCurrent(id); setMaking(false) }} />
         ) : room ? (
-          <RoomView key={room.id} room={room} v={v} state={state} leads={leads} bots={bots} api={api} act={act} busy={busy} />
+          <RoomView key={room.id} room={room} v={v} state={state} leads={leads} bots={bots} api={api} act={act} busy={busy} poll={poll} />
         ) : <div className="tm-empty">{rooms.length ? 'Pick a room.' : 'Press Join to enter the room.'}</div>}
       </main>
     </div>
@@ -268,10 +270,34 @@ function Name({ who }) {
   return <span className="tms-name"><b>{cap(who.name)}</b>{who.you && <span className="tms-owner">(you)</span>}</span>
 }
 
-function RoomView({ room, v, state, leads, bots, api, act, busy }) {
+// How long a send may take before it counts as failed (the words come back to the box,
+// and Enter tries again with the same client_id).
+const SEND_TIMEOUT_MS = 12000
+
+function RoomView({ room, v, state, leads, bots, api, act, busy, poll }) {
   const s = steps(room)
   const folded = useMemo(() => foldChannel(state?.entries?.[room.id] || []), [state, room.id])
   const [showSetup, setShowSetup] = useState(false)
+  // optimistic sends: shown at once, dropped when the room echoes them back, rolled back on failure
+  const [pending, setPending] = useState([])
+  const shown = useMemo(() => visiblePending(pending, folded.messages), [pending, folded])
+  const send = useCallback(async (body, failed) => {
+    const client_id = draftId(failed, body.text)
+    const lastSeq = folded.messages.at(-1)?.seq || 0
+    setPending((p) => [...rollback(p, client_id), { client_id, text: body.text, ts: Date.now() / 1000, afterSeq: lastSeq }])
+    const ctl = new AbortController()
+    const timer = setTimeout(() => ctl.abort(), SEND_TIMEOUT_MS)
+    try {
+      await api.post(`${BASE}/messages`, { ...body, client_id }, { signal: ctl.signal })
+      poll?.(true)
+      return { ok: true }
+    } catch (e) {
+      setPending((p) => rollback(p, client_id))
+      return { ok: false, client_id, why: sendError(ctl.signal.aborted ? { timeout: true } : e, errorText) }
+    } finally {
+      clearTimeout(timer)
+    }
+  }, [api, folded, poll])
   const setup = room.host && (!s.all || showSetup)
   return (
     <div className="tms-room-grid">
@@ -296,10 +322,11 @@ function RoomView({ room, v, state, leads, bots, api, act, busy }) {
             {s.all && <Btn onClick={() => setShowSetup(false)}>Done</Btn>}
           </div>
         )}
-        <Messages folded={folded} room={room} leads={leads} people={v.people} serverNow={v.now} web={v.ks_web} />
+        <Messages folded={folded} room={room} leads={leads} people={v.people} serverNow={v.now} web={v.ks_web}
+          pending={shown} />
         <LiveLines room={room} />
-        <Composer room={room} leads={leads} busy={busy} disabled={room.state === 'removed' || room.state === 'joining'}
-          onSend={(body) => act(() => api.post(`${BASE}/messages`, body))} />
+        <Composer room={room} leads={leads} disabled={room.state === 'removed' || room.state === 'joining'}
+          onSend={send} landed={(id) => folded.messages.some((m) => m.client_id === id)} />
       </section>
       <Members room={room} act={act} api={api} busy={busy} onSetup={() => setShowSetup(true)} />
     </div>
@@ -312,23 +339,6 @@ function roomNames(room, leads) {
   for (const b of room.bots) for (const n of [b.name, b.handle, leads?.get?.(b.lead_id)?.handle]) if (n) { out.add(n); out.add(n.toLowerCase()) }
   for (const p of room.people) if (p.name) { out.add(p.name); out.add(p.name.toLowerCase()) }
   return out
-}
-
-function Inline({ text, names }) {
-  return <>{inline(text, names).map((p, i) => p.t === 'code' ? <code key={i} className="tms-code">{p.v}</code>
-    : p.t === 'bold' ? <b key={i}>{p.v}</b>
-      : p.t === 'mention' ? <span key={i} className="tm-mention">{p.v}</span> : <span key={i}>{p.v}</span>)}</>
-}
-
-// Light Markdown (roomModel.blocks), drawn as elements: no message can inject HTML.
-function Rich({ text, names }) {
-  return <>{blocks(text).map((b, i) => b.type === 'code'
-    ? <pre key={i} className="tms-pre" data-lang={b.lang || undefined}><code>{b.text}</code></pre>
-    : b.type === 'list'
-      ? (b.ordered
-        ? <ol key={i} className="tms-list">{b.items.map((t, j) => <li key={j}><Inline text={t} names={names} /></li>)}</ol>
-        : <ul key={i} className="tms-list">{b.items.map((t, j) => <li key={j}><Inline text={t} names={names} /></li>)}</ul>)
-      : <p key={i} className="tms-p"><Inline text={b.text} names={names} /></p>)}</>
 }
 
 // A long message shows its first lines; "Show more" opens the rest.
@@ -399,8 +409,16 @@ function TaskResult({ m, names, web, mine }) {
   )
 }
 
-function Messages({ folded, room, leads, people, serverNow, web }) {
+const SEEN_KEY = 'kirocrew.team-mode.seen.'
+
+function Messages({ folded, room, leads, people, serverNow, web, pending }) {
   const ref = useRef(null)
+  // "New messages": what was new when this room was opened stays marked while it is open
+  const [lastSeen] = useState(() => { const n = Number(localStorage.getItem(SEEN_KEY + room.id)); return Number.isFinite(n) && n > 0 ? n : null })
+  const divider = useMemo(() => dividerSeq(folded.main, lastSeen, (m) => m.by === 'owner'), [folded, lastSeen])
+  const bottom = useRef(true)
+  const [unseen, setUnseen] = useState(0)
+  const toBottom = () => { const el = ref.current; if (el) el.scrollTop = el.scrollHeight; bottom.current = true; setUnseen(0) }
   const names = useMemo(() => roomNames(room, leads), [room, leads])
   const { cards, hidden } = useMemo(() => taskCards(folded), [folded])
   const nowOf = (id) => room.bots.find((b) => b.lead_id === id)?.now
@@ -410,21 +428,62 @@ function Messages({ folded, room, leads, people, serverNow, web }) {
     for (const s of sleepLines(room.bots, serverNow)) out.push({ ts: s.ts, s })
     return out.sort((a, b) => a.ts - b.ts)
   }, [folded, hidden, room.bots, serverNow])
-  const count = items.length
-  useEffect(() => { const el = ref.current; if (el) el.scrollTop = el.scrollHeight }, [count])
+  const count = items.length + pending.length
+  const prev = useRef(null)
+  // scroll lock: follow new rows only when already at the bottom (or when I sent one)
+  useLayoutEffect(() => {
+    const el = ref.current
+    if (!el) return
+    if (prev.current === null) { // first paint: show the "New messages" line, else the end
+      const line = el.querySelector('[data-testid="tms-new-line"]')
+      if (line) { line.scrollIntoView({ block: 'center' }); bottom.current = atBottom(el) } else toBottom()
+    } else {
+      const mine = pending.length > prev.current.pending
+      const d = onNewRows(unseen, count - prev.current.count, { bottom: bottom.current, mine })
+      if (d.follow) toBottom()
+      else if (d.unseen !== unseen) setUnseen(d.unseen)
+    }
+    prev.current = { count, pending: pending.length }
+  }, [count]) // eslint-disable-line react-hooks/exhaustive-deps
+  // what I have seen: the newest seq, once I am at the bottom
+  const newest = folded.main.at(-1)?.seq || 0
+  useEffect(() => { if (bottom.current && newest) try { localStorage.setItem(SEEN_KEY + room.id, String(newest)) } catch { /* private mode */ } }, [newest, unseen, room.id])
+  const onScroll = () => { bottom.current = atBottom(ref.current); if (bottom.current && unseen) setUnseen(0) }
   return (
-    <div className="tms-scroll" ref={ref} data-testid="tms-messages">
+    <div className="tms-scroll-wrap">
+    <div className="tms-scroll" ref={ref} data-testid="tms-messages" onScroll={onScroll}>
       {count === 0 && <div className="tm-empty">No messages yet. Say hi, and type @ to call a Bot.</div>}
       {items.map(({ m, s }) => {
         if (s) return <div key={s.key} className="tms-sleep" role="note" data-testid="tms-sleep">{s.text} · {fmtClock(s.ts)}</div>
+        const line = m.seq === divider && <div key={`new-${m.seq}`} className="tms-new-line" data-testid="tms-new-line" role="separator"><span>New messages</span></div>
+        if (line) return [line, <MessageRow key={m.seq} m={m} room={room} leads={leads} people={people} names={names} cards={cards} nowOf={nowOf} web={web} />]
+        return <MessageRow key={m.seq} m={m} room={room} leads={leads} people={people} names={names} cards={cards} nowOf={nowOf} web={web} />
+      })}
+      {pending.map((p) => (
+        <div key={p.client_id} className="tms-msg is-person is-pending" data-testid="tms-pending" data-client-id={p.client_id}>
+          <Avatar who={{ kind: 'person', you: true }} />
+          <div className="tms-msg-body">
+            <div className="tms-msg-head"><Name who={speaker('owner', room)} /><span className="tms-time">Sending…</span></div>
+            <div className="tms-bubble"><Text text={p.text} names={names} /></div>
+          </div>
+        </div>
+      ))}
+    </div>
+    {unseen > 0 && <button type="button" className="tms-jump" onClick={toBottom} data-testid="tms-jump">
+      <ArrowDown size={14} />{unseen} new {unseen === 1 ? 'message' : 'messages'}</button>}
+    </div>
+  )
+}
+
+function MessageRow({ m, room, leads, people, names, cards, nowOf, web }) {
         const who = speaker(m.by, room, leads, people)
         if (who.kind === 'app' || m.kind === 'system' || m.kind === 'pause') {
-          return <div key={m.seq} className={`tms-note ${isWarnNote(m.text) ? 'is-warn' : ''} ${isBarRaiser(m.text) ? 'is-br' : ''}`}
+          return <div className={`tms-note ${isWarnNote(m.text) ? 'is-warn' : ''} ${isBarRaiser(m.text) ? 'is-br' : ''}`}
             role="note" data-testid="tms-note">{m.text}</div>
         }
         const rows = cards.get(m.seq)
         return (
-          <div key={m.seq} className={`tms-msg is-${who.kind}`} data-testid="tms-msg" data-kind={who.kind}>
+          <div className={`tms-msg is-${who.kind}`} data-testid="tms-msg" data-kind={who.kind}>
             <Avatar who={who} now={who.kind === 'bot' ? nowOf(m.by) : undefined} />
             <div className="tms-msg-body">
               <div className="tms-msg-head"><Name who={who} /><span className="tms-time">{fmtClock(m.ts)}</span>
@@ -437,41 +496,62 @@ function Messages({ folded, room, leads, people, serverNow, web }) {
             </div>
           </div>
         )
-      })}
-    </div>
-  )
 }
 
-function Composer({ room, leads, busy, disabled, onSend }) {
+function Composer({ room, leads, disabled, onSend, landed }) {
   const [text, setText] = useState('')
-  const [pop, setPop] = useState(false)
+  const [shut, setShut] = useState(false) // Escape closed the pop-up for this @word
+  const [hi, setHi] = useState(0)
+  const [failed, setFailed] = useState(null) // {client_id, text, why}: a retry of these words keeps the id
+  // a send that timed out may still have arrived: once the room shows it, there is nothing to retry
+  const arrived = !!failed && landed(failed.client_id)
+  useEffect(() => {
+    if (!arrived) return
+    setText((t) => (t === failed.text ? '' : t))
+    setFailed(null)
+  }, [arrived]) // eslint-disable-line react-hooks/exhaustive-deps
   const ta = useRef(null)
-  const handles = room.bots.map((b) => ({ ...b, handle: leads.get(b.lead_id)?.handle || b.name }))
-  const pick = (h) => { setText((t) => `${t.replace(/@[\w.-]*$/, '')}@${h} `); setPop(false); ta.current?.focus() }
+  const q = mentionQuery(text)
+  const options = q === null || shut ? [] : mentionOptions(room, leads, q, botLine)
+  const pick = (o) => { setText((t) => `${t.replace(/@[\w.-]*$/, '')}@${o.insert} `); setShut(false); setHi(0); ta.current?.focus() }
   const send = async () => {
     const body = text.trim()
     if (!body || disabled) return
     const mentions = roomMentions(body, room.bots, leads)
-    const ok = await onSend({ channel_id: room.id, thread: 'main', text: body, mentions, cc: [], everyone: false })
-    if (ok) setText('')
+    setText('') // it shows in the room at once
+    const r = await onSend({ channel_id: room.id, thread: 'main', text: body, mentions, cc: [], everyone: false }, failed)
+    if (r.ok) { setFailed(null); return }
+    setFailed({ client_id: r.client_id, text: body, why: r.why })
+    setText((t) => t || body) // the words come back, unless something new was typed meanwhile
+  }
+  const onKey = (e) => {
+    if (e.nativeEvent.isComposing) return
+    if (options.length && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) { e.preventDefault(); setHi((i) => moveIndex(i, options.length, e.key)); return }
+    if (options.length && (e.key === 'Enter' || e.key === 'Tab') && !e.shiftKey) { e.preventDefault(); pick(options[Math.min(hi, options.length - 1)]); return }
+    if (options.length && e.key === 'Escape') { e.preventDefault(); setShut(true); return }
+    if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send() }
   }
   return (
     <div className="tms-composer">
-      {pop && handles.length > 0 && (
-        <div className="tms-pop" role="listbox" aria-label="Call a Bot">
-          {handles.map((b) => (
-            <button key={b.lead_id} role="option" className="tms-pop-item" onMouseDown={(e) => { e.preventDefault(); pick(b.handle) }}>
-              <span className="tms-av is-bot sm"><Bot size={13} /></span><b>{b.name}</b><span className="tms-owner">· {botLine(b)}</span>
+      {options.length > 0 && (
+        <div className="tms-pop" role="listbox" aria-label="Mention someone" data-testid="tms-pop">
+          {options.map((o, i) => (
+            <button key={o.key} role="option" aria-selected={i === hi} className={`tms-pop-item ${i === hi ? 'is-hi' : ''}`}
+              onMouseEnter={() => setHi(i)} onMouseDown={(e) => { e.preventDefault(); pick(o) }} data-kind={o.kind}>
+              {o.kind === 'bot'
+                ? <span className="tms-av is-bot sm"><Bot size={13} /></span>
+                : <span className="tms-av is-person sm"><User size={13} /></span>}
+              <b>{o.label}</b><span className="tms-owner">· {o.sub}</span>
             </button>
           ))}
         </div>
       )}
+      {failed && text === failed.text && <div className="tms-send-err" role="alert" data-testid="tms-send-err">Not sent: {failed.why}</div>}
       <div className="tms-composer-box">
-        <textarea ref={ta} className="tm-textarea" rows={1} value={text} disabled={disabled || busy} aria-label="Message"
-          placeholder="Say something. Type @ to call a Bot."
-          onChange={(e) => { setText(e.target.value); setPop(/(^|\s)@[\w.-]*$/.test(e.target.value)) }}
-          onKeyDown={(e) => { if (e.nativeEvent.isComposing) return; if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send() } }} />
-        <button className="tm-send" onClick={send} disabled={disabled || busy || !text.trim()} aria-label="Send"><ArrowUp size={16} /></button>
+        <textarea ref={ta} className="tm-textarea" rows={1} value={text} disabled={disabled} aria-label="Message"
+          placeholder="Say something. Type @ to mention someone."
+          onChange={(e) => { setText(e.target.value); setShut(false); setHi(0) }} onKeyDown={onKey} />
+        <button className="tm-send" onClick={send} disabled={disabled || !text.trim()} aria-label="Send"><ArrowUp size={16} /></button>
       </div>
     </div>
   )
