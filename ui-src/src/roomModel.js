@@ -155,7 +155,9 @@ export function blocks(text) {
 export function inline(text, names) {
   const out = []
   // links: [words](https://...) and bare https://... only; any other scheme stays text
-  const re = /(`[^`\n]+`)|(\*\*[^*\n]+\*\*)|(@[\w.-]+)|(\[[^\]\n]+\]\(https?:\/\/[^\s()<>]+\))|(https?:\/\/[^\s<>()]+[^\s<>().,;:!?'"])/g
+  // In a shared room the backend turns every [ ] into ( ) (shared_rules.clean), so
+  // "(words)(https://...)" is the same link after that trip.
+  const re = /(`[^`\n]+`)|(\*\*[^*\n]+\*\*)|(@[\w.-]+)|([[(][^\]()\n]+[\])]\(https?:\/\/[^\s()<>]+\))|(https?:\/\/[^\s<>()]+[^\s<>().,;:!?'"])/g
   const s = String(text || '')
   let last = 0
   for (const m of s.matchAll(re)) {
@@ -167,7 +169,7 @@ export function inline(text, names) {
     if (m[1]) out.push({ t: 'code', v: tok.slice(1, -1) })
     else if (m[2]) out.push({ t: 'bold', v: tok.slice(2, -2) })
     else if (m[4]) {
-      const at = tok.lastIndexOf('](')
+      const at = tok.lastIndexOf('(http') - 1
       out.push({ t: 'link', v: tok.slice(1, at), href: tok.slice(at + 2, -1) })
     } else if (m[5]) out.push({ t: 'link', v: tok, href: tok })
     else out.push({ t: 'mention', v: tok })

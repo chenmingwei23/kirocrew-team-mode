@@ -14,6 +14,8 @@ test('Markdown never lets HTML in: tags stay text, only http(s) links become lin
   assert.ok(html.includes('&lt;img src=x onerror=alert(1)&gt;'))
   assert.ok(html.includes('<a class="tms-a" href="https://kiro.dev/docs" target="_blank" rel="noreferrer noopener">ok</a>'))
   assert.ok(!html.includes('href="javascript'))
+  const shared = renderToStaticMarkup(h(Rich, { text: 'see (market rules)(https://kiro.dev/docs)', names: new Set() }))
+  assert.ok(shared.includes('>market rules</a>'), 'a link whose brackets a shared room turned round still works')
   assert.ok(html.includes('href="https://kiro.dev"'), 'a bare link drops the full stop after it')
   assert.ok(html.includes('<ul class="tms-list"><li>'))
 })
