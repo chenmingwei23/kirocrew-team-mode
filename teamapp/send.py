@@ -18,6 +18,7 @@ import time
 from pathlib import Path
 
 from . import decisions, fold, identity, ledger, limits, shared_rules
+from . import files as attach
 
 OWNER = fold.OWNER
 CONTROL = limits.CONTROL
@@ -243,17 +244,27 @@ def post(root: Path, sender: str, *, text: str, channel_id: str | None = None, t
          mentions: list[str] | None = None, cc: list[str] | None = None, everyone: bool = False,
          answers: str | None = None, response: str | None = None, reason: str | None = None,
          reply_to: int | None = None, kind: str = "message", now: float | None = None,
-         client_id: str | None = None) -> dict:
+         client_id: str | None = None, files: list[dict] | None = None) -> dict:
     """Admit one message from ``sender`` (a lead id, or ``"owner"``).
 
     ``client_id`` (optional, the sender's own key) makes a resend safe: the same sender
     and ``client_id`` in one channel is admitted once, checked under the same lock as
-    the write, and the resend gets the first message back with ``duplicate=True``."""
+    the write, and the resend gets the first message back with ``duplicate=True``.
+
+    ``files`` are Kiro Space pointers (``files.py``), already uploaded: checked here,
+    stored on the message, never fetched."""
     now = time.time() if now is None else now
     is_owner = sender == OWNER
     if client_id is not None and not (isinstance(client_id, str) and CLIENT_ID_RE.match(client_id)):
         return _refused("bad_client_id", advice="client_id is 1-64 letters, digits or . _ : -; "
                                                 "fix the arguments and call again")
+    try:
+        files = attach.check_pointers(files)
+    except attach.FileError as exc:
+        return _refused(exc.code, **exc.extra)
+    if files and (kind == "notice" or response in ("take", "decline", "ask", "no_result")):
+        return _refused("files_need_result", advice="attach files to a result or a plain message; "
+                                                    "fix the arguments and call again")
     if not isinstance(text, str) or not text.strip():
         return _refused("empty_text")
     if len(text) > limits.MAX_TEXT:
@@ -293,7 +304,7 @@ def post(root: Path, sender: str, *, text: str, channel_id: str | None = None, t
         return _post_to_hub(root, sender, channel_id, text=text, thread=thread, root_seq=root_seq,
                             also_main=also_main, mentions=mentions, cc=cc, everyone=everyone, answers=answers,
                             response=response, reason=reason, reply_to=reply_to, kind=kind, summon_br=summon_br,
-                            client_id=client_id)
+                            client_id=client_id, files=files)
 
     with ledger.transaction(root):
         if limits.stopped(root):
@@ -492,7 +503,8 @@ def post(root: Path, sender: str, *, text: str, channel_id: str | None = None, t
             "mentions": mentions + ([BAR_RAISER] if summon_br else []),
             "cc": cc, "everyone": bool(everyone), "also_main": bool(also_main), "reply_to": reply_to,
             "answers": answer, "chain": chain, **({"ask_human": True} if ask_human else {}),
-            **({"client_id": client_id} if client_id is not None else {})}))
+            **({"client_id": client_id} if client_id is not None else {}),
+            **({"files": files} if files else {})}))
         if hold_reason:
             out_rows.append((file, "message/held", "app", {"msg_id": msg_id, "reason": hold_reason}))
         else:
@@ -564,7 +576,8 @@ def _owner_name(root: Path, lead_id: str) -> str:
 
 
 def _post_to_hub(root: Path, sender: str, channel_id: str, *, text: str, thread, root_seq, also_main, mentions,
-                 cc, everyone, answers, response, reason, reply_to, kind, summon_br, client_id=None) -> dict:
+                 cc, everyone, answers, response, reason, reply_to, kind, summon_br, client_id=None,
+                 files=None) -> dict:
     """A post in a group another owner hosts (``peer.py``). Only the host's ``post``
     admits it, so here it is only checked enough to fail fast, then queued for the
     pipe loop. Nothing is written to the mirror: the host's signed copy comes back.
@@ -610,7 +623,7 @@ def _post_to_hub(root: Path, sender: str, channel_id: str, *, text: str, thread,
         out_id = peer.queue(root, channel_id, "post", {
             "lead": sender, "text": text, "thread": thread, "root_seq": root_seq, "also_main": bool(also_main),
             "mentions": mentions, "cc": cc, "answers": answers, "response": response, "reason": reason,
-            "reply_to": reply_to, "kind": kind, **cid})
+            "reply_to": reply_to, "kind": kind, **cid, **({"files": files} if files else {})})
     return {"status": "accepted", "queued": True, "out_id": out_id, "channel_id": channel_id,
             "advice": "sent to the gateway of the owner who hosts this group; it shows in the group once that "
                       "host admits it. Do not resend; end this turn."}

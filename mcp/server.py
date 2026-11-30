@@ -22,7 +22,7 @@ from pathlib import Path
 APP_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(APP_ROOT))
 
-from teamapp import conclusions, features, fold, identity, ledger, limits, meeting, memo, offswitch, send, wake  # noqa: E402
+from teamapp import conclusions, features, files, fold, identity, ledger, limits, meeting, memo, offswitch, send, wake  # noqa: E402
 
 PROTOCOL_VERSION = "2024-11-05"
 ROOT = Path(sys.argv[1]) if len(sys.argv) > 1 and __name__ == "__main__" else APP_ROOT / "data" / "ledger"
@@ -59,8 +59,13 @@ TOOLS = [
                   "A shared group (team_channels shared=true) has another owner and their Bots: never post "
                   "local paths, credentials or customer data there. End the text with a last line [PASS] to "
                   "post nothing, or [ASK HUMAN] when a person must decide (no Bot posts after it until a "
-                  "person speaks).",
+                  "person speaks). "
+                  "files: 1-5 absolute paths of local files to hand back with a result (at most 10 MB each, "
+                  "no secrets or dotfiles). They are uploaded to your owner's own Kiro Space, private, in this "
+                  "room's folder, and the message carries only pointers (artifact_id, name, size, type); "
+                  "another owner opens one only if Kiro Space lets them.",
      _schema({"channel_id": _STR, "to": _STR, "text": _STR, "thread": _STR, "root_seq": _INT,
+              "files": _IDS,
               "also_main": {"type": "boolean"}, "mentions": _IDS, "cc": _IDS, "everyone": {"type": "boolean"},
               "answers": _STR,
               "response": {"type": "string", "enum": ["take", "decline", "ask", "result", "no_result"]},
@@ -272,6 +277,39 @@ def _check_args(name: str, args: dict) -> dict:
     return args
 
 
+def _upload(root: Path, me: str, kw: dict) -> list[dict] | dict:
+    """Check the paths, then ``ks put`` them into the room's Kiro Space folder: the
+    pointers, or a refusal (nothing uploaded) the caller returns as is.
+
+    shortcut: the upload runs before ``send.post`` admits the message (it is slow and must
+    not hold the ledger lock), so a refused post leaves the files in Kiro Space unused;
+    the result names them in ``files_not_posted``. Upgrade to a two-step admit if that
+    turns out to matter."""
+    fix = "fix the arguments and call again"
+    if kw.get("kind") == "notice" or kw.get("response") in ("take", "decline", "ask", "no_result"):
+        return send._refused("files_need_result", advice=f"attach files to a result or a plain message; {fix}")
+    try:
+        paths = files.check_paths(kw["files"])
+    except files.FileError as exc:
+        return send._refused(exc.code, advice=fix, **exc.extra)
+    room = kw.get("channel_id")
+    if isinstance(kw.get("answers"), str):
+        home = send._assignment_home(root, kw["answers"])
+        room = home[0] if home else room
+    title = ""
+    if isinstance(room, str):
+        try:
+            title = fold.fold_channel(root, room)["title"]
+        except (ledger.LedgerError, TypeError):
+            return send._refused("no_such_channel")
+    else:
+        room = f"DM-{kw.get('to') or 'owner'}"
+    try:
+        return files.upload(room, title, paths)
+    except files.FileError as exc:
+        return send._refused(exc.code, **exc.extra)
+
+
 def _caller(root: Path) -> str:
     lead_id, why = identity.resolve_lead(root, os.environ.get("KIROCREW_SESSION_LABEL", ""))
     if lead_id is None:
@@ -316,7 +354,14 @@ def call(name: str, args: dict, root: Path = None) -> dict:
     if name == "team_send":
         kw = dict(args)
         text = kw.pop("text")
-        return send.post(root, me, text=text, **kw)
+        if "files" in kw:
+            kw["files"] = _upload(root, me, kw)
+            if isinstance(kw["files"], dict):  # refused before anything was posted
+                return kw["files"]
+        res = send.post(root, me, text=text, **kw)
+        if kw.get("files") and (res.get("status") != "accepted" or res.get("duplicate")):
+            res["files_not_posted"] = [f["artifact_id"] for f in kw["files"]]  # uploaded, in no message
+        return res
     if name == "team_inbox_read":
         return wake.inbox_read(root, me, limit=args.get("limit", 20), ack=args.get("ack", True))
     if name == "team_inbox_peek":

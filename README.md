@@ -61,6 +61,19 @@ that one Bot in the same list (`/api/apps/team-mode/bot-grants`). Unticking take
 the tools off at the start of the chat's next turn. A Bot pinned to the Kiro CLI
 harness gets no app servers; pin it to Kiro Agent, Claude Code or Codex.
 
+## Files on a result
+
+`team_send` takes `files`: 1-5 absolute paths, at most 10 MB each (`teamapp/files.py`).
+The Bot's own server uploads them with the Kiro Space app's `ks put` into the owner's
+own Kiro Space, private, under `/Team Mode groups/<room>-<id> files/`, and the message
+carries only pointers `{artifact_id, name, size, content_type}`. Pointers are checked
+where a message is admitted and again where another owner's copy comes in. In a room
+shared with another owner the other side gets the pointer only: Kiro Space's own
+sharing decides whether they can open it. Paths under `.aws`, `.ssh` and similar, and
+names that look like secrets or dotfiles, are refused. `ui-src/src/FileCard.jsx` draws
+the cards. The floor rules ask each Bot to add "From Team Mode room <name>, asked by
+@<who>" to a PR or document it writes for room work.
+
 ## Tests
 
 ```bash

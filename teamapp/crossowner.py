@@ -38,7 +38,7 @@ import time
 from pathlib import Path
 from typing import Any
 
-from . import fold, identity, ledger, limits, peer, room_rules, send, shared_rules
+from . import files, fold, identity, ledger, limits, peer, room_rules, send, shared_rules
 
 log = logging.getLogger("kirocrew.app.team-mode")
 
@@ -322,7 +322,7 @@ def _post_args(data: dict) -> dict | None:
            "also_main": bool(data.get("also_main")), "mentions": ids(data.get("mentions")),
            "cc": ids(data.get("cc")), "answers": data.get("answers"), "response": data.get("response"),
            "reason": data.get("reason"), "reply_to": data.get("reply_to"), "kind": data.get("kind", "message"),
-           "client_id": data.get("client_id")}
+           "client_id": data.get("client_id"), "files": data.get("files")}  # pointers: send.post checks them
     ok = (isinstance(out["text"], str) and (out["thread"] is None or isinstance(out["thread"], str))
           and out["mentions"] != 0 and out["cc"] != 0
           and all(out[k] is None or (isinstance(out[k], int) and not isinstance(out[k], bool))
@@ -621,6 +621,8 @@ def _on_mirror(ctx: Any, root: Path, st: dict, env: dict) -> None:
                 data = {**data, "text": WITHHELD, "withheld": True}
             elif isinstance(data.get("text"), str):
                 data = {**data, "text": shared_rules.clean(data["text"]) or "(empty)"}
+            if "files" in data:  # only pointers cross owners; drop any that are not well formed
+                data = {**data, "files": files.clean_pointers(data["files"])}
             row = {**row, "data": data}
         elif row["type"] == room_rules.ROW and screen(ctx, data.get("text")):
             # the house rules are the other owner's words to my Bots: screened like a message
