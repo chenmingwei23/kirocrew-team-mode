@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "build": "vite build",
-    "test": "node --test src/model.test.js src/needsYou.test.js src/meetingStage.test.js src/leadsNow.test.js src/botSource.test.js src/msgBack.test.js src/simpleModel.test.js src/roomModel.test.js",
+    "test": "node --test src/model.test.js src/needsYou.test.js src/meetingStage.test.js src/leadsNow.test.js src/botSource.test.js src/msgBack.test.js src/simpleModel.test.js src/roomModel.test.js src/roomMemo.test.js",
     "build:preview": "vite build --config preview/vite.preview.config.js"
   },
   "devDependencies": {

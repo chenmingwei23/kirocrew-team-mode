@@ -575,6 +575,8 @@ const css = `/* Team Mode page. Every colour, radius and font reads a host desig
 .tms-result { border-left: 3px solid var(--ok); padding: 4px 0 4px 10px; display: flex; flex-direction: column; gap: 4px; }
 .tms-result-label { display: inline-flex; align-items: center; gap: 4px; font-size: 11.5px; font-weight: 600; color: var(--ok-text, var(--ok)); }
 .tms-result-sum { line-height: 1.45; overflow-wrap: anywhere; }
+.tms-memo { padding: 0 18px; }
+.tms-memo:empty { display: none; }
 `;
 function isBot(row) {
   return !!row && typeof row.name === "string" && row.name !== "default" && row.source !== "builtin";

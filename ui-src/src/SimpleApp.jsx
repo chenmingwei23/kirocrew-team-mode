@@ -8,6 +8,7 @@ import { Btn, Input } from '@kirocrew/app-sdk/ui'
 import { ArrowRight, ArrowUp, Bot, Check, ChevronDown, ChevronUp, ExternalLink, LogOut, Plus, User, UserPlus, X } from 'lucide-react'
 import css from './styles.css?inline'
 import FullPage, { useTeamState } from './App.jsx'
+import RoomMemo from './RoomMemo.jsx'
 import { addBody, CHAT_TOOLS, chatToolsBody, chatToolsSwitch } from './botSource.js'
 import { useBots } from './useBots.js'
 import { fmtClock, foldChannel, leadIndex, parseOwnerMentions } from './model.js'
@@ -285,6 +286,7 @@ function RoomView({ room, v, state, leads, bots, api, act, busy }) {
         <div className="tms-bar" data-testid="tms-bar">
           {roomBar(room, v.budget).map((t, i) => <span key={i}>{t}</span>)}
         </div>
+        <div className="tms-memo"><RoomMemo room={room} act={act} api={api} busy={busy} /></div>
         {setup && (
           <div className="tms-steps is-inline" data-testid="tms-setup">
             <div className="tms-step"><StepNum n={1} done /><div className="tms-step-body"><div className="tms-step-say">Room made.</div></div></div>
