@@ -73,10 +73,10 @@ test('typing @Pike calls the other owner\'s Pike, whose handle is Pike.bob', () 
 
 test('the top bar counts people and Bots and the room\'s own budget', () => {
   const room = { people: [{}, {}], bots: [{}] }
-  assert.deepEqual(roomBar(room, { today: 312000, left: 640000, cap: 1000000 }, { stopped: false }),
-    ['2 people', '1 Bot', '312k tokens today · 640k of 1M left'])
-  assert.deepEqual(roomBar(room, { today: 1020000, left: 0, cap: 1000000, spent: true }, {}).at(-1),
-    '1M tokens today · budget used up')
+  assert.deepEqual(roomBar(room, { used: 360000, left: 640000, cap: 1000000 }, { stopped: false }),
+    ['2 people', '1 Bot', '360k of 1M tokens used'])
+  assert.deepEqual(roomBar(room, { used: 1041000, left: 0, cap: 1000000, spent: true }, {}).at(-1),
+    '1M tokens used · budget used up')
   assert.equal(roomBar(room, { today: 5, left: 9, cap: 9 }, { stopped: true }).at(-1), 'Budget used up for every room')
   assert.equal(budgetOut({ spent: true }, {}), true)
   assert.equal(budgetOut({ spent: false }, { stopped: true }), true)

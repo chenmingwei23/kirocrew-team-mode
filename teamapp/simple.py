@@ -156,6 +156,12 @@ def view(root: Path) -> dict:
     st = peer.fold(root)
     leads = fold.directory(root)["leads"]
     names = _names(st)
+    for lead in leads.values():
+        # a third owner I never met (another guest in a room someone else hosts): their
+        # Bot's handle names them ("pike.bob"), so their words do not show as "Guest"
+        if lead.get("kind") == "remote" and lead.get("peer") and not names.get(lead["peer"]) \
+                and "." in lead.get("handle", ""):
+            names[lead["peer"]] = lead["handle"].rsplit(".", 1)[1]
     me_name = st["name"]
     control = limits._control(root)
     rooms = []
@@ -202,7 +208,7 @@ def view(root: Path) -> dict:
                     invited.append({"person": inv["for"], "joined": bool(inv["used"])})
         doc = st["docs"].get(cid, "")
         rooms.append({"id": cid, "title": ch["title"], "host": is_host, "state": state, "doc": doc,
-                      "budget": room_budget_today(root, cid, rows=control),
+                      "budget": limits.room_budget(root, cid, control),
                       "host_name": me_name if is_host else (joined or {}).get("hub_name", ""),
                       "people": people, "bots": bots, "invited": invited, "rules": room_rules.view(root, cid),
                       "memo": memo.view(root, cid)})
@@ -233,19 +239,6 @@ def budget_today(root: Path, now: float | None = None) -> dict:
     used = u["totals"]["tokens"]
     return {"today": today, "used": used, "cap": cap, "left": max(0, cap - used),
             "stopped": limits.stopped(root, rows) and limits.stop_reason(root) == "budget"}
-
-
-def room_budget_today(root: Path, room: str, now: float | None = None, rows: list[dict] | None = None) -> dict:
-    """One room's own budget: ``{today, used, cap, left, spent}``. ``today`` is this room's
-    share of the tokens charged since local midnight on this gateway (the other owner's
-    Bots are charged on their own gateway)."""
-    now = time.time() if now is None else now
-    midnight = _midnight(now)
-    rows = rows if rows is not None else limits._control(root)
-    today = sum(int((r["data"].get("rooms") or {}).get(room, 0)) for r in rows if r["type"] == "budget/charged"
-                and r["data"].get("kind") == "tokens" and isinstance(r["data"].get("rooms"), dict)
-                and r["ts"] >= midnight)
-    return {"today": today, **limits.room_budget(root, room, rows)}
 
 
 def add_budget(root: Path, room: str) -> dict:

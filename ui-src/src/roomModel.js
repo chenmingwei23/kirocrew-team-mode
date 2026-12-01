@@ -215,8 +215,8 @@ export function roomBar(room, budget, gateway) {
   const b = room?.bots?.length || 0
   const parts = [`${p} ${p === 1 ? 'person' : 'people'}`, `${b} ${b === 1 ? 'Bot' : 'Bots'}`]
   if (gateway?.stopped) parts.push('Budget used up for every room')
-  else if (budget?.spent) parts.push(`${shortTokens(budget.today)} tokens today · budget used up`)
-  else if (budget) parts.push(`${shortTokens(budget.today)} tokens today · ${shortTokens(budget.left)} of ${shortTokens(budget.cap)} left`)
+  else if (budget?.spent) parts.push(`${shortTokens(budget.used)} tokens used · budget used up`)
+  else if (budget) parts.push(`${shortTokens(budget.used)} of ${shortTokens(budget.cap)} tokens used`)
   return parts
 }
 

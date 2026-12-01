@@ -83,7 +83,7 @@ function Rooms({ v, api, reload }) {
         {rooms.map((r) => (
           <button key={r.id} className="tms-room" aria-current={r.id === current && !making} onClick={() => { setCurrent(r.id); setMaking(false) }}>
             <span className="tms-room-name">{r.title}</span>
-            <span className="tms-room-meta">{r.people.length} people · {r.bots.length} Bots</span>
+            <span className="tms-room-meta">{r.people.length} {r.people.length === 1 ? 'person' : 'people'} · {r.bots.length} {r.bots.length === 1 ? 'Bot' : 'Bots'}</span>
           </button>
         ))}
         {!blank && <Btn onClick={() => setMaking(true)} data-testid="tms-new-room"><Plus size={14} />New room</Btn>}

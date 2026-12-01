@@ -63,7 +63,8 @@ def _wake(root, lead, room):
 
 def test_host_relays_bot_states_to_every_guest(tmp_path):
     s = _setup(tmp_path)
-    assert identity.active_leads(s.c)[s.pike]["peer"] == peer.self_id(s.b)  # C knows Pike is Bob's
+    pike = identity.active_leads(s.c)[s.pike]
+    assert pike["peer"] == peer.self_id(s.b) and pike["handle"] == "pike.bob"  # C knows Pike is Bob's
     _wake(s.b, s.pike, s.g)  # Bob's Pike is woken on Bob's gateway
     _tick(s.cb, s.b, s.pipe)  # B says so (to the host)
     _tick(s.ca, s.a, s.pipe)  # A takes it in

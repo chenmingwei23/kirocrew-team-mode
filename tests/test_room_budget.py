@@ -75,7 +75,7 @@ def test_add_budget_starts_the_room_again(tmp_path):
     a, b, g1, g2 = _two_rooms(tmp_path)
     send.post(tmp_path, "owner", channel_id=g1, text="go", now=T0 + 1)
     asyncio.run(wake.tick(_Ctx(), tmp_path, now=T0 + 2))
-    assert simple.room_budget_today(tmp_path, g1, now=T0 + 3)["spent"] is True
+    assert limits.room_budget(tmp_path, g1)["spent"] is True
     send.post(tmp_path, "owner", channel_id=g1, text="one more thing", now=T0 + 4)
     assert asyncio.run(wake.tick(_Ctx(), tmp_path, now=T0 + 5))["dues"] == []
     res = simple.add_budget(tmp_path, g1)

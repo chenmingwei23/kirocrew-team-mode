@@ -516,12 +516,21 @@ def _roster(root: Path, room: str, st: dict) -> list[dict]:
     ch = fold.fold_channel(root, room)
     leads = fold.directory(root)["leads"]
     me = peer.self_id(root)
+    names = {p: r.get("name", "") for (p, _), r in st["requests"].items()}
     out = []
     for lid in ch["members"]:
         l = leads.get(lid, {})
         remote = l.get("kind") == "remote"
-        out.append({"lead_id": lid, "handle": l.get("handle", lid), "peer": l.get("peer") if remote else me,
-                    "name": "" if remote else st["name"]})
+        handle, name = l.get("handle", lid), st["name"]
+        if remote:
+            # a third owner's Bot: send its own handle and its owner's name, so a guest
+            # registers "pike.bob" and not "pike.bob." (identity.register_remote adds the name)
+            name = names.get(l.get("peer"), "")
+            if name and handle.lower().endswith(f".{name.lower()}"):
+                handle = handle[: -len(name) - 1]
+            elif "." in handle:
+                handle, name = handle.rsplit(".", 1)
+        out.append({"lead_id": lid, "handle": handle, "peer": l.get("peer") if remote else me, "name": name})
     return out
 
 
