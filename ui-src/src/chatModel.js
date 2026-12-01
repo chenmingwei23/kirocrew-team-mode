@@ -18,16 +18,24 @@ export function draftId(failed, text, make = newClientId) {
   return failed && failed.text === text ? failed.client_id : make()
 }
 
+/** True when a message carries the sender's own client_id. An older host wrote a guest's
+ *  words under its own per-envelope key (`x-` + hash) or none, which is not the id the
+ *  page made. */
+export function ownId(m) {
+  return typeof m?.client_id === 'string' && m.client_id !== '' && !m.client_id.startsWith('x-')
+}
+
 /**
  * Pending sends still to show: those the room has not echoed back yet. Matched by
- * client_id; in a room another owner hosts, the host writes my words without it, so a
- * message of mine with the same words after the send started counts too.
+ * client_id: a room another owner hosts now writes my words with my client_id too.
+ * Only a message of mine without its own id (written before that) falls back to the
+ * same words after the send started.
  */
 export function visiblePending(pending, messages, me = 'owner') {
   const rows = messages || []
-  const ids = new Set(rows.map((m) => m.client_id).filter(Boolean))
+  const ids = new Set(rows.filter(ownId).map((m) => m.client_id))
   return (pending || []).filter((p) => !ids.has(p.client_id)
-    && !rows.some((m) => m.by === me && m.seq > (p.afterSeq || 0) && m.text === p.text))
+    && !rows.some((m) => m.by === me && !ownId(m) && m.seq > (p.afterSeq || 0) && m.text === p.text))
 }
 
 /** Take a failed send out of the list. */

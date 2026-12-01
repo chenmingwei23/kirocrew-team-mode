@@ -526,7 +526,7 @@ async def brief_for(ctx: Any, root: Path, lead_id: str, items: list[dict],
             error = "spawn unavailable"
         elif limits.stopped(root):
             error = "stopped"
-        elif not limits.charge(root, "secretary"):
+        elif not limits.charge(root, "secretary", rooms=[p[0] for p in pointers]):
             error = "budget"
         else:
             try:

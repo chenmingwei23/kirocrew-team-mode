@@ -538,8 +538,9 @@ def _batch_pause(root: Path, now: float) -> bool:
 
 
 def budget_note(root: Path, now: float) -> int:
-    """Once per budget stop, one line in every room this gateway hosts (the other owner's
-    copy gets it with the rest). Returns how many rooms got it."""
+    """Once per budget stop, one line in the room it stopped: every room this gateway
+    hosts when the gateway total is spent, else each room that used up its own budget
+    (the other owner's copy gets it with the rest). Returns how many rooms got it."""
     rows = ledger.read(root, limits.CONTROL)
     since = None
     for r in rows:
@@ -547,24 +548,26 @@ def budget_note(root: Path, now: float) -> int:
             since = r["ts"] if r["data"].get("reason") == "budget" else None
         elif r["type"] == "control/resumed":
             since = None
-    if since is None:
+    rooms = {cid: r["spent_since"] for cid, r in limits.room_usage(rows).items() if r["spent_since"] is not None}
+    if since is None and not rooms:
         return 0
     n = 0
     with ledger.transaction(root):
-        for cid in fold.list_channels(root):
+        for cid in fold.list_channels(root) if since is not None else sorted(rooms):
             file = fold.channel_file(cid)
             if ledger.is_mirror(root, file):
                 continue
+            when = since if since is not None else rooms[cid]
             ch_rows = ledger.read(root, file)
             if not any(r["type"] == "channel/opened" for r in ch_rows) or any(
-                    r["type"] == "message/posted" and r["by"] == "app" and r["ts"] >= since
+                    r["type"] == "message/posted" and r["by"] == "app" and r["ts"] >= when
                     and r["data"].get("text") == limits.BUDGET_TEXT for r in ch_rows):
                 continue
             ch = fold.fold_channel(root, cid, ch_rows)
             if ch["kind"] != "group" or ch.get("closed"):
                 continue
             ledger.append(root, file, "message/posted", "app",
-                          {"msg_id": "M-" + hashlib.sha256(f"{cid}{since}".encode()).hexdigest()[:8],
+                          {"msg_id": "M-" + hashlib.sha256(f"{cid}{when}".encode()).hexdigest()[:8],
                            "thread_id": None, "kind": "system", "mentions": [], "cc": [], "everyone": False,
                            "also_main": False, "reply_to": None, "answers": None, "chain": None,
                            "text": limits.BUDGET_TEXT}, now=now)
@@ -583,8 +586,8 @@ async def tick(ctx: Any, root: Path, now: float | None = None, wait: bool = True
     stamp = now
     now = time.time() if now is None else now
     did = {"unanswered": 0, "cases": 0, "dues": []}
+    budget_note(root, now)  # the gateway total, or a room that used up its own budget
     if limits.stopped(root):
-        budget_note(root, now)
         return did
     if not limits.app_running(ledger.read(root, limits.CONTROL)):
         return did
@@ -595,9 +598,12 @@ async def tick(ctx: Any, root: Path, now: float | None = None, wait: bool = True
     br = _optional("bar_raiser")
     if br is not None:
         try:
+            spent = limits.spent_rooms(root)
             for cid in fold.list_channels(root):
                 if ledger.is_mirror(root, fold.channel_file(cid)):
                     continue  # the host's bar raiser rules on a cross-owner group
+                if cid in spent:
+                    continue  # this room used up its own budget
                 for case in br.detect(root, cid, now):
                     if limits.stopped(root):
                         return did
@@ -629,7 +635,9 @@ async def tick(ctx: Any, root: Path, now: float | None = None, wait: bool = True
                 seq = _write_due(root, lead_id, decision, None, items, now,
                                  why="must_wake" if sec is not None else "no_secretary")
                 if seq is None:
-                    break  # the token budget is spent: control/stopped is written
+                    if limits.stopped(root):
+                        break  # the gateway total is spent: control/stopped is written
+                    continue  # a room's own budget: only that room stops
                 did["dues"].append((lead_id, seq))
                 if lead.get("bot"):
                     tasks.append(_spawn(_wake_bot_lead(ctx, root, lead_id, lead["bot"], seq, now=stamp)))
@@ -671,17 +679,36 @@ def _spawn(coro, briefing_key: tuple[str, str] | None = None) -> asyncio.Task:
 def _decide(root: Path, lead_id: str, now: float, away: bool) -> tuple[list[dict], dict | None, int]:
     """``(unread items, next_wake decision, last due/skip seq)`` for one lead, read fresh."""
     member = fold.fold_member(root, lead_id)
-    items = fold.unread(root, lead_id)
+    # a room that used up its own budget wakes nobody: its items stay unread until the
+    # owner adds budget there; the other rooms go on (limits.py "Token budgets")
+    spent = limits.spent_rooms(root)
+    items = [i for i in fold.unread(root, lead_id) if i["channel_id"] not in spent]
+    if spent:
+        member = {**member, "todos": {a: t for a, t in member["todos"].items() if t.get("channel_id") not in spent}}
     channels = {cid: fold.fold_channel(root, cid) for cid in fold.list_channels(root)}
     mark = max([d["seq"] for d in member["dues"]] + [s["seq"] for s in member["skips"]], default=0)
     return items, next_wake(lead_id, member, items, channels, now, batch_paused=away), mark
 
 
+def decision_rooms(root: Path, lead_id: str, decision: dict) -> list[str]:
+    """The rooms a wake is for (what its tokens are charged to): the rooms with unread
+    items, and the room of an assignment it re-wakes for."""
+    rooms = [c["channel_id"] for c in (decision.get("summary") or {}).get("channels") or []]
+    todos = None
+    for r in decision.get("reasons") or []:
+        if r.startswith("rewake:"):
+            todos = fold.fold_member(root, lead_id)["todos"] if todos is None else todos
+            cid = (todos.get(r.split(":", 1)[1]) or {}).get("channel_id")
+            if cid and cid not in rooms:
+                rooms.append(cid)
+    return rooms
+
+
 def _write_due(root: Path, lead_id: str, decision: dict, brief_id: str | None, items: list[dict],
                now: float, why: str = "") -> int | None:
     """Charge one wake and write ``wake/due`` (with a rules brief when none is given).
-    None when the token budget is spent. Call it holding the ledger lock."""
-    if not limits.charge_wake(root, lead_id, now):
+    None when a token budget is spent. Call it holding the ledger lock."""
+    if not limits.charge_wake(root, lead_id, now, rooms=decision_rooms(root, lead_id, decision)):
         return None
     if brief_id is None:
         brief_id = "B-" + hashlib.sha256(f"{lead_id}{now}".encode()).hexdigest()[:8]

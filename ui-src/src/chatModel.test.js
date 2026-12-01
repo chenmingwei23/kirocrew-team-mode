@@ -23,9 +23,18 @@ test('Markdown never lets HTML in: tags stay text, only http(s) links become lin
 test('a send shows at once, goes away when the room echoes it, and is rolled back on failure', () => {
   const p = [{ client_id: 'c-1', text: 'hi', afterSeq: 4 }, { client_id: 'c-2', text: 'yo', afterSeq: 4 }]
   assert.equal(visiblePending(p, [{ seq: 5, by: 'owner', client_id: 'c-1', text: 'hi' }]).length, 1)
-  // a room another owner hosts echoes my words without the id
+  // older rows of a room another owner hosts: no id, or the host's own x- key -> same words
   assert.deepEqual(visiblePending(p, [{ seq: 5, by: 'owner', text: 'yo' }]).map((x) => x.client_id), ['c-1'])
+  assert.deepEqual(visiblePending(p, [{ seq: 5, by: 'owner', client_id: 'x-ab12', text: 'yo' }]).map((x) => x.client_id), ['c-1'])
   assert.equal(visiblePending(p, [{ seq: 3, by: 'owner', text: 'yo' }]).length, 2, 'an older same-words message is not the echo')
+})
+
+test('a guest\'s message comes back with its own client_id and is matched by it, not by its words', () => {
+  const p = [{ client_id: 'c-1', text: 'ok', afterSeq: 4 }, { client_id: 'c-2', text: 'ok', afterSeq: 4 }]
+  // the host now writes my id: the first "ok" landed, the second (same words) has not
+  assert.deepEqual(visiblePending(p, [{ seq: 5, by: 'owner', client_id: 'c-1', text: 'ok' }]).map((x) => x.client_id), ['c-2'])
+  // another message with the same words but its own different id is not my echo
+  assert.equal(visiblePending(p, [{ seq: 6, by: 'owner', client_id: 'c-9', text: 'ok' }]).length, 2)
   assert.deepEqual(rollback(p, 'c-1').map((x) => x.client_id), ['c-2'])
   assert.match(sendError({ name: 'TypeError' }), /Could not reach/)
   assert.match(sendError({ timeout: true }), /took too long/)

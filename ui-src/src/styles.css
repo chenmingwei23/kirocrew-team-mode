@@ -533,6 +533,10 @@
 /* ── a room at a glance: live dots, live lines, task cards, light Markdown, top bar ── */
 .tms-bar { display: flex; gap: 14px; padding: 4px 18px; font-size: 12px; color: var(--muted); border-bottom: 1px solid var(--border); background: var(--bg-elevated); }
 .tms-bar > span + span::before { content: "·"; margin-right: 14px; color: var(--border-strong, var(--muted)); }
+.tms-bar.is-out { color: var(--warn-text, var(--warn)); background: var(--warn-subtle); align-items: center; }
+.tms-bar-add { display: inline-flex; align-items: center; gap: 4px; margin-left: auto; padding: 1px 10px; border-radius: 999px; font: inherit; font-weight: 600; cursor: pointer; color: inherit; background: var(--bg); border: 1px solid color-mix(in srgb, var(--warn) 45%, transparent); }
+.tms-bar-add:disabled { opacity: .6; cursor: default; }
+.tms-bar-add:focus-visible { outline: 2px solid var(--accent, var(--warn)); outline-offset: 2px; }
 .tms-av-wrap { position: relative; display: inline-grid; flex-shrink: 0; }
 .tms-dot { position: absolute; right: -2px; bottom: -2px; width: 11px; height: 11px; border-radius: 50%; border: 2px solid var(--bg); background: var(--muted); }
 .tms-dot.is-idle { background: color-mix(in srgb, var(--muted) 55%, transparent); }

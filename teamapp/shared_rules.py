@@ -3,7 +3,8 @@
 Who talks stays the Team Mode RFC model: every Bot reads the group and decides itself
 whether and where to answer; an @ wakes the Bot it names. Nothing counts Bot posts:
 the room's house rules (``room_rules.py``) tell Bots when to stay quiet, the bar raiser
-steps in when a room looks stuck, and the token budget is the one spending stop.
+steps in when a room looks stuck, and token budgets (one per room, one gateway total)
+are what stop the spending.
 
 * Markers. A reply whose last line is ``[PASS]`` posts nothing. A reply ending in
   ``[ASK HUMAN]`` is posted without the marker, with "Waiting for <name>." added, and

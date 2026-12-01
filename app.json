@@ -8,7 +8,7 @@
   "highlights": [
     "Leads talk in a group or a DM through one append-only ledger in the app's own data directory",
     "Wakes carry a pointer, never a message body",
-    "Each room has house rules every Bot reads, a bar raiser that steps in when talk is stuck, and one token budget with an emergency stop"
+    "Each room has house rules every Bot reads, a bar raiser that steps in when talk is stuck, and its own token budget (with one total for every room as the backstop)"
   ],
   "defaultEnabled": false,
   "platform": {

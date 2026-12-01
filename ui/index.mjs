@@ -3758,9 +3758,9 @@ function inline(text, names) {
 }
 function roomMentions(text, bots, leads) {
   const by = /* @__PURE__ */ new Map();
-  for (const b of bots || []) {
-    for (const n of [b.name, b.handle, leads?.get?.(b.lead_id)?.handle]) if (n) by.set(String(n).toLowerCase(), b.lead_id);
-  }
+  const names = (b) => [b.name, b.handle, leads?.get?.(b.lead_id)?.handle].filter(Boolean).map((n) => String(n).toLowerCase());
+  for (const b of bots || []) for (const n of names(b)) by.set(n, b.lead_id);
+  for (const b of bots || []) for (const n of names(b)) if (n.includes(".") && !by.has(n.split(".")[0])) by.set(n.split(".")[0], b.lead_id);
   const out = [];
   for (const m of String(text || "").matchAll(/@([\w.-]+)/g)) {
     const id = by.get(m[1].toLowerCase()) || by.get(m[1].replace(/[.]+$/, "").toLowerCase());
@@ -3774,12 +3774,17 @@ function shortTokens(n) {
   if (v >= 1e3) return `${Math.round(v / 1e3)}k`;
   return String(v);
 }
-function roomBar(room, budget) {
+function roomBar(room, budget, gateway) {
   const p = room?.people?.length || 0;
   const b = room?.bots?.length || 0;
   const parts = [`${p} ${p === 1 ? "person" : "people"}`, `${b} ${b === 1 ? "Bot" : "Bots"}`];
-  if (budget) parts.push(`${shortTokens(budget.today)} tokens today · ${shortTokens(budget.left)} of ${shortTokens(budget.cap)} left`);
+  if (gateway?.stopped) parts.push("Budget used up for every room");
+  else if (budget?.spent) parts.push(`${shortTokens(budget.used)} tokens used · budget used up`);
+  else if (budget) parts.push(`${shortTokens(budget.used)} of ${shortTokens(budget.cap)} tokens used`);
   return parts;
+}
+function budgetOut(budget, gateway) {
+  return !!(gateway?.stopped || budget?.spent);
 }
 const SAFE = /^https?:\/\//i;
 function Inline({ text, names }) {
@@ -3812,10 +3817,13 @@ function newClientId(rand = Math.random, now = Date.now) {
 function draftId(failed, text, make = newClientId) {
   return failed && failed.text === text ? failed.client_id : make();
 }
+function ownId(m) {
+  return typeof m?.client_id === "string" && m.client_id !== "" && !m.client_id.startsWith("x-");
+}
 function visiblePending(pending, messages, me = "owner") {
   const rows = messages || [];
-  const ids = new Set(rows.map((m) => m.client_id).filter(Boolean));
-  return (pending || []).filter((p) => !ids.has(p.client_id) && !rows.some((m) => m.by === me && m.seq > (p.afterSeq || 0) && m.text === p.text));
+  const ids = new Set(rows.filter(ownId).map((m) => m.client_id));
+  return (pending || []).filter((p) => !ids.has(p.client_id) && !rows.some((m) => m.by === me && !ownId(m) && m.seq > (p.afterSeq || 0) && m.text === p.text));
 }
 function rollback(pending, clientId) {
   return (pending || []).filter((p) => p.client_id !== clientId);
@@ -4047,9 +4055,12 @@ function Rooms({ v, api, reload }) {
         /* @__PURE__ */ jsx("span", { className: "tms-room-name", children: r.title }),
         /* @__PURE__ */ jsxs("span", { className: "tms-room-meta", children: [
           r.people.length,
-          " people · ",
+          " ",
+          r.people.length === 1 ? "person" : "people",
+          " · ",
           r.bots.length,
-          " Bots"
+          " ",
+          r.bots.length === 1 ? "Bot" : "Bots"
         ] })
       ] }, r.id)),
       !blank && /* @__PURE__ */ jsxs(Btn, { onClick: () => setMaking(true), "data-testid": "tms-new-room", children: [
@@ -4333,7 +4344,23 @@ function RoomView({ room, v, state, leads, bots, api, act, busy, poll }) {
           /* @__PURE__ */ jsx(ExternalLink, { size: 12 })
         ] })
       ] }),
-      /* @__PURE__ */ jsx("div", { className: "tms-bar", "data-testid": "tms-bar", children: roomBar(room, v.budget).map((t, i) => /* @__PURE__ */ jsx("span", { children: t }, i)) }),
+      /* @__PURE__ */ jsxs("div", { className: `tms-bar${budgetOut(room.budget, v.budget) ? " is-out" : ""}`, "data-testid": "tms-bar", children: [
+        roomBar(room, room.budget, v.budget).map((t, i) => /* @__PURE__ */ jsx("span", { children: t }, i)),
+        budgetOut(room.budget, v.budget) && /* @__PURE__ */ jsxs(
+          "button",
+          {
+            type: "button",
+            className: "tms-bar-add",
+            disabled: busy,
+            "data-testid": "tms-add-budget",
+            onClick: () => act(() => api.post(`${BASE}/simple/rooms/${room.id}/budget`, {}), "Budget added"),
+            children: [
+              /* @__PURE__ */ jsx(Plus, { size: 12 }),
+              "Add budget"
+            ]
+          }
+        )
+      ] }),
       /* @__PURE__ */ jsx("div", { className: "tms-memo", children: /* @__PURE__ */ jsx(RoomMemo, { room, act, api, busy }) }),
       setup && /* @__PURE__ */ jsxs("div", { className: "tms-steps is-inline", "data-testid": "tms-setup", children: [
         /* @__PURE__ */ jsxs("div", { className: "tms-step", children: [

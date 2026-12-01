@@ -4,12 +4,22 @@ Every number here is recomputed from the files on each call, so a gateway or MCP
 server restart neither resets a counter nor lets a check drift from its charge.
 Callers that check and then write hold ``ledger.transaction(root)`` around both.
 
-**One spending stop.** Bots may talk to each other for as long as they like: there is
+**Token budgets.** Bots may talk to each other for as long as they like: there is
 no hop count, no per-Bot or per-room hourly cap and no chain backstop. The bar raiser
-(``bar_raiser.py``) steps in when a room looks stuck. What stops the spending is the
-room-wide token budget: ≈ 2M estimated tokens since the last owner budget reset.
-Every wake, secretary run and bar raiser case charges it. Reaching it writes
-``control/stopped {reason: "budget"}`` and the rooms say so in one line.
+(``bar_raiser.py``) steps in when a room looks stuck. What stops the spending is tokens:
+
+* **each room** has its own budget, ≈ 1M estimated tokens (:data:`ROOM_TOKENS_EST`).
+  A charge names the rooms it was for (``rooms``); a wake for two rooms is split
+  between them. Once a room has used its budget, nothing more is spent for it (its
+  items wake nobody, its bar raiser opens no case) and that room alone says so in one
+  line. The owner adds one more room budget from the room (``room/budget_added``).
+  A room may go over by the one charge that crossed it: the check is after, so a wake
+  is never cut in half.
+* **the gateway** keeps one total, ≈ 2M (:data:`TOTAL_TOKENS_EST`), as the backstop
+  over every room. Reaching it writes ``control/stopped {reason: "budget"}`` and every
+  room says so in one line, as before.
+
+Every wake, secretary run and bar raiser case charges both.
 
 Tokens are an estimate only (≈ 45k a hot wake, ≈ 96k a cold one, ≈ 5k a secretary
 run, ≈ 20k a bar raiser case): the app cannot read real usage.
@@ -33,8 +43,9 @@ from . import ledger
 
 CONTROL = "control.jsonl"
 
-# --- the one spending stop
+# --- token budgets: one per room, one gateway total as the backstop
 TOTAL_TOKENS_EST = 2_000_000
+ROOM_TOKENS_EST = 1_000_000
 HOT_WAKE_TOKENS = 45_000
 COLD_WAKE_TOKENS = 96_000
 SECRETARY_TOKENS = 5_000
@@ -62,14 +73,15 @@ ADVICE_STOP = "do not retry; end this turn"
 OWNER_AWAY_SECS = 2 * 3600
 SEEN_EVERY_SECS = 60
 
-LIMIT_KEYS = ("total_tokens_est", "owner_away_secs")
+LIMIT_KEYS = ("total_tokens_est", "room_tokens_est", "owner_away_secs")
 MIN_CAPS = {"owner_away_secs": 60}
 COUNTED = ("wake", "tokens", "secretary", "bar_raiser", "message")
 
 
 def hard_caps() -> dict[str, int]:
     """The hard caps (read at call time). The owner's limits may only be lower."""
-    return {"total_tokens_est": TOTAL_TOKENS_EST, "owner_away_secs": OWNER_AWAY_SECS}
+    return {"total_tokens_est": TOTAL_TOKENS_EST, "room_tokens_est": ROOM_TOKENS_EST,
+            "owner_away_secs": OWNER_AWAY_SECS}
 
 
 def _control(root: Path) -> list[dict]:
@@ -222,6 +234,77 @@ def usage(root: Path, now: float | None = None, rows: list[dict] | None = None) 
             "hot_wakes": hot, "cold_wakes": cold, "caps": {"total_tokens_est": caps["total_tokens_est"]}}
 
 
+def room_usage(rows: list[dict]) -> dict[str, dict]:
+    """``{room: {used, cap, added, spent_since}}`` since the last gateway ``budget/reset`` (pure).
+
+    ``cap`` is the room budget (the owner's ``room_tokens_est`` or the default) times
+    one plus each ``room/budget_added``. ``spent_since`` is when the room reached its
+    cap (None while it has some left)."""
+    base = effective_caps(rows)["caps"]["room_tokens_est"]
+    out: dict[str, dict] = {}
+
+    def room(cid: str) -> dict:
+        return out.setdefault(cid, {"used": 0, "cap": base, "added": 0, "spent_since": None})
+    for row in rows:
+        t, d = row["type"], row["data"]
+        if t == "budget/reset":
+            out = {}
+        elif t == "room/budget_added" and isinstance(d.get("channel_id"), str):
+            r = room(d["channel_id"])
+            r["added"] += 1
+            r["cap"] = base * (1 + r["added"])
+            if r["used"] < r["cap"]:
+                r["spent_since"] = None
+        elif t == "budget/charged" and d.get("kind") == "tokens" and isinstance(d.get("rooms"), dict):
+            for cid, n in d["rooms"].items():
+                r = room(cid)
+                r["used"] += int(n)
+                if r["used"] >= r["cap"] and r["spent_since"] is None:
+                    r["spent_since"] = row["ts"]
+    for r in out.values():  # a lowered room budget applies to rooms already counted
+        r["cap"] = base * (1 + r["added"])
+        if r["used"] < r["cap"]:
+            r["spent_since"] = None
+    return out
+
+
+def room_budget(root: Path, room: str, rows: list[dict] | None = None) -> dict:
+    """``{used, cap, left, spent}`` for one room."""
+    rows = rows if rows is not None else _control(root)
+    r = room_usage(rows).get(room) or {"used": 0, "cap": effective_caps(rows)["caps"]["room_tokens_est"],
+                                       "spent_since": None}
+    return {"used": r["used"], "cap": r["cap"], "left": max(0, r["cap"] - r["used"]),
+            "spent": r["spent_since"] is not None}
+
+
+def spent_rooms(root: Path, rows: list[dict] | None = None) -> set[str]:
+    """Rooms that used up their own budget: nothing more is spent for them."""
+    rows = rows if rows is not None else _control(root)
+    return {cid for cid, r in room_usage(rows).items() if r["spent_since"] is not None}
+
+
+def add_room_budget(root: Path, room: str, by: str = "owner") -> dict:
+    """One more room budget for ``room`` (the owner's button in the room). If the gateway
+    total had stopped everything, that is started again too (``budget/reset``), since
+    one room's button cannot help while the backstop holds every room."""
+    with ledger.transaction(root):
+        rows = _control(root)
+        out = [(CONTROL, "room/budget_added", by, {"channel_id": room})]
+        if stopped(root, rows) and stop_reason(root) == "budget":
+            out = [(CONTROL, "budget/reset", by, {}), (CONTROL, "control/resumed", by, {})]
+        ledger.append_many(root, out)
+        return {"status": "accepted", **room_budget(root, room)}
+
+
+def _split(tokens: int, rooms: list[str]) -> dict[str, int]:
+    """``tokens`` shared out over ``rooms`` (the remainder goes to the first)."""
+    rooms = list(dict.fromkeys(r for r in rooms if isinstance(r, str) and r))
+    if not rooms or not tokens:
+        return {}
+    each, rest = divmod(tokens, len(rooms))
+    return {cid: each + (rest if i == 0 else 0) for i, cid in enumerate(rooms)}
+
+
 def wake_tokens_estimate(root: Path, lead_id: str, now: float | None = None) -> int:
     now = time.time() if now is None else now
     last = usage(root, now)["last_wake"].get(lead_id)
@@ -229,13 +312,16 @@ def wake_tokens_estimate(root: Path, lead_id: str, now: float | None = None) -> 
 
 
 def charge(root: Path, kind: str, n: int = 1, *, lead_id: str | None = None,
-           now: float | None = None) -> bool:
-    """Record ``n`` units of ``kind``; False (and ``control/stopped``) past the budget.
+           now: float | None = None, rooms: list[str] | None = None) -> bool:
+    """Record ``n`` units of ``kind``; False past a budget.
 
     ``kind`` is one of ``wake``, ``tokens``, ``secretary``, ``bar_raiser``,
     ``message``. ``secretary`` and ``bar_raiser`` also charge their token estimate
-    (:data:`KIND_TOKENS`), both or neither. A charge that would cross the token budget
-    is not recorded; the stop is. Already stopped also returns False, so nothing is
+    (:data:`KIND_TOKENS`), both or neither. ``rooms`` names the rooms the tokens were
+    spent for; the token row carries each room's share. A charge for a room that has
+    used up its own budget is refused and records nothing (callers leave such rooms out
+    first, so this is the backstop). A charge that would cross the gateway total is not
+    recorded; the gateway stop is. Already stopped also returns False, so nothing is
     spent while stopped.
     """
     now = time.time() if now is None else now
@@ -245,6 +331,9 @@ def charge(root: Path, kind: str, n: int = 1, *, lead_id: str | None = None,
             return False
         u = usage(root, now, rows)
         tokens = n if kind == "tokens" else KIND_TOKENS.get(kind, 0) * n
+        share = _split(tokens, rooms or [])
+        if share and set(share) & spent_rooms(root, rows):
+            return False
         if tokens and u["totals"]["tokens"] + tokens > u["caps"]["total_tokens_est"]:
             ledger.append(root, CONTROL, "control/stopped", "app",
                           {"reason": "budget", "limit": "total_tokens_est", "kind": kind}, now=now)
@@ -252,24 +341,30 @@ def charge(root: Path, kind: str, n: int = 1, *, lead_id: str | None = None,
         data = {"kind": kind, "n": n}
         if lead_id:
             data["lead_id"] = lead_id
+        if kind == "tokens" and share:
+            data["rooms"] = share
         out = [(CONTROL, "budget/charged", "app", data)]
         if kind in KIND_TOKENS:
-            out.append((CONTROL, "budget/charged", "app", {"kind": "tokens", "n": tokens}))
+            out.append((CONTROL, "budget/charged", "app",
+                        {"kind": "tokens", "n": tokens, **({"rooms": share} if share else {})}))
         ledger.append_many(root, out, now=now)
         return True
 
 
-def charge_wake(root: Path, lead_id: str, now: float | None = None) -> bool:
+def charge_wake(root: Path, lead_id: str, now: float | None = None, rooms: list[str] | None = None) -> bool:
     """One wake delivery plus its token estimate, both or neither."""
     now = time.time() if now is None else now
     with ledger.transaction(root):
-        u = usage(root, now)
+        rows = _control(root)
+        u = usage(root, now, rows)
         tokens = wake_tokens_estimate(root, lead_id, now)
+        if set(rooms or []) & spent_rooms(root, rows):
+            return False
         if u["totals"]["tokens"] + tokens > u["caps"]["total_tokens_est"]:
             return charge(root, "tokens", tokens, now=now)  # writes the stop
         if not charge(root, "wake", 1, lead_id=lead_id, now=now):
             return False
-        return charge(root, "tokens", tokens, now=now)
+        return charge(root, "tokens", tokens, now=now, rooms=rooms)
 
 
 def stop(root: Path, reason: str, by: str = "owner") -> int:
