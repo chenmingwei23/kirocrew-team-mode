@@ -13,7 +13,7 @@ import { addBody, CHAT_TOOLS, chatToolsBody, chatToolsSwitch } from './botSource
 import { useBots } from './useBots.js'
 import { fmtClock, foldChannel, leadIndex } from './model.js'
 import { botLine, cap, errorText, isBarRaiser, isWarnNote, notWokenLine, speaker, steps } from './simpleModel.js'
-import { DOT_WORDS, dotState, isLong, liveLines, roomBar, roomMentions, sleepLines, summary, taskCards } from './roomModel.js'
+import { budgetOut, DOT_WORDS, dotState, isLong, liveLines, roomBar, roomMentions, sleepLines, summary, taskCards } from './roomModel.js'
 import { Rich } from './rich.js'
 import { atBottom, dividerSeq, draftId, mentionOptions, mentionQuery, moveIndex, onNewRows, rollback, sendError, visiblePending } from './chatModel.js'
 import FileCard from './FileCard.jsx'
@@ -310,8 +310,14 @@ function RoomView({ room, v, state, leads, bots, api, act, busy, poll }) {
           <span className="tm-spacer" />
           {room.doc && <a className="tms-small-link" href={`${DOC}${room.doc}`} target="_blank" rel="noreferrer">Open in Kiro Space <ExternalLink size={12} /></a>}
         </div>
-        <div className="tms-bar" data-testid="tms-bar">
-          {roomBar(room, v.budget).map((t, i) => <span key={i}>{t}</span>)}
+        <div className={`tms-bar${budgetOut(room.budget, v.budget) ? ' is-out' : ''}`} data-testid="tms-bar">
+          {roomBar(room, room.budget, v.budget).map((t, i) => <span key={i}>{t}</span>)}
+          {budgetOut(room.budget, v.budget) && (
+            <button type="button" className="tms-bar-add" disabled={busy} data-testid="tms-add-budget"
+              onClick={() => act(() => api.post(`${BASE}/simple/rooms/${room.id}/budget`, {}), 'Budget added')}>
+              <Plus size={12} />Add budget
+            </button>
+          )}
         </div>
         <div className="tms-memo"><RoomMemo room={room} act={act} api={api} busy={busy} /></div>
         {setup && (

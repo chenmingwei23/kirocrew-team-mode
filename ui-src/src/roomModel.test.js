@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { blocks, dotState, inline, isLong, liveLines, roomBar, roomMentions, sleepLines, summary, taskCards } from './roomModel.js'
+import { blocks, budgetOut, dotState, inline, isLong, liveLines, roomBar, roomMentions, sleepLines, summary, taskCards } from './roomModel.js'
 
 test('a busy Bot gets one live line; a tool shows only its name', () => {
   const bots = [
@@ -65,10 +65,20 @@ test('typing @Pike calls the other owner\'s Pike, whose handle is Pike.bob', () 
   const leads = new Map([['L-1', { handle: 'Sage' }], ['L-2', { handle: 'Pike.bob' }]])
   assert.deepEqual(roomMentions('@Pike and @pike.bob, please. @sage.', bots, leads), ['L-2', 'L-1'])
   assert.deepEqual(roomMentions('mail me at a@b.c', bots, leads), [])
+  // the page only knows another owner's Bot as "pike.bob": "@Pike" still names it,
+  // but never over a Bot that is called just "pike"
+  assert.deepEqual(roomMentions('@Pike go', [{ lead_id: 'L-9', name: 'pike.bob' }], new Map()), ['L-9'])
+  assert.deepEqual(roomMentions('@pike go', [{ lead_id: 'L-9', name: 'pike.bob' }, { lead_id: 'L-1', name: 'Pike' }], new Map()), ['L-1'])
 })
 
-test('the top bar counts people and Bots and today\'s budget', () => {
+test('the top bar counts people and Bots and the room\'s own budget', () => {
   const room = { people: [{}, {}], bots: [{}] }
-  assert.deepEqual(roomBar(room, { today: 312000, left: 1640000, cap: 2000000 }),
-    ['2 people', '1 Bot', '312k tokens today · 1.6M of 2M left'])
+  assert.deepEqual(roomBar(room, { today: 312000, left: 640000, cap: 1000000 }, { stopped: false }),
+    ['2 people', '1 Bot', '312k tokens today · 640k of 1M left'])
+  assert.deepEqual(roomBar(room, { today: 1020000, left: 0, cap: 1000000, spent: true }, {}).at(-1),
+    '1M tokens today · budget used up')
+  assert.equal(roomBar(room, { today: 5, left: 9, cap: 9 }, { stopped: true }).at(-1), 'Budget used up for every room')
+  assert.equal(budgetOut({ spent: true }, {}), true)
+  assert.equal(budgetOut({ spent: false }, { stopped: true }), true)
+  assert.equal(budgetOut({ spent: false }, { stopped: false }), false)
 })

@@ -504,6 +504,12 @@ async def _simple_memo(request, ctx, root):
     return await asyncio.to_thread(simple.memo_act, root, request.match_info["id"], body)
 
 
+@_simple("simple.budget")
+async def _simple_budget(request, ctx, root):
+    from . import simple
+    return await asyncio.to_thread(simple.add_budget, root, request.match_info["id"])
+
+
 @_simple("simple.leave")
 async def _simple_leave(request, ctx, root):
     from . import simple
@@ -521,6 +527,7 @@ def register_routes(ctx: Any) -> list[Route]:
         Route("POST", "/simple/rooms/{id}/leave", _simple_leave),
         Route("POST", "/simple/rooms/{id}/rules", _simple_rules),
         Route("POST", "/simple/rooms/{id}/memo", _simple_memo),
+        Route("POST", "/simple/rooms/{id}/budget", _simple_budget),
         Route("GET", "/cross", _cross_get),
         Route("POST", "/cross/setup", _cross_setup),
         Route("POST", "/cross/invite", _cross_invite),

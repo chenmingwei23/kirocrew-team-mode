@@ -121,7 +121,9 @@ def _names(st: dict) -> dict[str, str]:
 
 def _bot_name(lead: dict, owner: str) -> str:
     handle = lead.get("handle", "")
-    if lead.get("kind") == "remote" and owner and handle.endswith(f".{owner}"):
+    # the handle carries the owner's name as typed at setup ("pike.bob"), the page may
+    # show it capitalised ("Bob"): compare without case, or "@Pike" is no mention (#9)
+    if lead.get("kind") == "remote" and owner and handle.lower().endswith(f".{owner.lower()}"):
         return handle[: -len(owner) - 1]
     return handle
 
@@ -155,6 +157,7 @@ def view(root: Path) -> dict:
     leads = fold.directory(root)["leads"]
     names = _names(st)
     me_name = st["name"]
+    control = limits._control(root)
     rooms = []
     for cid in fold.list_channels(root):
         try:
@@ -199,6 +202,7 @@ def view(root: Path) -> dict:
                     invited.append({"person": inv["for"], "joined": bool(inv["used"])})
         doc = st["docs"].get(cid, "")
         rooms.append({"id": cid, "title": ch["title"], "host": is_host, "state": state, "doc": doc,
+                      "budget": room_budget_today(root, cid, rows=control),
                       "host_name": me_name if is_host else (joined or {}).get("hub_name", ""),
                       "people": people, "bots": bots, "invited": invited, "rules": room_rules.view(root, cid),
                       "memo": memo.view(root, cid)})
@@ -210,21 +214,49 @@ def view(root: Path) -> dict:
             "now": time.time()}
 
 
-def budget_today(root: Path, now: float | None = None) -> dict:
-    """Tokens this gateway's Bots spent since local midnight, and what the one budget has
-    left: ``{today, used, cap, left}`` (estimates, the same ones ``limits`` stops on).
-    shortcut: the budget is one per gateway, not per room, so every room shows the same
-    numbers; split it when charges carry a room."""
-    now = time.time() if now is None else now
+def _midnight(now: float) -> float:
     lt = time.localtime(now)
-    midnight = time.mktime((lt.tm_year, lt.tm_mon, lt.tm_mday, 0, 0, 0, 0, 0, -1))
+    return time.mktime((lt.tm_year, lt.tm_mon, lt.tm_mday, 0, 0, 0, 0, 0, -1))
+
+
+def budget_today(root: Path, now: float | None = None) -> dict:
+    """Tokens this gateway's Bots spent since local midnight, and what the gateway total
+    (the backstop over every room) has left: ``{today, used, cap, left, stopped}``
+    (estimates, the same ones ``limits`` stops on)."""
+    now = time.time() if now is None else now
+    midnight = _midnight(now)
     rows = limits._control(root)
     today = sum(int(r["data"].get("n", 0)) for r in rows if r["type"] == "budget/charged"
                 and r["data"].get("kind") == "tokens" and r["ts"] >= midnight)
     u = limits.usage(root, now, rows)
     cap = u["caps"]["total_tokens_est"]
     used = u["totals"]["tokens"]
-    return {"today": today, "used": used, "cap": cap, "left": max(0, cap - used)}
+    return {"today": today, "used": used, "cap": cap, "left": max(0, cap - used),
+            "stopped": limits.stopped(root, rows) and limits.stop_reason(root) == "budget"}
+
+
+def room_budget_today(root: Path, room: str, now: float | None = None, rows: list[dict] | None = None) -> dict:
+    """One room's own budget: ``{today, used, cap, left, spent}``. ``today`` is this room's
+    share of the tokens charged since local midnight on this gateway (the other owner's
+    Bots are charged on their own gateway)."""
+    now = time.time() if now is None else now
+    midnight = _midnight(now)
+    rows = rows if rows is not None else limits._control(root)
+    today = sum(int((r["data"].get("rooms") or {}).get(room, 0)) for r in rows if r["type"] == "budget/charged"
+                and r["data"].get("kind") == "tokens" and isinstance(r["data"].get("rooms"), dict)
+                and r["ts"] >= midnight)
+    return {"today": today, **limits.room_budget(root, room, rows)}
+
+
+def add_budget(root: Path, room: str) -> dict:
+    """The owner's "Add budget" in a room: one more room budget there."""
+    try:
+        ch = fold.fold_channel(root, room)
+    except ledger.LedgerError as exc:
+        raise SimpleError("no_such_room") from exc
+    if ch["kind"] != "group":
+        raise SimpleError("no_such_room")
+    return limits.add_room_budget(root, room)
 
 
 # --------------------------------------------------------------------------- actions

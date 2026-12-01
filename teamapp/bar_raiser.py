@@ -361,7 +361,7 @@ async def summon(ctx: Any, root: Path, case: dict) -> str:
         reason = "stopped"
     elif getattr(ctx, "spawn", None) is None:
         reason = "spawn_unavailable"
-    elif not limits.charge(root, "bar_raiser"):
+    elif not limits.charge(root, "bar_raiser", rooms=[case["channel_id"]]):
         reason = "budget"
     record = {k: case[k] for k in ("channel_id", "thread_id", "root_seq", "triggers",
                                    "since_human_seq", "continues_left", "exhausted")}

@@ -185,9 +185,10 @@ export function inline(text, names) {
  */
 export function roomMentions(text, bots, leads) {
   const by = new Map()
-  for (const b of bots || []) {
-    for (const n of [b.name, b.handle, leads?.get?.(b.lead_id)?.handle]) if (n) by.set(String(n).toLowerCase(), b.lead_id)
-  }
+  const names = (b) => [b.name, b.handle, leads?.get?.(b.lead_id)?.handle].filter(Boolean).map((n) => String(n).toLowerCase())
+  for (const b of bots || []) for (const n of names(b)) by.set(n, b.lead_id)
+  // another owner's Bot is "pike.bob": "@Pike" means it too, unless a Bot is called just "pike" (#9)
+  for (const b of bots || []) for (const n of names(b)) if (n.includes('.') && !by.has(n.split('.')[0])) by.set(n.split('.')[0], b.lead_id)
   const out = []
   for (const m of String(text || '').matchAll(/@([\w.-]+)/g)) {
     const id = by.get(m[1].toLowerCase()) || by.get(m[1].replace(/[.]+$/, '').toLowerCase())
@@ -206,11 +207,20 @@ export function shortTokens(n) {
   return String(v)
 }
 
-/** The thin bar under the room name: `[people, bots, budget]` strings. */
-export function roomBar(room, budget) {
+/** The thin bar under the room name: `[people, bots, budget]` strings. `budget` is the
+ *  room's own budget (`room.budget`); `gateway` is the total over every room, which
+ *  only shows when it is the one that stopped the Bots. */
+export function roomBar(room, budget, gateway) {
   const p = room?.people?.length || 0
   const b = room?.bots?.length || 0
   const parts = [`${p} ${p === 1 ? 'person' : 'people'}`, `${b} ${b === 1 ? 'Bot' : 'Bots'}`]
-  if (budget) parts.push(`${shortTokens(budget.today)} tokens today · ${shortTokens(budget.left)} of ${shortTokens(budget.cap)} left`)
+  if (gateway?.stopped) parts.push('Budget used up for every room')
+  else if (budget?.spent) parts.push(`${shortTokens(budget.today)} tokens today · budget used up`)
+  else if (budget) parts.push(`${shortTokens(budget.today)} tokens today · ${shortTokens(budget.left)} of ${shortTokens(budget.cap)} left`)
   return parts
+}
+
+/** True when this room's Bots are stopped for budget, so the owner sees "Add budget". */
+export function budgetOut(budget, gateway) {
+  return !!(gateway?.stopped || budget?.spent)
 }

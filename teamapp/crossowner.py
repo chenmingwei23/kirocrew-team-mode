@@ -365,8 +365,14 @@ def _on_hub(ctx: Any, root: Path, st: dict, env: dict) -> None:
         return
     if kind in ("say", "post", "memo"):
         # the same envelope read twice (a resend after a lost reply, a full re-read of the
-        # room document) is taken once: its key is written with the message, under the lock
-        d = {**d, "client_id": env_key(src, env)}
+        # room document) is taken once: its key is written with the message, under the lock.
+        # The key is the sender's own client_id when it sent one (its gateway queues one
+        # envelope per client_id), so its copy of the room finds its own message by id;
+        # else one key per envelope. Keys are per sender, so a guest can only collide
+        # with itself.
+        own = d.get("client_id")
+        ok = isinstance(own, str) and send.CLIENT_ID_RE.match(own) and not own.startswith("x-")
+        d = {**d, "client_id": own if ok else env_key(src, env)}
     if kind == "say":
         _on_say(ctx, root, src, room, d)
         return
@@ -596,7 +602,7 @@ def _on_mirror(ctx: Any, root: Path, st: dict, env: dict) -> None:
         return
     if env["kind"] == "activity":
         if j["state"] == "joined":
-            _on_activity(root, room, j["hub"], d)
+            _on_activity(root, room, j["hub"], d, hub=j["hub"])
         return
     if env["kind"] != "rows" or j["state"] != "joined":
         return
@@ -670,9 +676,19 @@ ACTIVITY_RESEND_SECS = 600
 _sent_activity: dict[tuple, tuple[float, dict]] = {}
 
 
-def _on_activity(root: Path, room: str, src: str, d: dict) -> None:
+#: At most this many relayed Bot states in one envelope (a room has at most 6 owners).
+MAX_RELAYED = 16
+
+
+def _on_activity(root: Path, room: str, src: str, d: dict, hub: str | None = None) -> None:
     """Another owner's gateway says what ITS Bots are doing. A gateway speaks only for
-    its own Bots (rule 1), and nothing here is written to a ledger or wakes anyone."""
+    its own Bots (rule 1), and nothing here is written to a ledger or wakes anyone.
+
+    ``relayed`` (only read from the room's host, ``hub``): what a third owner's gateway
+    told the host about ITS Bots. A guest sees only the host's envelopes, so with three
+    or more owners the host passes the others' states on. It is a hint for the screen
+    only, kept in memory like the rest; a report about the host's own Bots or about
+    mine is ignored there."""
     bots = d.get("bots")
     if not isinstance(bots, dict) or len(bots) > 8:
         return
@@ -681,23 +697,51 @@ def _on_activity(root: Path, room: str, src: str, d: dict) -> None:
         lead = leads.get(lid)
         if lead and lead.get("kind") == "remote" and lead.get("peer") == src:
             activity.set_remote(room, lid, report)
+    relayed = d.get("relayed")
+    if hub is None or src != hub or not isinstance(relayed, dict) or len(relayed) > MAX_RELAYED:
+        return
+    for lid, report in relayed.items():
+        lead = leads.get(lid)
+        if lead and lead.get("kind") == "remote" and lead.get("peer") not in (src, None):
+            activity.set_remote(room, lid, report)
+
+
+def _relayed(root: Path, room: str) -> dict[str, dict]:
+    """``{lead_id: wire state}`` for the other owners' Bots in a room I host, as their own
+    gateways last told me (:func:`activity.remote_now`)."""
+    try:
+        ch = fold.fold_channel(root, room)
+    except ledger.LedgerError:
+        return {}
+    leads = identity.active_leads(root)
+    out = {lid: activity.wire(activity.remote_now(room, lid)) for lid in ch["members"]
+           if leads.get(lid, {}).get("kind") == "remote"}
+    return dict(list(out.items())[:MAX_RELAYED])
 
 
 async def _publish_activity(root: Path, pipe: Any, st: dict, rooms: set | None) -> None:
     live = set(st["hosted"]) | {r for r, j in st["joined"].items() if j["state"] == "joined"}
     for room in sorted(live if rooms is None else live & rooms):
-        if room in st["hosted"] and not any(r == room for (_, r) in st["admitted"]):
+        hosted = room in st["hosted"]
+        guests = {p for (p, r) in st["admitted"] if r == room}
+        if hosted and not guests:
             continue  # nobody else is in the room yet
         mine = activity.mine_in_room(root, room)
+        # with two or more guests, each needs the others' Bots too: only the host can tell them
+        relayed = _relayed(root, room) if hosted and len(guests) >= 2 else {}
+        sent = {"bots": mine, **({"relayed": relayed} if relayed else {})}
         key = (str(root), getattr(pipe, "key", ""), room)
         prev = _sent_activity.get(key)
-        same = prev and {k: {**v, "age_min": 0} for k, v in prev[1].items()} == \
-            {k: {**v, "age_min": 0} for k, v in mine.items()}  # a minute passing is no change
-        if not mine or (same and time.time() - prev[0] < ACTIVITY_RESEND_SECS):
+
+        def flat(v: dict) -> dict:  # a minute passing is no change
+            return {part: {k: {**s, "age_min": 0} for k, s in (v.get(part) or {}).items()}
+                    for part in ("bots", "relayed")}
+        same = prev and flat(prev[1]) == flat(sent)
+        if not (mine or relayed) or (same and time.time() - prev[0] < ACTIVITY_RESEND_SECS):
             continue
-        env = peer.sign(root, "activity", room, {"bots": mine})
+        env = peer.sign(root, "activity", room, sent)
         await pipe.post(_wire(pipe, env))
-        _sent_activity[key] = (time.time(), mine)
+        _sent_activity[key] = (time.time(), sent)
 
 
 def _ask_resync(root: Path, st: dict, room: str, from_seq: int) -> None:
