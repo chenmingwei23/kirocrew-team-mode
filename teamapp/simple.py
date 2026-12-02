@@ -26,6 +26,8 @@ from typing import Any
 from . import activity, crossowner, files, fold, identity, ledger, limits, memo, peer, pipe_kirospace, room_rules, send
 
 SCAN_SECS = 10.0
+#: At most this many room documents read per invite scan (``ks cat`` each), newest first.
+SCAN_READS = 5
 INVITE = "invite"
 
 _scan_lock = threading.Lock()
@@ -70,9 +72,15 @@ def _run_scan(known: set[str]) -> None:
         _scan["web"] = _scan.get("web") or files.web_base()  # where file cards link to (files.py)
         docs = dict(_scan["docs"])
         seen = _scan.setdefault("seen", {})
-        for d in pipe_kirospace.room_docs():
+        reads = 0
+        # newest first, at most SCAN_READS documents a scan: a new invite is found at once,
+        # and an account with hundreds of old room documents catches up slowly, not in a burst
+        for d in sorted(pipe_kirospace.room_docs(), key=lambda x: x.get("updated", ""), reverse=True):
+            if reads >= SCAN_READS:
+                break
             if d["id"] in known or not _may_hold_invite(d, seen):
                 continue
+            reads += 1
             try:
                 docs[d["id"]] = _parse(pipe_kirospace.read_text(d["id"]))
             except Exception:  # noqa: BLE001 - one unreadable document hides only itself
