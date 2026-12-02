@@ -118,3 +118,17 @@ def test_the_invite_scan_does_not_read_every_room_document_every_time():
     assert simple._may_hold_invite({**fresh, "updated": "2033-05-18T03:34:00Z"}, seen, t + 101)  # changed: now
     old = {"id": "art_b", "updated": "2033-05-01T00:00:00Z"}   # written long before any live invite
     assert not simple._may_hold_invite(old, seen, t)
+
+
+def test_one_invite_scan_reads_at_most_a_few_documents_newest_first(monkeypatch):
+    from teamapp import simple
+
+    docs = [{"id": f"art_{i:02d}", "name": f"r{i}.room.txt", "updated": ""} for i in range(12)]
+    read = []
+    monkeypatch.setattr(simple, "_scan", {"at": 0.0, "running": False, "whoami": "", "docs": {}})
+    monkeypatch.setattr(pipe_kirospace, "whoami", lambda: "bob")
+    monkeypatch.setattr(pipe_kirospace, "room_docs", lambda: docs)
+    monkeypatch.setattr(pipe_kirospace, "read_text", lambda d: read.append(d) or "")
+    monkeypatch.setattr(simple.files, "web_base", lambda: "")
+    simple._run_scan(set())
+    assert len(read) == simple.SCAN_READS
