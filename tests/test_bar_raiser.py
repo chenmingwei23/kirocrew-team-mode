@@ -500,3 +500,61 @@ def test_a_thread_is_named_by_its_first_words_never_its_root_seq(root):
     [ch] = [x for x in state.build(root)["channels"] if x["id"] == G]
     assert ch["thread_titles"][tid] == "@api-lead the CI queue is 40…"
     assert fold.thread_place({}, tid) == "thread"
+
+
+# --- a Bot already asked a person ([ASK HUMAN]) -----------------------------------------
+
+def _ask_human(root, by=f"lead:{A}"):
+    return ledger.append(root, F, "message/posted", by, {
+        "msg_id": f"m{next(_n):08x}", "thread_id": None, "text": "no data here.\n\nWaiting for Alice.",
+        "kind": "message", "mentions": [], "cc": [], "everyone": False, "also_main": False,
+        "reply_to": None, "answers": None, "ask_human": True, "chain": None})
+
+
+def _unanswered(root, aid):
+    seq, _ = _post(root, "owner", f"@{A} take this", mentions=[A])
+    ledger.append(root, F, "assignment/opened", "app",
+                  {"assignment_id": aid, "from": "owner", "to": A, "msg_seq": seq, "thread_id": None})
+    return lambda: ledger.append(root, F, "assignment/unanswered", "app", {"assignment_id": aid})
+
+
+def test_no_case_while_the_room_waits_on_a_person_then_rules_as_before(root):
+    """AFTER.md s04 after-1: Fern asked alice ([ASK HUMAN]); 200 s later alice's @ to Fern went
+    unanswered and the bar raiser asked alice the same thing again."""
+    mark = _unanswered(root, "as-wait")
+    _ask_human(root)
+    mark()
+    for i in range(12):  # no round_budget either while Bots answer @s
+        _post(root, f"lead:{A if i % 2 else B}")
+    assert br.detect(root, G, 0) == []
+    _post(root, "owner", "Tuesday.")              # the person answers: rules as before
+    _hold(root)
+    [case] = br.detect(root, G, 0)
+    assert case["triggers"][0]["trigger"] == "unanswered_assignment"
+
+
+def test_an_at_bar_raiser_after_the_ask_still_opens_a_case(root):
+    _ask_human(root)
+    _post(root, f"lead:{B}", "bar raiser please rule", kind="request", mentions=["bar_raiser"])
+    [case] = br.detect(root, G, 0)
+    assert case["triggers"][0]["trigger"] == "requested"
+    case_id, _ = _open_one(root)
+    assert br.drop_waiting(root, G) == 0          # it came after the ask: it stays open
+    assert br._is_open(br.cases_state(root, G)[case_id])
+
+
+@pytest.mark.parametrize("acted", [False, True])
+def test_an_open_case_closes_when_a_bot_asks_the_person(root, acted):
+    _hold(root)
+    case_id, ctx = _open_one(root)
+    nonce = ctx.spawn.calls[0]["nonce"]
+    if acted:  # decided but not yet posted
+        assert _act(root, case_id, nonce, "narrow", {"question": "Alice, which day?"}, "", [])["status"] == "accepted"
+    assert br.drop_waiting(root, G) == 0          # nobody asked yet
+    _ask_human(root)
+    assert br.drop_waiting(root, G) == 1
+    assert br.drop_waiting(root, G) == 0          # once
+    br.apply_due(root, 10_000)
+    assert not [r for r in ledger.read(root, F) if str(r["by"]).startswith("bar_raiser:")]
+    if not acted:
+        assert _act(root, case_id, nonce, "narrow", {"question": "Alice?"}, "", [])["reason"] == "case_closed"

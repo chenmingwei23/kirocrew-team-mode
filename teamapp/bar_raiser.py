@@ -203,8 +203,13 @@ def _triggers(rows: list[dict]) -> list[dict]:
     repeats: dict[Any, int] = {}          # thread -> near-repeats since then
     members: set[str] = set()             # the room's Bots now
     active: dict[Any, set[str]] = {}      # thread -> assignments still being worked on
+    asked = False                         # a Bot's [ASK HUMAN] and no person's message since
 
     def fire(trigger: str, key: str, thread: Any, row: dict, counters: dict, chain: tuple | None = None) -> None:
+        if asked and trigger not in ("requested",) and not trigger.startswith("meeting_"):
+            # the room already waits on a person (shared_rules.waiting): asking again is noise
+            # (AFTER.md s04 after-1). An explicit @bar_raiser still opens a case.
+            return
         out.append({"trigger": trigger, "key": key, "chain": chain or (thread, last_human.get(thread, 0)),
                     "seq": row["seq"], "counters": counters})
 
@@ -222,8 +227,11 @@ def _triggers(rows: list[dict]) -> list[dict]:
             if limits.is_person(row.get("by")):
                 last_human[thread], bots_since[thread], repeats[thread], rounds[thread] = row["seq"], 0, 0, 0
                 said[thread] = []
+                asked = False
             if not _is_lead(row.get("by")) or isinstance(data.get("meeting"), dict):
                 continue  # a meeting speech is bounded by the meeting's own budgets
+            if data.get("ask_human"):
+                asked = True
             if data.get("kind") == "request" and "bar_raiser" in (data.get("mentions") or []):
                 fire("requested", f"requested:{row['seq']}", thread, row, {})
             since = last_human.get(thread, 0)
@@ -934,6 +942,44 @@ def drop_open(root: Path, channel_id: str) -> int:
     if rows:
         ledger.append_many(root, rows)
     return len(rows) // 2
+
+
+def _asked_since(rows: list[dict]) -> int | None:
+    """Seq of the first Bot ``[ASK HUMAN]`` since a person last spoke in the room, else ``None``
+    (the same wait ``shared_rules.waiting`` holds the Bots on)."""
+    seq = None
+    for r in rows:
+        if r.get("type") != "message/posted":
+            continue
+        if limits.is_person(r.get("by")):
+            seq = None
+        elif seq is None and _is_lead(r.get("by")) and (r.get("data") or {}).get("ask_human"):
+            seq = r["seq"]
+    return seq
+
+
+def drop_waiting(root: Path, channel_id: str) -> int:
+    """Close the room cases a Bot's ``[ASK HUMAN]`` already answered: every case opened on a
+    signal from before that ask and not yet applied. The room waits on a person until any
+    person speaks, which is the person the case would have asked, so the bar raiser posts
+    nothing. A meeting case, or an @bar_raiser after the ask, stays. Returns how many."""
+    ask = _asked_since(ledger.read(root, _channel_file(channel_id)))
+    if ask is None:
+        return 0
+    rows, n = [], 0
+    for case_id, case in cases_state(root, channel_id).items():
+        s = case["summoned"]
+        if case["applied"] or is_meeting_case(s) or max(t["seq"] for t in s["triggers"]) > ask:
+            continue
+        if _is_open(case):
+            rows.append((CASES, "bar_raiser/defaulted", "app", {"case_id": case_id, "reason": "waiting_for_person",
+                                                                "action": "none", "notify_owner": False}))
+        rows.append((CASES, "bar_raiser/applied", "app", {"case_id": case_id, "action": "none",
+                                                          "reason": "waiting_for_person"}))
+        n += 1
+    if rows:
+        ledger.append_many(root, rows)
+    return n
 
 
 def apply_due(root: Path, now: float) -> None:

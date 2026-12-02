@@ -734,6 +734,7 @@ async def tick(ctx: Any, root: Path, now: float | None = None, wait: bool = True
                 if fold.room_over(fold.fold_channel(root, cid)):
                     br.drop_open(root, cid)  # nobody is left to rule for: close, post nothing
                     continue
+                br.drop_waiting(root, cid)  # a Bot already asked a person: no second ask
                 for case in br.detect(root, cid, now):
                     if limits.stopped(root):
                         return did
