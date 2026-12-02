@@ -92,7 +92,10 @@ def _run_scan(known: set[str]) -> None:
 
 #: A room document read for invites and unchanged since is read again after this long,
 #: then twice as long each time, up to RESCAN_MAX_SECS (a changed ``updatedAt`` reads it now).
-RESCAN_SECS, RESCAN_MAX_SECS = 60.0, 3600.0
+#: shortcut: Kiro Space does not move ``updatedAt`` on an append (checked 2026-12-02), so an
+#: invite added to an old document is found within RESCAN_MAX_SECS, not at once; upgrade to
+#: a per-person invite inbox if owners start inviting into rooms long after making them.
+RESCAN_SECS, RESCAN_MAX_SECS = 60.0, 600.0
 
 
 def _may_hold_invite(d: dict, seen: dict[str, dict], now: float | None = None) -> bool:
