@@ -785,15 +785,45 @@ async def _flush_outbox(ctx: Any, root: Path, pipe: Any, st: dict, rooms: set | 
         ledger.append(root, peer.PEERS, "outbox/sent", "app", {"out_id": out["out_id"], "pipe_ts": ts})
 
 
-def pipes_for(st: dict, pipe_for) -> list[tuple[Any, set | None]]:
+def pipes_for(st: dict, pipe_for, root: Path | None = None) -> list[tuple[Any, set | None]]:
     """``[(pipe, rooms)]`` for this pass. Slack: one channel for every group (rooms None).
-    Kiro Space: one document per group, so one pipe per group that has a document."""
+    Kiro Space: one document per live group, so one pipe per group that has a document;
+    with ``root``, a room that wound up or whose document is gone is left out."""
     if not st["name"]:
         return []
     if st["pipe"] == peer.PIPE_SLACK:
         return [(pipe_for(peer.PIPE_SLACK, st["channel"]), None)] if st["channel"] else []
     live = set(st["hosted"]) | {r for r, j in st["joined"].items() if j["state"] == "joined"}
+    live -= st.get("gone", set())  # its document is deleted: reading it again cannot help
+    if root is not None:
+        live = {r for r in live if not _wound_up(root, r)}
     return [(pipe_for(peer.PIPE_KIROSPACE, st["docs"][r]), {r}) for r in sorted(live) if st["docs"].get(r)]
+
+
+DOC_GONE_TEXT = ("This room's Kiro Space document was deleted, so messages no longer reach the other "
+                 "owner. Start a new room to talk across owners again.")
+
+
+def mark_doc_gone(root: Path, room: str) -> bool:
+    """Record once that a room's document is gone (``room/doc_gone``) and say so in the
+    room when this gateway hosts it. True when this call wrote it."""
+    with ledger.transaction(root):
+        if room in peer.fold(root)["gone"]:
+            return False
+        ledger.append(root, peer.PEERS, "room/doc_gone", "app", {"room": room, "text": DOC_GONE_TEXT})
+        note(root, room, DOC_GONE_TEXT)
+    return True
+
+
+def _wound_up(root: Path, room: str) -> bool:
+    """A room that has wound up (closed, or no Bot left: ``fold.room_over``) is not polled.
+    shortcut: a guest whose mirror shows no Bot stops reading too, so a host that later adds
+    Bots back is seen only after this gateway restarts or the guest joins again; upgrade to a
+    slow poll of wound-up mirrors if hosts start reusing emptied rooms."""
+    try:
+        return fold.room_over(fold.fold_channel(root, room))
+    except ledger.LedgerError:
+        return False
 
 
 async def tick(ctx: Any, root: Path, pipes: Any) -> int:
@@ -855,12 +885,24 @@ async def _tick_one(ctx: Any, root: Path, pipe: Any, rooms: set | None) -> int:
 
 
 async def run_loop(ctx: Any, root: Path, pipe_for, stop: asyncio.Event, interval: float = LOOP_SECS) -> None:
-    """``pipe_for(kind, key)`` builds (and keeps) the pipe for a Slack channel or a group document."""
+    """``pipe_for(kind, key)`` builds (and keeps) the pipe for a Slack channel or a group document.
+    Only live rooms are read (:func:`pipes_for` with ``root``); a pipe whose room wound up
+    is closed, which stops its ``ks watch``, and a document found gone is recorded once."""
+    before: list[Any] = []
     while not stop.is_set():
         try:
-            pipes = pipes_for(peer.fold(root), pipe_for)
+            pipes = pipes_for(peer.fold(root), pipe_for, root)
+            now = [p for p, _ in pipes]
+            for p in before:
+                if all(p is not q for q in now) and hasattr(p, "close"):
+                    p.close()  # its room wound up or its document is gone: no more Kiro Space calls
+            before = now
             if pipes:
                 await tick(ctx, root, pipes)
+            for p, rooms in pipes:
+                if getattr(p, "gone", False):
+                    for room in rooms or ():
+                        mark_doc_gone(root, room)
         except Exception:  # noqa: BLE001 - keep the loop alive; the next pass retries
             log.exception("team-mode: cross-owner pass failed")
         try:

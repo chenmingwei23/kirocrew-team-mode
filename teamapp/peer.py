@@ -192,7 +192,8 @@ def fold(root: Path) -> dict:
     """Everything ``peers.jsonl`` says, folded."""
     st = {"name": "", "channel": "", "hosted": set(), "invites": {}, "requests": {}, "admitted": {},
           "removed": set(), "trusted": set(), "pending": {}, "joined": {}, "outbox": {},
-          "published": {}, "cursor": "", "cursors": {}, "dropped": [], "pipe": PIPE_KIROSPACE, "docs": {}}
+          "published": {}, "cursor": "", "cursors": {}, "dropped": [], "pipe": PIPE_KIROSPACE, "docs": {},
+          "gone": set()}
     for row in ledger.read(root, PEERS):
         t, d = row["type"], row["data"]
         if t == "self/configured":
@@ -200,6 +201,9 @@ def fold(root: Path) -> dict:
             st["pipe"] = PIPE_SLACK if st["channel"] else PIPE_KIROSPACE
         elif t == "room/doc":
             st["docs"][d["room"]] = d["doc"]
+            st["gone"].discard(d["room"])
+        elif t == "room/doc_gone":
+            st["gone"].add(d["room"])  # its Kiro Space document is deleted: no more reads
         elif t == "room/hosted":
             st["hosted"].add(d["room"])
         elif t == "invite/created":

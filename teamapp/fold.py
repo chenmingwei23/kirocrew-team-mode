@@ -180,7 +180,7 @@ def _empty_channel(channel_id: str) -> dict:
     return {"id": channel_id, "kind": "", "title": "", "members": [], "people": [], "creator": "",
             "managers": [], "bar_raiser": "default", "threads": {}, "messages": {}, "held": [],
             "assignments": {}, "cooling_until": 0.0, "seq": 0, "opened_ts": 0.0,
-            "revealed": [], "ballots_closed": [], "closed": False, "shared": False}
+            "revealed": [], "ballots_closed": [], "closed": False, "shared": False, "emptied": False}
 
 
 def _apply(state: dict, row: dict) -> None:
@@ -194,9 +194,11 @@ def _apply(state: dict, row: dict) -> None:
     elif t == "member/added":
         if d["who"] not in state["members"]:
             state["members"].append(d["who"])
+        state["emptied"] = False
     elif t == "member/left":
         if d["who"] in state["members"]:
             state["members"].remove(d["who"])
+        state["emptied"] = not state["members"]  # the last Bot left (a new, empty room is not this)
         for th in state["threads"].values():
             if d["who"] in th["participants"]:
                 th["participants"].remove(d["who"])
@@ -283,8 +285,9 @@ def _load_cache(root: Path, channel_id: str, rows: list[dict]) -> dict | None:
         if seq < 1 or seq > len(rows) or cached["digest"] != _row_digest(rows[seq - 1]):
             return None
         state = cached["state"]
-        if state.get("seq") != seq or state.get("id") != channel_id or "revealed" not in state:
-            return None  # "revealed" missing: a cache from before meetings, rebuild
+        if state.get("seq") != seq or state.get("id") != channel_id or "revealed" not in state \
+                or "emptied" not in state:
+            return None  # a key missing: a cache from before meetings / room_over, rebuild
         return state
     except (OSError, ValueError, KeyError, TypeError):
         return None
@@ -319,9 +322,11 @@ def fold_channel(root: Path, channel_id: str, rows: list[dict] | None = None, *,
 
 
 def room_over(channel: dict) -> bool:
-    """A group that has wound up: closed, or no Bot left in it. Nobody owes anything there,
-    so no @ is marked late and the bar raiser opens no case (BASELINE problem 5)."""
-    return bool(channel.get("closed")) or (channel.get("kind") == "group" and not channel.get("members"))
+    """A group that has wound up: closed, or its last Bot has left (a room opened with no
+    Bot yet is still starting). Nobody owes anything there, so no @ is marked late, the bar
+    raiser opens no case (BASELINE problem 5) and its Kiro Space document is not polled."""
+    return bool(channel.get("closed")) or (channel.get("kind") == "group" and not channel.get("members")
+                                           and bool(channel.get("emptied")))
 
 
 THREAD_TITLE_WORDS = 6

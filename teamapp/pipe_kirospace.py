@@ -45,6 +45,10 @@ FOLDER = "/Team Mode groups"
 POST_TRIES = 6
 BACKSTOP_SECS = 20.0
 KS_TIMEOUT = 60
+#: After a failed read or a watch that died young: 5 s, then twice as long each time, up to this.
+BACKOFF_MAX_SECS = 300.0
+#: A ``ks watch`` that lived this long was healthy: the next reconnect waits 5 s again.
+WATCH_OK_SECS = 60.0
 #: Kiro Space refuses a document past 16 MiB (``COLLAB_MAX_DOC_BYTES``). Past this the
 #: hub tells its owner to start a new group (see the PR's "document size" section).
 WARN_BYTES = 8 * 1024 * 1024
@@ -139,8 +143,22 @@ def room_docs() -> list[dict]:
             except ValueError:
                 continue
             if str(row.get("name", "")).endswith(".room.txt") and str(row.get("id", "")).startswith("art_"):
-                out[row["id"]] = {"id": row["id"], "name": row["name"]}
+                out[row["id"]] = {"id": row["id"], "name": row["name"], "updated": str(row.get("updatedAt") or "")}
     return list(out.values())
+
+
+#: Words ``ks`` uses when a document does not exist (any more): ``ks cat <id>: No such file
+#: or directory`` (exit 3), or a 404 / deleted from the service.
+_GONE = ("no such file", "not found", "404", "deleted", "does not exist")
+
+
+def is_gone(stderr: str) -> bool:
+    low = (stderr or "").lower()
+    return any(w in low for w in _GONE)
+
+
+class DocGone(RuntimeError):
+    """The room's document is not in Kiro Space any more: reading it again cannot help."""
 
 
 def read_text(doc: str) -> str:
@@ -163,6 +181,10 @@ class KiroSpacePipe:
         self._watch_task: asyncio.Task | None = None
         self._tamper: list[dict] = []
         self.size = 0
+        #: the document is gone (deleted, or never there): no read or watch runs any more
+        self.gone = False
+        self._fails = 0           # failed reads in a row
+        self._next_read = 0.0     # monotonic time before which a failed read is not retried
 
     # ---------------------------------------------------------------- helpers
 
@@ -207,7 +229,9 @@ class KiroSpacePipe:
 
     async def _watch_loop(self) -> None:
         ks = find_ks()
-        while ks:
+        short = 0  # watches in a row that ended within WATCH_OK_SECS
+        while ks and not self.gone:
+            began = time.monotonic()
             try:
                 self._watch = await asyncio.create_subprocess_exec(
                     ks, "watch", "--json", self.doc, stdout=asyncio.subprocess.PIPE,
@@ -221,10 +245,12 @@ class KiroSpacePipe:
             except Exception:  # noqa: BLE001 - the backstop read still runs
                 log.exception("team-mode: ks watch failed")
             self._dirty = True  # a reconnect may have missed updates: read again
-            await asyncio.sleep(5)
+            # a watch that keeps dying (a deleted document, a rate limit) backs off, up to a cap
+            short = short + 1 if time.monotonic() - began < WATCH_OK_SECS else 0
+            await asyncio.sleep(backoff(short))
 
     def _ensure_watch(self) -> None:
-        if os.environ.get("TEAM_MODE_NO_WATCH"):  # tests: every read is a full read anyway
+        if os.environ.get("TEAM_MODE_NO_WATCH") or self.gone:  # tests: every read is a full read anyway
             return
         if self._watch_task is None or self._watch_task.done():
             try:
@@ -243,6 +269,8 @@ class KiroSpacePipe:
     def _sync(self) -> list[dict]:
         p = _ks(["cat", self.doc])
         if p.returncode != 0:
+            if is_gone(p.stderr):
+                raise DocGone(f"ks cat: {p.stderr.strip()[:200]}")
             raise RuntimeError(f"ks cat: {p.stderr.strip()[:200]}")
         self.size = len(p.stdout.encode())
         live = [l for l in p.stdout.splitlines() if l.strip()]
@@ -280,13 +308,30 @@ class KiroSpacePipe:
         """Accepted lines after the cursor ``ks:<n>``: ``[{ts, text}]``, oldest first."""
         self._ensure_watch()
         now = time.monotonic()
-        if self._dirty or os.environ.get("TEAM_MODE_NO_WATCH") or now - self._last_read >= BACKSTOP_SECS:
+        due = self._dirty or os.environ.get("TEAM_MODE_NO_WATCH") or now - self._last_read >= BACKSTOP_SECS
+        if due and not self.gone and now >= self._next_read:
             self._dirty = False
             self._last_read = now
-            await asyncio.to_thread(self._sync)
+            try:
+                await asyncio.to_thread(self._sync)
+                self._fails = 0
+            except DocGone:
+                self.gone = True  # never read again; the cross-owner loop tells the room
+                self.close()
+                log.warning("team-mode: room document %s is gone; it is no longer read", self.doc)
+            except Exception as exc:  # noqa: BLE001 - try again later, slower each time
+                self._fails += 1
+                self._next_read = now + backoff(self._fails)
+                log.warning("team-mode: reading %s failed (%s); next try in %.0fs",
+                            self.doc, str(exc)[:120], self._next_read - now)
         after = int(after_ts[3:]) if isinstance(after_ts, str) and after_ts.startswith("ks:") else 0
         return [{"ts": f"ks:{a['n']}", "text": a["line"]} for a in self._accepted()
                 if not a.get("flag") and a["n"] > after]
+
+
+def backoff(fails: int) -> float:
+    """Seconds to wait after ``fails`` failures in a row: 5, 10, 20 ... up to BACKOFF_MAX_SECS."""
+    return min(BACKOFF_MAX_SECS, 5.0 * 2 ** max(0, fails - 1)) if fails > 0 else 5.0
 
 
 def _sha(line: str) -> str:
