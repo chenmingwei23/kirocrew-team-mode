@@ -105,6 +105,26 @@ def test_room_invite_join_talk_and_remove(tmp_path, monkeypatch):
     assert s.pike in fold.fold_channel(s.a, room)["members"]
 
 
+def test_not_now_keeps_an_invite_away_after_a_restart(tmp_path, monkeypatch):
+    """SUMMARY problem 6: "Not now" lived in one browser's localStorage, so old invites came
+    back in a new browser. It is a row in peers.jsonl now."""
+    s = _setup(tmp_path, monkeypatch)
+    room = simple.create_room(s.a, "Bake sale", "alice")["room"]
+    simple.invite(s.a, room, "bob")
+    simple._run_scan(set())
+    [inv] = simple.invites_for_me(s.b, peer.fold(s.b))
+    with pytest.raises(simple.SimpleError):
+        simple.hide_invite(s.b, "I-00000000")  # only an invite shown now
+    assert simple.hide_invite(s.b, inv["invite"])["status"] == "ok"
+    monkeypatch.setattr(simple, "_scan", {"at": 0.0, "running": False, "whoami": "", "docs": {}})  # a restart
+    simple._run_scan(set())
+    assert simple.invites_for_me(s.b, peer.fold(s.b)) == []
+    assert simple.view(s.b)["invites"] == []
+    simple.invite(s.a, room, "bob")  # a new invite to the same room shows a new card
+    simple._run_scan(set())
+    assert [i["room"] for i in simple.invites_for_me(s.b, peer.fold(s.b))] == [room]
+
+
 def test_an_uninvited_persons_at_is_text_only(tmp_path, monkeypatch):
     """A person who joined with a pasted code (not invited by name) gets no auto-trust."""
     s = _setup(tmp_path, monkeypatch)

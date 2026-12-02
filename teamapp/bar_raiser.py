@@ -203,13 +203,9 @@ def _triggers(rows: list[dict]) -> list[dict]:
     repeats: dict[Any, int] = {}          # thread -> near-repeats since then
     members: set[str] = set()             # the room's Bots now
     active: dict[Any, set[str]] = {}      # thread -> assignments still being worked on
-    asked = False                         # a Bot's [ASK HUMAN] and no person's message since
+    asked: set[str] = set()               # Bots whose [ASK HUMAN] no person has answered yet
 
     def fire(trigger: str, key: str, thread: Any, row: dict, counters: dict, chain: tuple | None = None) -> None:
-        if asked and trigger not in ("requested",) and not trigger.startswith("meeting_"):
-            # the room already waits on a person (shared_rules.waiting): asking again is noise
-            # (AFTER.md s04 after-1). An explicit @bar_raiser still opens a case.
-            return
         out.append({"trigger": trigger, "key": key, "chain": chain or (thread, last_human.get(thread, 0)),
                     "seq": row["seq"], "counters": counters})
 
@@ -227,13 +223,17 @@ def _triggers(rows: list[dict]) -> list[dict]:
             if limits.is_person(row.get("by")):
                 last_human[thread], bots_since[thread], repeats[thread], rounds[thread] = row["seq"], 0, 0, 0
                 said[thread] = []
-                asked = False
+                asked.clear()
             if not _is_lead(row.get("by")) or isinstance(data.get("meeting"), dict):
                 continue  # a meeting speech is bounded by the meeting's own budgets
-            if data.get("ask_human"):
-                asked = True
             if data.get("kind") == "request" and "bar_raiser" in (data.get("mentions") or []):
                 fire("requested", f"requested:{row['seq']}", thread, row, {})
+            if data.get("ask_human"):
+                asked.add(fold.actor(row["by"]))
+            if fold.actor(row["by"]) in asked:
+                # this Bot already asked a person: its own posts are that one wait, not talk
+                # in circles (AFTER.md s04 after-1). The room's other Bots still count.
+                continue
             since = last_human.get(thread, 0)
             # many Bot posts since a person last spoke and with no work moving: an answer to
             # an @ (take, result) is progress, not talk, and the bar grows with the room
@@ -276,6 +276,8 @@ def _triggers(rows: list[dict]) -> list[dict]:
             active.get(opened.get(data.get("assignment_id"), {}).get("thread_id"), set()).discard(
                 data.get("assignment_id"))
             a = opened.get(data.get("assignment_id"), {})
+            if a.get("to") in asked:
+                continue  # its Bot asked a person about it: asking again is noise
             fire("unanswered_assignment", f"unanswered:{data.get('assignment_id')}",
                  a.get("thread_id"), row, {"assignment_id": data.get("assignment_id")})
     return out
@@ -944,32 +946,45 @@ def drop_open(root: Path, channel_id: str) -> int:
     return len(rows) // 2
 
 
-def _asked_since(rows: list[dict]) -> int | None:
-    """Seq of the first Bot ``[ASK HUMAN]`` since a person last spoke in the room, else ``None``
-    (the same wait ``shared_rules.waiting`` holds the Bots on)."""
-    seq = None
+def _asked_since(rows: list[dict]) -> dict[str, int]:
+    """Bot -> seq of its first ``[ASK HUMAN]`` since a person last spoke in the room."""
+    asks: dict[str, int] = {}
     for r in rows:
         if r.get("type") != "message/posted":
             continue
         if limits.is_person(r.get("by")):
-            seq = None
-        elif seq is None and _is_lead(r.get("by")) and (r.get("data") or {}).get("ask_human"):
-            seq = r["seq"]
-    return seq
+            asks = {}
+        elif _is_lead(r.get("by")) and (r.get("data") or {}).get("ask_human"):
+            asks.setdefault(fold.actor(r["by"]), r["seq"])
+    return asks
+
+
+def _trigger_bot(t: dict, rows: dict[int, dict], opened: dict[str, dict]) -> str:
+    """The Bot a case signal is about: the assignee of an unanswered @, else who posted it."""
+    aid = (t.get("counters") or {}).get("assignment_id")
+    if t.get("trigger") == "unanswered_assignment" and aid:
+        return str(opened.get(aid, {}).get("to") or "")
+    return fold.actor(str((rows.get(t["seq"]) or {}).get("by") or ""))
 
 
 def drop_waiting(root: Path, channel_id: str) -> int:
-    """Close the room cases a Bot's ``[ASK HUMAN]`` already answered: every case opened on a
-    signal from before that ask and not yet applied. The room waits on a person until any
-    person speaks, which is the person the case would have asked, so the bar raiser posts
-    nothing. A meeting case, or an @bar_raiser after the ask, stays. Returns how many."""
-    ask = _asked_since(ledger.read(root, _channel_file(channel_id)))
-    if ask is None:
+    """Close the room cases a Bot's ``[ASK HUMAN]`` already answered: a case not yet applied
+    whose every signal is about a Bot that asked a person after it (its unanswered @, or its
+    own posts). That Bot waits on a person until one speaks, the person the case would have
+    asked, so the bar raiser posts nothing. A case about other Bots going in circles stays,
+    and so does a meeting case or an @bar_raiser after the ask. Returns how many."""
+    log = ledger.read(root, _channel_file(channel_id))
+    asks = _asked_since(log)
+    if not asks:
         return 0
+    by_seq = {r["seq"]: r for r in log}
+    opened = {r["data"].get("assignment_id"): r["data"] for r in log if r.get("type") == "assignment/opened"}
     rows, n = [], 0
     for case_id, case in cases_state(root, channel_id).items():
         s = case["summoned"]
-        if case["applied"] or is_meeting_case(s) or max(t["seq"] for t in s["triggers"]) > ask:
+        if case["applied"] or is_meeting_case(s):
+            continue
+        if not all(t["seq"] <= asks.get(_trigger_bot(t, by_seq, opened), -1) for t in s["triggers"]):
             continue
         if _is_open(case):
             rows.append((CASES, "bar_raiser/defaulted", "app", {"case_id": case_id, "reason": "waiting_for_person",

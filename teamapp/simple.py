@@ -135,7 +135,10 @@ def _kick_scan(known: set[str]) -> None:
 def invites_for_me(root: Path, st: dict) -> list[dict]:
     """Invites another owner wrote for me into a room document I can open."""
     me_id = peer.self_id(root) if st["name"] else ""
-    taken = {r["data"].get("invite") for r in ledger.read(root, peer.PEERS) if r["type"] == "invite/taken"}
+    # taken out, or put away with "Not now" (kept in peers.jsonl: a new browser or a restart
+    # shows it no more)
+    taken = {r["data"].get("invite") for r in ledger.read(root, peer.PEERS)
+             if r["type"] in ("invite/taken", "invite/hidden")}
     out = {}
     for doc, parsed in _scan["docs"].items():
         for inv in parsed["invites"]:
@@ -360,6 +363,15 @@ def join(root: Path, room: str, bots: list[str]) -> dict:
     # an invite works once: after being taken out, only a new one shows a Join card
     ledger.append(root, peer.PEERS, "invite/taken", "owner", {"invite": inv["invite"]})
     return {**res, "doc": inv["doc"]}
+
+
+def hide_invite(root: Path, invite: str) -> dict:
+    """"Not now" on a Join card: that invite is not shown again. Only an invite shown now
+    can be put away; a new invite to the same room shows a new card."""
+    if not any(i["invite"] == invite for i in invites_for_me(root, peer.fold(root))):
+        raise SimpleError("no_invite")
+    ledger.append(root, peer.PEERS, "invite/hidden", "owner", {"invite": invite})
+    return {"status": "ok", "invite": invite}
 
 
 def set_bots(root: Path, room: str, add: list[str], remove: list[str]) -> dict:

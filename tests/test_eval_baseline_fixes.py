@@ -6,6 +6,8 @@ import asyncio
 import sys
 from pathlib import Path
 
+import pytest
+
 APP = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(APP))
 
@@ -135,6 +137,33 @@ def test_the_bot_waiting_for_the_others_wakes_with_the_last_result(tmp_path):
               response="result", now=T0 + 40)
     d = _decide(tmp_path, reed, T0 + 41)
     assert d["reasons"] == [f"waited:{_aid(tmp_path, g, reed)}"]
+
+
+@pytest.mark.parametrize("reason", ["Waiting for Pike's invite.", ""])
+def test_the_bot_waiting_on_one_named_bot_wakes_with_its_result_past_the_secretary(tmp_path, reason):
+    """SUMMARY problem 5: Iris took "once Pike's invite is in, check it"; Pike's invite came
+    while Sage still owed a part, the batch went to the secretary, it said not_for_me and
+    Iris never woke. Its take reason, or its own part of the request, names Pike."""
+    (fern, pike, iris, sage), g = _room(tmp_path, ("Fern", "Pike", "Iris", "Sage"))
+    send.post(tmp_path, "owner", channel_id=g, mentions=[fern, pike], now=T0,
+              text="@Fern the time plan. @Pike the invite.")
+    send.post(tmp_path, "owner", channel_id=g, mentions=[iris, sage], now=T0,
+              text="@Iris once Pike's invite is in, check it. @Sage wait until the other parts are in, then sum up.")
+    for lead in (fern, pike, iris, sage):
+        _wake_and_read(tmp_path, lead, T0 + 1)
+    send.post(tmp_path, iris, channel_id=g, text="Taking it.", answers=_aid(tmp_path, g, iris),
+              response="take", reason=reason, now=T0 + 5)
+    send.post(tmp_path, sage, channel_id=g, text="Taking it.", answers=_aid(tmp_path, g, sage),
+              response="take", reason="Waiting on Fern, Iris and Pike.", now=T0 + 5)
+    send.post(tmp_path, fern, channel_id=g, text="plan", answers=_aid(tmp_path, g, fern),
+              response="result", now=T0 + 20)
+    assert _decide(tmp_path, iris, T0 + 21) is None  # Fern's part is not what Iris waits for
+    send.post(tmp_path, pike, channel_id=g, text="invite", answers=_aid(tmp_path, g, pike),
+              response="result", now=T0 + 40)
+    d = _decide(tmp_path, iris, T0 + 41)
+    assert d["reasons"] == [f"waited:{_aid(tmp_path, g, iris)}"]
+    assert any(r.startswith(wake.MUST_WAKE) for r in d["reasons"])  # the secretary may not skip it
+    assert _decide(tmp_path, sage, T0 + 41) is None  # Sage still waits on Iris
 
 
 def test_no_waiter_wake_while_its_last_wake_is_still_on_the_way(tmp_path):
