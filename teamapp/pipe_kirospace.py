@@ -114,9 +114,15 @@ def append_line(doc: str, line: str) -> str:
     for n in range(POST_TRIES):
         p = _ks(["tee", "-a", doc], stdin=line + "\n")
         if p.returncode == 0:
-            return f"try-{n + 1}"
-        err = p.stderr.strip()[:200]
-        _ks(["cat", doc])  # a fresh read, so the next try is expressed against it
+            # an append can report success and still be lost to a concurrent one (an eval
+            # room lost the other owner's message this way, 2026-12-02): read it back
+            back = _ks(["cat", doc])
+            if back.returncode != 0 or line in back.stdout.splitlines():
+                return f"try-{n + 1}"  # a failed read-back proves nothing either way: keep the success
+            err = "the line was not in the document after the append"
+        else:
+            err = p.stderr.strip()[:200]
+            _ks(["cat", doc])  # a fresh read, so the next try is expressed against it
         time.sleep(random.uniform(0.2, 0.8) * (n + 1))
     raise RuntimeError(f"ks tee -a refused {POST_TRIES} times: {err}")
 

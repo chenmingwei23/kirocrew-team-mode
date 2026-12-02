@@ -188,3 +188,20 @@ def test_a_guest_who_leaves_still_sends_its_leave_so_the_host_room_can_wind_up(t
     assert crossowner.leave(s.b, s.g)["status"] == "accepted"
     s.run()
     assert s.rivet not in fold.fold_channel(s.a, s.g)["members"]  # the leave reached the host
+
+
+def test_an_append_that_reports_success_but_is_lost_is_sent_again(monkeypatch):
+    doc: list[str] = []
+    tees = []
+
+    def ks(args, stdin=None, timeout=60):
+        if args[:2] == ["tee", "-a"]:
+            tees.append(stdin)
+            if len(tees) > 1:  # the first append "succeeds" and is lost
+                doc.append(stdin.rstrip("\n"))
+            return subprocess.CompletedProcess(args, 0, "", "")
+        return subprocess.CompletedProcess(args, 0, "".join(l + "\n" for l in doc), "")
+    monkeypatch.setattr(pipe_kirospace, "_ks", ks)
+    monkeypatch.setattr(pipe_kirospace.time, "sleep", lambda s: None)
+    assert pipe_kirospace.append_line("art_q", '{"kind":"say"}') == "try-2"
+    assert doc == ['{"kind":"say"}'] and len(tees) == 2
