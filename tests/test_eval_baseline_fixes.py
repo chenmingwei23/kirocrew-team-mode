@@ -60,8 +60,7 @@ def test_named_owner_post_is_a_must_wake(tmp_path):
     send.post(tmp_path, "owner", channel_id=g, text="Ivy, can someone expense a first-class ticket?", now=T0)
     d = _decide(tmp_path, ivy, T0 + 1)
     assert d["reasons"] == ["named"] and any(r.startswith(wake.MUST_WAKE) for r in d["reasons"])
-    assert _decide(tmp_path, oak, T0 + 1) is None
-    assert _decide(tmp_path, oak, T0 + 1000) is None  # nor later in a batch
+    assert _decide(tmp_path, oak, T0 + 1) is None  # Oak reads it later, in its batch
 
 
 # ------------------------------------------------------------------ 2: only thanks
@@ -94,19 +93,30 @@ def test_a_thank_you_after_others_work_is_held_without_a_secretary_call(tmp_path
 # ------------------------------------------------------------------ 3: no batch after the work
 
 
-def test_others_results_in_main_start_no_batch(tmp_path):
-    (fern, moss, reed), g = _room(tmp_path)
-    send.post(tmp_path, "owner", channel_id=g, text="@Fern a @Moss b", mentions=[fern, moss], now=T0)
-    for lead in (fern, moss):
-        _wake_and_read(tmp_path, lead, T0 + 1)
-        send.post(tmp_path, lead, channel_id=g, text=f"part of {lead}", answers=_aid(tmp_path, g, lead),
-                  response="result", now=T0 + 20)
-    for lead in (fern, moss):
-        assert _decide(tmp_path, lead, T0 + 2000) is None
-    # a reply to Fern's own message still concerns Fern
-    mine = max(m["seq"] for m in fold.fold_channel(tmp_path, g)["messages"].values() if m["by"] == fern)
-    send.post(tmp_path, moss, channel_id=g, text="small fix to yours", reply_to=mine, now=T0 + 2100)
-    assert _decide(tmp_path, fern, T0 + 2100 + wake.BATCH_WINDOW_SECS + 45)["reasons"] == ["batch"]
+def test_nothing_new_from_anyone_since_the_last_wake_starts_no_batch(tmp_path):
+    (fern, moss), g = _room(tmp_path, ("Fern", "Moss"))
+    send.post(tmp_path, "owner", channel_id=g, text="@Fern a", mentions=[fern], now=T0)
+    _wake_and_read(tmp_path, fern, T0 + 1)
+    aid = _aid(tmp_path, g, fern)
+    send.post(tmp_path, fern, channel_id=g, text="Taking it.", answers=aid, response="take", now=T0 + 5)
+    send.post(tmp_path, fern, channel_id=g, text="part a", answers=aid, response="result", now=T0 + 20)
+    ledger.append(tmp_path, fold.channel_file(g), "message/posted", "bar_raiser:C-1",
+                  {"msg_id": "M-br", "thread_id": None, "kind": "system", "text": "Bar raiser: go on.",
+                   "mentions": [], "cc": [], "everyone": False, "also_main": False, "reply_to": None,
+                   "answers": None, "chain": None}, now=T0 + 30)
+    # only its own posts, a bar raiser line and state rows since Fern woke: no batch, ever
+    assert _decide(tmp_path, fern, T0 + 5000) is None
+
+
+def test_a_person_message_without_an_at_still_batch_wakes_every_bot(tmp_path):
+    """RFC: every Bot reads the main room and decides itself whether to answer."""
+    (fern, moss), g = _room(tmp_path, ("Fern", "Moss"))
+    send.post(tmp_path, "owner", channel_id=g, text="@Fern a", mentions=[fern], now=T0)
+    assert _decide(tmp_path, moss, T0 + 1) is None  # not at once: the @ is Fern's
+    d = _decide(tmp_path, moss, T0 + wake.BATCH_WINDOW_SECS + wake.BATCH_OFFSET_MAX)
+    assert d["reasons"] == ["batch"]
+    send.post(tmp_path, fern, channel_id=g, text="Moss, any idea on numbers?", now=T0 + 1)  # named: at once
+    assert _decide(tmp_path, moss, T0 + 2)["reasons"] == ["named"]
 
 
 # ------------------------------------------------------------------ 4: wake the waiter at once

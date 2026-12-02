@@ -201,21 +201,20 @@ def _immediate(item: dict, channel: dict, lead_id: str, names: dict[str, str] | 
     return ""
 
 
-def _batch_worthy(item: dict, channel: dict, lead_id: str) -> bool:
-    """Does an item that wakes nobody at once still concern ``lead_id`` enough to start a
-    batch? A reply to its own message, a post in a thread it is in, a question to the whole
-    room (a request with no @), or a non-message row it is told about. Other Bots' talk and
-    results in main do not: they ride along, unread, on its next real wake, so a room whose
-    work is done goes quiet (BASELINE problem 3)."""
-    if item["type"] not in ("message/posted", "message/released"):
+def _batch_worthy(item: dict) -> bool:
+    """Does an unread item that wakes nobody at once start a batch? Every Bot reads the main
+    room and decides itself whether to answer (RFC), so any message someone else wrote does:
+    a person's or another Bot's. A bar raiser line, an app system line or a bare state row
+    (an @ taken, a member added) does not, so a Bot with nothing new from anyone since it
+    last woke is not woken again round after round (BASELINE problem 3). Its own posts are
+    never unread. A meeting row aimed at it (an action proposed) still rides the batch."""
+    t, d = item["type"], item.get("data") or {}
+    if t in fold.MEETING_TARGETED:
         return True
-    d = item["data"]
-    if d.get("thread_id"):
-        return True  # visible to it only as a participant
-    if d.get("kind") == "request" and not d.get("mentions") and not d.get("cc"):
-        return True
-    mine = {m["seq"] for m in channel["messages"].values() if m["by"] == lead_id}
-    return d.get("reply_to") in mine
+    if t not in ("message/posted", "message/released"):
+        return False
+    who = str(item.get("by") or "")
+    return who != "app" and not who.startswith("bar_raiser") and d.get("kind") != "system"
 
 
 def _is_result(item: dict) -> bool:
@@ -248,8 +247,8 @@ def next_wake(lead_id: str, member: dict, items: list[dict], channels: dict[str,
       a cc, an @everyone, a DM, anything from the owner, my name called without an @
       (``names``: lead id -> handle), and the last result the room owed while I hold
       an @ there (``waited:``) once my earlier wakes are all delivered.
-    * Batch: the oldest new item that concerns me (:func:`_batch_worthy`) is
-      ``180 s + offset(lead)`` old. Others' talk and results in main start no batch.
+    * Batch: the oldest new message from someone else (:func:`_batch_worthy`: not the
+      bar raiser, not a system line, not a bare state row) is ``180 s + offset(lead)`` old.
       ``batch_paused`` (the owner is away, :func:`limits.owner_away`) skips the batch;
       the items wait, unread, for the owner.
     * Re-wake once: an assignment still open ``120 s`` after the wake that carried
@@ -293,7 +292,7 @@ def next_wake(lead_id: str, member: dict, items: list[dict], channels: dict[str,
             if why not in reasons:
                 reasons.append(why)
             trigger.append([cid, item["seq"]])
-        elif _batch_worthy(item, ch, lead_id):
+        elif _batch_worthy(item):
             batched.append([cid, item["seq"]])
             if batch_oldest is None or item["ts"] < batch_oldest:
                 batch_oldest = item["ts"]
