@@ -794,6 +794,9 @@ def pipes_for(st: dict, pipe_for, root: Path | None = None) -> list[tuple[Any, s
     if st["pipe"] == peer.PIPE_SLACK:
         return [(pipe_for(peer.PIPE_SLACK, st["channel"]), None)] if st["channel"] else []
     live = set(st["hosted"]) | {r for r, j in st["joined"].items() if j["state"] == "joined"}
+    # a room I just left still carries my "leave" out: without it the host keeps my Bots in
+    # the room, so the room never winds up there and is polled for good
+    live |= {o["room"] for o in st["outbox"].values() if o["state"] == "queued" and o["room"] in st["joined"]}
     live -= st.get("gone", set())  # its document is deleted: reading it again cannot help
     if root is not None:
         live = {r for r in live if not _wound_up(root, r)}

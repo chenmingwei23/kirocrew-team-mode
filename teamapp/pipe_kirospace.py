@@ -49,6 +49,9 @@ KS_TIMEOUT = 60
 BACKOFF_MAX_SECS = 300.0
 #: A ``ks watch`` that lived this long was healthy: the next reconnect waits 5 s again.
 WATCH_OK_SECS = 60.0
+#: Reads in a row that must say "no such document" (5, 10, 20, 40 s apart: over a minute,
+#: longer than Kiro Space's rate-limit window) before it counts as gone.
+GONE_CONFIRM = 5
 #: Kiro Space refuses a document past 16 MiB (``COLLAB_MAX_DOC_BYTES``). Past this the
 #: hub tells its owner to start a new group (see the PR's "document size" section).
 WARN_BYTES = 8 * 1024 * 1024
@@ -148,8 +151,8 @@ def room_docs() -> list[dict]:
 
 
 #: Words ``ks`` uses when a document does not exist (any more): ``ks cat <id>: No such file
-#: or directory`` (exit 3), or a 404 / deleted from the service.
-_GONE = ("no such file", "not found", "404", "deleted", "does not exist")
+#: or directory`` (exit 3).
+_GONE = ("no such file", "not found", "does not exist")
 
 
 def is_gone(stderr: str) -> bool:
@@ -184,6 +187,7 @@ class KiroSpacePipe:
         #: the document is gone (deleted, or never there): no read or watch runs any more
         self.gone = False
         self._fails = 0           # failed reads in a row
+        self._missing = 0         # of them, reads that said the document does not exist
         self._next_read = 0.0     # monotonic time before which a failed read is not retried
 
     # ---------------------------------------------------------------- helpers
@@ -314,11 +318,22 @@ class KiroSpacePipe:
             self._last_read = now
             try:
                 await asyncio.to_thread(self._sync)
-                self._fails = 0
-            except DocGone:
-                self.gone = True  # never read again; the cross-owner loop tells the room
-                self.close()
-                log.warning("team-mode: room document %s is gone; it is no longer read", self.doc)
+                self._fails = self._missing = 0
+            except DocGone as exc:
+                # one "No such file" is not proof: ks says it for a moment under load too (seen
+                # in every eval room on 2026-12-02), so only GONE_CONFIRM in a row, spaced by
+                # the backoff, mark the document gone
+                self._missing += 1
+                self._fails += 1
+                self._next_read = now + backoff(self._fails)
+                log.warning("team-mode: reading %s: %s (%d of %d)", self.doc, str(exc)[:160],
+                            self._missing, GONE_CONFIRM)
+                if self._missing >= GONE_CONFIRM:
+                    if await asyncio.to_thread(_listed, self.doc):
+                        self._missing = GONE_CONFIRM - 1  # still in the library: ks was wrong, keep trying
+                    else:
+                        self.gone = True  # never read again; the cross-owner loop tells the room
+                        self.close()
             except Exception as exc:  # noqa: BLE001 - try again later, slower each time
                 self._fails += 1
                 self._next_read = now + backoff(self._fails)
@@ -327,6 +342,21 @@ class KiroSpacePipe:
         after = int(after_ts[3:]) if isinstance(after_ts, str) and after_ts.startswith("ks:") else 0
         return [{"ts": f"ks:{a['n']}", "text": a["line"]} for a in self._accepted()
                 if not a.get("flag") and a["n"] > after]
+
+
+def _listed(doc: str) -> bool:
+    """Is ``doc`` still in this user's library (``FOLDER`` or ``/.shared``)? A listing that
+    fails answers True: only a clean listing without it proves the document is gone."""
+    try:
+        for folder in (FOLDER, "/.shared"):
+            p = _ks(["ls", "--json", folder], timeout=30)
+            if p.returncode != 0:
+                return True
+            if f'"{doc}"' in p.stdout:
+                return True
+    except Exception:  # noqa: BLE001 - cannot tell: not gone
+        return True
+    return False
 
 
 def backoff(fails: int) -> float:

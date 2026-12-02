@@ -14,23 +14,66 @@ sys.path.insert(0, str(APP))
 from teamapp import crossowner, fold, identity, ledger, peer, pipe_kirospace, send  # noqa: E402
 
 
+class _Calls(list):
+    listed: list
+
+
 def _fake(monkeypatch, rc: int, err: str, out: str = ""):
-    calls = []
+    calls = _Calls()
 
     def ks(args, stdin=None, timeout=60):
+        if args[0] == "ls":  # the library listing: holds only what `listed` names
+            return subprocess.CompletedProcess(["ks", *args], 0, "".join(f'{{"id": "{d}"}}\n' for d in listed), "")
         calls.append(args)
         return subprocess.CompletedProcess(["ks", *args], rc, out, err)
+    listed: list[str] = []
+    calls.listed = listed  # type: ignore[attr-defined]
     monkeypatch.setattr(pipe_kirospace, "_ks", ks)
     monkeypatch.setenv("TEAM_MODE_NO_WATCH", "1")
     return calls
 
 
-def test_a_deleted_document_is_read_once_then_never_again(tmp_path, monkeypatch):
+def _clock(monkeypatch):
+    t = [1000.0]
+    monkeypatch.setattr(pipe_kirospace.time, "monotonic", lambda: t[0])
+    return t
+
+
+def test_a_deleted_document_stops_being_read(tmp_path, monkeypatch):
     calls = _fake(monkeypatch, 3, "ks cat: art_x: No such file or directory")
+    t = _clock(monkeypatch)
     pipe = pipe_kirospace.KiroSpacePipe(tmp_path, "art_x")
-    for _ in range(5):
+    for _ in range(3):
+        asyncio.run(pipe.read(""))  # within the backoff: one read only
+    assert len(calls) == 1 and not pipe.gone
+    for _ in range(20):
+        t[0] += 400
         assert asyncio.run(pipe.read("")) == []
-    assert len(calls) == 1 and pipe.gone
+    assert len(calls) == pipe_kirospace.GONE_CONFIRM and pipe.gone  # confirmed, then never again
+
+
+def test_no_such_file_for_a_document_still_in_the_library_is_not_gone(tmp_path, monkeypatch):
+    calls = _fake(monkeypatch, 3, "ks cat: art_l: No such file or directory")
+    calls.listed.append("art_l")
+    t = _clock(monkeypatch)
+    pipe = pipe_kirospace.KiroSpacePipe(tmp_path, "art_l")
+    for _ in range(12):
+        t[0] += 400
+        asyncio.run(pipe.read(""))
+    assert not pipe.gone and len(calls) == 12  # still read, at the capped backoff
+
+
+def test_a_short_no_such_file_is_not_taken_for_a_deleted_document(tmp_path, monkeypatch):
+    calls = _fake(monkeypatch, 3, "ks cat: art_z: No such file or directory")
+    t = _clock(monkeypatch)
+    pipe = pipe_kirospace.KiroSpacePipe(tmp_path, "art_z")
+    asyncio.run(pipe.read(""))
+    t[0] += 400
+    asyncio.run(pipe.read(""))
+    _fake(monkeypatch, 0, "", '{"team_mode": "group"}\n')
+    t[0] += 400
+    asyncio.run(pipe.read(""))
+    assert len(calls) == 2 and not pipe.gone and pipe._missing == 0
 
 
 def test_a_failing_read_backs_off_and_the_wait_has_a_cap(tmp_path, monkeypatch):
@@ -132,3 +175,16 @@ def test_one_invite_scan_reads_at_most_a_few_documents_newest_first(monkeypatch)
     monkeypatch.setattr(simple.files, "web_base", lambda: "")
     simple._run_scan(set())
     assert len(read) == simple.SCAN_READS
+
+
+def test_a_guest_who_leaves_still_sends_its_leave_so_the_host_room_can_wind_up(tmp_path, monkeypatch):
+    sys.path.insert(0, str(APP / "tests"))
+    from test_cross_owner import _ks_setup
+
+    s = _ks_setup(tmp_path, monkeypatch)
+    assert crossowner.admit(s.a, peer.self_id(s.b), s.g)["status"] == "accepted"
+    s.run()
+    assert s.rivet in fold.fold_channel(s.a, s.g)["members"]
+    assert crossowner.leave(s.b, s.g)["status"] == "accepted"
+    s.run()
+    assert s.rivet not in fold.fold_channel(s.a, s.g)["members"]  # the leave reached the host
