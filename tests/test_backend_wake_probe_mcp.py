@@ -62,7 +62,8 @@ def test_assignment_dm_owner_wake_at_once(tmp_path):
 
 def test_batch_window_and_no_rewake_for_pointed_items(tmp_path):
     (a, b, c), g = _setup(tmp_path)
-    send.post(tmp_path, a, channel_id=g, text="fyi", now=T0)
+    # a question to the whole room (a request with no @) concerns every Bot: it batches
+    send.post(tmp_path, a, channel_id=g, text="anyone know the venue?", kind="request", now=T0)
     wait = wake.BATCH_WINDOW_SECS + wake.offset_secs(c)
     assert _decide(tmp_path, c, T0 + wait - 1) is None
     d = _decide(tmp_path, c, T0 + wait)
@@ -81,7 +82,7 @@ def test_no_batched_or_per_sender_wake_cap(tmp_path):
                       {"upto": {}, "reasons": ["batch"], "senders": []}, now=T0 + i)
         ledger.append(tmp_path, fold.member_file(b), "wake/due", "app",
                       {"upto": {}, "reasons": ["dm"], "senders": [a]}, now=T0 + i)
-    send.post(tmp_path, a, channel_id=g, text="fyi", now=T0 + 40)
+    send.post(tmp_path, a, channel_id=g, text="anyone free?", kind="request", now=T0 + 40)
     assert _decide(tmp_path, c, T0 + 1000) is not None
     send.post(tmp_path, a, to=b, text="dm again", now=T0 + 50)
     assert "dm" in _decide(tmp_path, b, T0 + 51)["reasons"]
@@ -152,8 +153,8 @@ def test_owner_at_one_lead_wakes_only_that_lead_at_once(tmp_path):
     send.post(tmp_path, "owner", channel_id=g, text="@lead1 please check", mentions=[b], now=T0)
     assert _decide(tmp_path, b, T0 + 1) is not None
     assert _decide(tmp_path, a, T0 + 1) is None and _decide(tmp_path, c, T0 + 1) is None
-    late = _decide(tmp_path, c, T0 + 400)  # the batch window still delivers it
-    assert late and "batch" in late["reasons"]
+    # an owner post for someone else starts no batch either: it rides on c's next real wake
+    assert _decide(tmp_path, c, T0 + 400) is None
     (a2, b2, c2), g2 = (a, b, c), send.open_group(tmp_path, a, "room2", [a, b, c])["channel_id"]
     send.post(tmp_path, "owner", channel_id=g2, text="all of you", everyone=True, now=T0 + 500)
     assert "owner" in _decide(tmp_path, c2, T0 + 501)["reasons"]
@@ -298,7 +299,8 @@ def test_thread_read_over_an_answer_names_the_request_and_does_not_crash(tmp_pat
     monkeypatch.setenv("KIROCREW_SESSION_LABEL", "chat-0")
     items = server.call("team_thread_read", {"channel_id": g, "thread": "main", "since_seq": 1}, tmp_path)["items"]
     answers = [i for i in items if i["type"] == "message/posted" and i.get("answers")]
-    assert len(answers) == 2 and all(i["say"].endswith("lead0's request to lead1") for i in answers)
+    # a take posts no message any more (only assignment/taken): the result is the one answer
+    assert len(answers) == 1 and all(i["say"].endswith("lead0's request to lead1") for i in answers)
 
 
 def test_an_at_by_handle_reaches_the_lead(tmp_path):

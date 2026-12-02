@@ -29,10 +29,11 @@ CLIENT_ID_RE = re.compile(r"^[A-Za-z0-9_.:-]{1,64}$")
 
 
 def _sent_before(rows: list[dict], by: str, client_id: str | None) -> dict | None:
-    """The ``message/posted`` row ``by`` already wrote with this ``client_id``, if any."""
+    """The ``message/posted`` (or, for a take, ``assignment/taken``) row ``by`` already
+    wrote with this ``client_id``, if any."""
     if client_id is None:
         return None
-    return next((r for r in rows if r["type"] == "message/posted" and r["by"] == by
+    return next((r for r in rows if r["type"] in ("message/posted", "assignment/taken") and r["by"] == by
                  and (r.get("data") or {}).get("client_id") == client_id), None)
 
 
@@ -331,6 +332,9 @@ def post(root: Path, sender: str, *, text: str, channel_id: str | None = None, t
         if not ch["kind"]:
             return _refused("no_such_channel")
         prev = _sent_before(rows, _by(sender), client_id)
+        if prev is not None and prev["type"] == "assignment/taken":
+            return {"status": "accepted", "duplicate": True, "taken": True, "seq": prev["seq"],
+                    "channel_id": channel_id, "assignment_id": prev["data"]["assignment_id"]}
         if prev is not None:  # a resend: same answer as the first time, nothing written or spent
             return {"status": "accepted", "duplicate": True, "msg_id": prev["data"]["msg_id"],
                     "seq": prev["seq"], "channel_id": channel_id, "thread_id": prev["data"].get("thread_id")}
@@ -446,6 +450,21 @@ def post(root: Path, sender: str, *, text: str, channel_id: str | None = None, t
             answer = {"assignment_id": answers, "response": response, "reason": reason or ""}
             if response == "take":
                 answer["binding"] = take_binding(ch, a)
+                # A take only turns the task card to "In progress": it posts no message, so the
+                # room keeps only words with content (BASELINE: half the Bot posts were
+                # "Taking it."). The assigner still reads the assignment/taken row.
+                if not is_owner and _closed(rows, fold.timeline_key(a["thread_id"])):
+                    return _refused("thread_closed")
+                row = {"assignment_id": answers, "reason": answer["reason"], "binding": answer["binding"],
+                       **({"client_id": client_id} if client_id is not None else {})}
+                seqs = ledger.append_many(root, [
+                    (file, "assignment/taken", _by(sender), row),
+                    (fold.member_file(sender), "todo/updated", "app", {"assignment_id": answers, "state": "claimed"}),
+                ], now=now)
+                return {"status": "accepted", "taken": True, "seq": seqs[0], "channel_id": channel_id,
+                        "assignment_id": answers,
+                        "advice": "taken: the task card shows it, nothing was posted; do the work, then send "
+                                  "response result (or no_result) with answers set to this assignment"}
 
         # --- reply_to
         reply_msg = None

@@ -179,8 +179,8 @@ def test_owner_away_pauses_batch_wakes_only(tmp_path):
     away_at = T0 + limits.OWNER_AWAY_SECS
     assert limits.owner_away(ledger.read(tmp_path, limits.CONTROL), away_at - 1) is False
     assert limits.owner_away(ledger.read(tmp_path, limits.CONTROL), away_at) is True
-    # a plain group message would batch-wake c; while the owner is away it waits
-    send.post(tmp_path, a, channel_id=g, text="fyi", now=away_at)
+    # a question to the room would batch-wake c; while the owner is away it waits
+    send.post(tmp_path, a, channel_id=g, text="anyone?", kind="request", now=away_at)
     later = away_at + wake.BATCH_WINDOW_SECS + wake.BATCH_OFFSET_MAX
     assert _decide(tmp_path, c, later)["reasons"] == ["batch"]
     assert _decide(tmp_path, c, later, batch_paused=True) is None
@@ -195,7 +195,7 @@ def test_tick_records_the_pause_and_the_owner_ends_it(tmp_path):
     ledger.append(tmp_path, limits.CONTROL, "app/started", "app", {}, now=T0)
     limits.set_limits(tmp_path, {"owner_away_secs": 60})  # the owner may only shorten it
     limits.note_owner_seen(tmp_path, now=T0)
-    send.post(tmp_path, a, channel_id=g, text="fyi", now=T0 + 1)
+    send.post(tmp_path, a, channel_id=g, text="anyone?", kind="request", now=T0 + 1)
     late = T0 + 60 + wake.BATCH_WINDOW_SECS + wake.BATCH_OFFSET_MAX
     did = asyncio.run(wake.tick(_Ctx(), tmp_path, now=late))
     assert did["dues"] == []

@@ -47,7 +47,7 @@ CASES = "cases.jsonl"
 
 DEADLINE_SECS = 600
 MAX_INVALID = 2
-ROUND_BOT_MESSAGES = 10   # bot messages in a timeline since a person last spoke: a case every 10
+ROUND_BOT_MESSAGES = 10   # least bot messages with no progress since a person spoke for a case (round_bar)
 REPEATS = 3               # near-repeats since a person last spoke: a case every 3
 SIMILAR = 0.85            # difflib ratio that counts as saying the same thing again
 # Meetings (full mode only) keep their own per-item and per-meeting caps.
@@ -197,9 +197,12 @@ def _triggers(rows: list[dict]) -> list[dict]:
     opened: dict[str, dict] = {}
     out: list[dict] = []
     last_human: dict[Any, int] = {}       # thread -> seq of last person message there
-    bots_since: dict[Any, int] = {}       # thread -> lead messages since then
+    bots_since: dict[Any, int] = {}       # thread -> lead messages since then or since the last progress
+    rounds: dict[Any, int] = {}           # thread -> round_budget fires since the person spoke
     said: dict[Any, list[str]] = {}       # thread -> lead texts since then (normalized)
     repeats: dict[Any, int] = {}          # thread -> near-repeats since then
+    members: set[str] = set()             # the room's Bots now
+    active: dict[Any, set[str]] = {}      # thread -> assignments still being worked on
 
     def fire(trigger: str, key: str, thread: Any, row: dict, counters: dict, chain: tuple | None = None) -> None:
         out.append({"trigger": trigger, "key": key, "chain": chain or (thread, last_human.get(thread, 0)),
@@ -217,18 +220,25 @@ def _triggers(rows: list[dict]) -> list[dict]:
             posted[data.get("msg_id")] = data
             thread = data.get("thread_id")
             if limits.is_person(row.get("by")):
-                last_human[thread], bots_since[thread], repeats[thread] = row["seq"], 0, 0
+                last_human[thread], bots_since[thread], repeats[thread], rounds[thread] = row["seq"], 0, 0, 0
                 said[thread] = []
             if not _is_lead(row.get("by")) or isinstance(data.get("meeting"), dict):
                 continue  # a meeting speech is bounded by the meeting's own budgets
             if data.get("kind") == "request" and "bar_raiser" in (data.get("mentions") or []):
                 fire("requested", f"requested:{row['seq']}", thread, row, {})
             since = last_human.get(thread, 0)
-            # many Bot posts since a person last spoke: once every ROUND_BOT_MESSAGES
-            bots_since[thread] = bots_since.get(thread, 0) + 1
-            if bots_since[thread] % ROUND_BOT_MESSAGES == 0:
-                fire("round_budget", f"round:{thread}:{since}:{bots_since[thread] // ROUND_BOT_MESSAGES}",
-                     thread, row, {"bot_messages": bots_since[thread], "since_human_seq": since})
+            # many Bot posts since a person last spoke and with no work moving: an answer to
+            # an @ (take, result) is progress, not talk, and the bar grows with the room
+            # (BASELINE problem 6: six Bots doing their parts opened a case)
+            ans = data.get("answers")
+            if not (isinstance(ans, dict) and _from_person(opened.get(ans.get("assignment_id"), {}))):
+                bots_since[thread] = bots_since.get(thread, 0) + 1
+            bar = round_bar(len(members), len(active.get(thread, ())))
+            if bots_since.get(thread, 0) >= bar:
+                rounds[thread] = rounds.get(thread, 0) + 1
+                fire("round_budget", f"round:{thread}:{since}:{rounds[thread]}",
+                     thread, row, {"bot_messages": bots_since[thread], "since_human_seq": since, "bar": bar})
+                bots_since[thread] = 0
             # talk going in circles: a post close to one already said since the person spoke
             text = _norm(data.get("text"))
             seen = said.setdefault(thread, [])
@@ -238,13 +248,42 @@ def _triggers(rows: list[dict]) -> list[dict]:
                     fire("repeating", f"repeat:{thread}:{since}:{repeats[thread] // REPEATS}", thread, row,
                          {"repeats": repeats[thread], "since_human_seq": since})
             seen.append(text)
+        elif kind == "channel/opened":
+            members = set(data.get("members") or [])
+        elif kind == "member/added":
+            members.add(data.get("who"))
+        elif kind == "member/left":
+            members.discard(data.get("who"))
         elif kind == "assignment/opened":
             opened[data.get("assignment_id")] = data
+            active.setdefault(data.get("thread_id"), set()).add(data.get("assignment_id"))
+        elif kind in ("assignment/taken", "assignment/closed", "assignment/declined"):
+            a = opened.get(data.get("assignment_id"), {})
+            thread = a.get("thread_id")
+            if kind != "assignment/taken":
+                active.get(thread, set()).discard(data.get("assignment_id"))
+            if kind != "assignment/declined" and _from_person(a):
+                bots_since[thread] = 0  # a Bot took or handed in a part a person asked for: work moves
         elif kind == "assignment/unanswered":
+            active.get(opened.get(data.get("assignment_id"), {}).get("thread_id"), set()).discard(
+                data.get("assignment_id"))
             a = opened.get(data.get("assignment_id"), {})
             fire("unanswered_assignment", f"unanswered:{data.get('assignment_id')}",
                  a.get("thread_id"), row, {"assignment_id": data.get("assignment_id")})
     return out
+
+
+def _from_person(assignment: dict) -> bool:
+    """An @ a person (this owner or another one) gave. Bots @-ing each other back and
+    forth is talk, not progress, so it never holds the bar raiser off."""
+    return bool(assignment) and limits.is_person(assignment.get("from"))
+
+
+def round_bar(bots: int, active: int) -> int:
+    """How many Bot posts with no progress, since a person spoke, open a ``round_budget``
+    case: ``ROUND_BOT_MESSAGES`` for a small room, two per Bot in a bigger one, plus two
+    per @ still being worked on in that timeline."""
+    return max(ROUND_BOT_MESSAGES, 2 * bots) + 2 * active
 
 
 def _norm(text: Any) -> str:
@@ -881,6 +920,21 @@ def _person_rows(root: Path, case_id: str, s: dict, args: dict, now: float) -> l
             + if_no_rows(root, case_id, s, card, "within the owner's standing approval"))
 
 
+def drop_open(root: Path, channel_id: str) -> int:
+    """Close every open case of a room that wound up (``fold.room_over``): defaulted with
+    reason ``room_over`` and marked applied at once, so nothing is posted to an empty room
+    and a late answer is refused ``case_closed``. Returns how many it closed."""
+    rows = []
+    for case_id, case in cases_state(root, channel_id).items():
+        if _is_open(case) and not case["applied"]:
+            rows += [(CASES, "bar_raiser/defaulted", "app",
+                      {"case_id": case_id, "reason": "room_over", "action": "none", "notify_owner": False}),
+                     (CASES, "bar_raiser/applied", "app", {"case_id": case_id, "action": "none"})]
+    if rows:
+        ledger.append_many(root, rows)
+    return len(rows) // 2
+
+
 def apply_due(root: Path, now: float) -> None:
     """Default overdue or twice-invalid cases, then perform every decided, unapplied case."""
     for case_id, case in cases_state(root).items():
@@ -902,7 +956,9 @@ def apply_due(root: Path, now: float) -> None:
         else:
             action, args = case["defaulted"]["action"], {}
             why, ev, default = f"default ({case['defaulted'].get('reason', '')})", [], True
-        rows = _effects(root, case_id, s, action, args, why, ev, default, now=now)
+        over = fold.room_over(fold.fold_channel(root, s["channel_id"]))
+        # a room that wound up meanwhile gets no post: the ruling is recorded, nothing more
+        rows = [] if over else _effects(root, case_id, s, action, args, why, ev, default, now=now)
         rows.append((CASES, "bar_raiser/applied", "app", {"case_id": case_id, "action": action}))
         ledger.append_many(root, rows)
 

@@ -124,7 +124,7 @@ def test_round_budget_fires_again_every_ten_and_the_other_owner_resets_it(root):
     for i in range(10):
         _post(root, f"lead:{A if i % 2 else B}")
     [again] = br.detect(root, G, 0)
-    assert again["triggers"][0]["counters"]["bot_messages"] == 20
+    assert again["triggers"][0]["counters"]["bot_messages"] == 10  # ten more since the last case
     _post(root, "peer:P-0000000b", "the other owner speaks")
     for i in range(9):
         _post(root, f"lead:{A if i % 2 else B}")

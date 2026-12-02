@@ -318,6 +318,12 @@ def fold_channel(root: Path, channel_id: str, rows: list[dict] | None = None, *,
     return state
 
 
+def room_over(channel: dict) -> bool:
+    """A group that has wound up: closed, or no Bot left in it. Nobody owes anything there,
+    so no @ is marked late and the bar raiser opens no case (BASELINE problem 5)."""
+    return bool(channel.get("closed")) or (channel.get("kind") == "group" and not channel.get("members"))
+
+
 THREAD_TITLE_WORDS = 6
 
 
