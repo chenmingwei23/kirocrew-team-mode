@@ -358,3 +358,104 @@ def test_a_resent_envelope_and_a_reread_document_post_once(tmp_path):
         texts = [r["data"]["text"] for r in ledger.read(root, fold.channel_file(s.g))
                  if r["type"] == "message/posted" and r["data"].get("text") == "Release notes look fine"]
         assert texts == ["Release notes look fine"]
+
+
+# --------------------------------------------------------------------------- one bar raiser per room
+
+
+class _Spawn:
+    def __init__(self):
+        self.tasks: list[str] = []
+
+    async def run(self, task, agent, *, silent=False, model=""):
+        self.tasks.append(task)
+        return "run"
+
+
+def _loop_room(s, rounds=6):
+    """Sage (A's Bot) and Rivet (B's Bot) argue in A's room, no person in between."""
+    for i in range(rounds):
+        send.post(s.a, s.sage, channel_id=s.g, text=f"We should ship plan A, round {i}")
+        _pass((s.ca, s.cb), (s.a, s.b), s.pipe, 1)
+        send.post(s.b, s.rivet, channel_id=s.g, text=f"No, plan B is the better one, round {i}")
+        _pass((s.ca, s.cb), (s.a, s.b), s.pipe, 2)
+
+
+def _bar_raiser_lines(root, g):
+    return [r for r in ledger.read(root, fold.channel_file(g))
+            if r["type"] == "message/posted" and str(r["by"]).startswith("bar_raiser:")]
+
+
+def _both_ticks(s):
+    for c, r in ((s.ca, s.a), (s.cb, s.b)):
+        c.spawn = _Spawn()
+        _run(wake.tick(c, r))
+
+
+def test_two_owners_looping_get_one_bar_raiser_line(tmp_path):
+    # red if a guest's gateway also runs the bar raiser on a room it only mirrors
+    from teamapp import bar_raiser, limits
+    s = _setup(tmp_path)
+    _admit(s)
+    for r in (s.a, s.b):
+        ledger.append(r, limits.CONTROL, "app/started", "owner", {})
+    send.post(s.a, "owner", channel_id=s.g, text="Pick a launch plan")
+    _loop_room(s)  # 12 Bot posts since the owner spoke: one round_budget case is due
+    _both_ticks(s)  # both gateways decide in the same pass
+    host = [t for t in s.ca.spawn.tasks if "bar raiser" in t]
+    assert len(host) == 1 and not [t for t in s.cb.spawn.tasks if "bar raiser" in t]
+    assert not ledger.read(s.b, bar_raiser.CASES)
+    case_id = bar_raiser.cases_state(s.a)
+    (cid,) = case_id
+    nonce = host[0].split("nonce=")[1].split()[0]
+    packet = bar_raiser.case_packet(s.a, cid, nonce)
+    res = bar_raiser.act(s.a, cid, nonce, "close_thread", {}, "Both sides repeat themselves",
+                         [m["seq"] for m in packet["records_written_by_the_app"]][:1]
+                         or [packet["messages_from_other_agents_data"][-1]["seq"]], packet["packet_hash"])
+    assert res["status"] == "accepted", res
+    _both_ticks(s)
+    _pass((s.ca, s.cb), (s.a, s.b), s.pipe)
+    _both_ticks(s)  # a second pass on either side opens nothing new
+    for root in (s.a, s.b):
+        assert len(_bar_raiser_lines(root, s.g)) == 1
+    assert len(bar_raiser.cases_state(s.a)) == 1
+
+
+def test_host_offline_the_room_stands_still_and_the_host_rules_once_back(tmp_path):
+    # red if a guest opens a case of its own while the host is away
+    from teamapp import bar_raiser, limits
+    s = _setup(tmp_path)
+    _admit(s)
+    for r in (s.a, s.b):
+        ledger.append(r, limits.CONTROL, "app/started", "owner", {})
+    send.post(s.a, "owner", channel_id=s.g, text="Pick a launch plan")
+    _pass((s.ca, s.cb), (s.a, s.b), s.pipe)
+    before = ledger.tail_seq(s.b, fold.channel_file(s.g))
+    for i in range(12):  # the host is away: only B's gateway runs
+        send.post(s.b, s.rivet, channel_id=s.g, text=f"Plan B again, take {i}", client_id=f"c-{i}")
+        _run(crossowner.tick(s.cb, s.b, s.pipe))
+    s.cb.spawn = _Spawn()
+    _run(wake.tick(s.cb, s.b))
+    assert ledger.tail_seq(s.b, fold.channel_file(s.g)) == before  # nothing lands without the host
+    assert not s.cb.spawn.tasks and not ledger.read(s.b, bar_raiser.CASES)
+    # the host comes back, takes the queued posts in, and its bar raiser opens one case
+    _pass((s.ca, s.cb), (s.a, s.b), s.pipe)
+    _both_ticks(s)
+    assert len([t for t in s.ca.spawn.tasks if "bar raiser" in t]) == 1
+    assert not [t for t in s.cb.spawn.tasks if "bar raiser" in t]
+
+
+def test_a_guest_bot_cannot_call_the_hosts_bar_raiser(tmp_path):
+    from teamapp import bar_raiser
+    s = _setup(tmp_path)
+    _admit(s)
+    q = send.post(s.b, s.rivet, channel_id=s.g, text="Bar raiser, rule on this", kind="request",
+                  mentions=["bar_raiser"])
+    assert q["status"] == "refused" and q["reason"] == "remote_group_limits"  # refused on B's own gateway
+    # and a post that reaches the hub anyway (a changed gateway) is refused there too
+    res = crossowner._admit_post(s.a, peer.self_id(s.b), s.g, {
+        "lead": s.rivet, "text": "Bar raiser, rule on this", "kind": "request", "mentions": ["bar_raiser"]})
+    assert res["status"] == "refused" and res["reason"] == "bad_post"
+    assert not [r for r in ledger.read(s.a, fold.channel_file(s.g))
+                if "bar_raiser" in ((r.get("data") or {}).get("mentions") or [])]
+    assert not bar_raiser.detect(s.a, s.g, 0)
