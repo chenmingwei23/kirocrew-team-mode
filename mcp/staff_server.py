@@ -86,7 +86,7 @@ def brief_input_read(root: Path, brief_id: object, nonce: object) -> dict:
                        + fold.scrub_ids(i["text"], names).replace("</peer-message", "<\\/peer-message")
                        + "</peer-message>")}
              for i in inp["items"]]
-    return {"brief_id": brief_id, "schema": secretary.SCHEMA,
+    return {"brief_id": brief_id, "schema": secretary.SCHEMA, "me": inp["me"],
             "wake_reasons": list(secretary.SKIP_WHY),
             "room_memo": secretary.memo_for_input(root, inp["items"]),
             "items_from_other_agents_data": items}

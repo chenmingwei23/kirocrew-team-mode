@@ -19,12 +19,15 @@ from __future__ import annotations
 import json
 import threading
 import time
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
 from . import activity, crossowner, files, fold, identity, ledger, limits, memo, peer, pipe_kirospace, room_rules, send
 
 SCAN_SECS = 10.0
+#: At most this many room documents read per invite scan (``ks cat`` each), newest first.
+SCAN_READS = 5
 INVITE = "invite"
 
 _scan_lock = threading.Lock()
@@ -68,9 +71,16 @@ def _run_scan(known: set[str]) -> None:
         me = pipe_kirospace.whoami()
         _scan["web"] = _scan.get("web") or files.web_base()  # where file cards link to (files.py)
         docs = dict(_scan["docs"])
-        for d in pipe_kirospace.room_docs():
-            if d["id"] in known:
+        seen = _scan.setdefault("seen", {})
+        reads = 0
+        # newest first, at most SCAN_READS documents a scan: a new invite is found at once,
+        # and an account with hundreds of old room documents catches up slowly, not in a burst
+        for d in sorted(pipe_kirospace.room_docs(), key=lambda x: x.get("updated", ""), reverse=True):
+            if reads >= SCAN_READS:
+                break
+            if d["id"] in known or not _may_hold_invite(d, seen):
                 continue
+            reads += 1
             try:
                 docs[d["id"]] = _parse(pipe_kirospace.read_text(d["id"]))
             except Exception:  # noqa: BLE001 - one unreadable document hides only itself
@@ -78,6 +88,39 @@ def _run_scan(known: set[str]) -> None:
         _scan.update(whoami=me, docs=docs)
     finally:
         _scan.update(at=time.monotonic(), running=False)
+
+
+#: A room document read for invites and unchanged since is read again after this long,
+#: then twice as long each time, up to RESCAN_MAX_SECS (a changed ``updatedAt`` reads it now).
+#: shortcut: Kiro Space does not move ``updatedAt`` on an append (checked 2026-12-02), so an
+#: invite added to an old document is found within RESCAN_MAX_SECS, not at once; upgrade to
+#: a per-person invite inbox if owners start inviting into rooms long after making them.
+RESCAN_SECS, RESCAN_MAX_SECS = 60.0, 600.0
+
+
+def _may_hold_invite(d: dict, seen: dict[str, dict], now: float | None = None) -> bool:
+    """Should this scan ``ks cat`` a room document to look for invites? Yes when it is new
+    or its ``updatedAt`` changed; an unchanged one waits, longer each time; never when it
+    was last written longer ago than an invite lives. Every 10 s scan used to read every
+    room document again, which hit Kiro Space's 600-calls-a-minute limit (2026-12-02)."""
+    now = time.time() if now is None else now
+    updated = d.get("updated", "")
+    if not updated:
+        return True  # a listing with no updatedAt says nothing: read it, as before
+    try:
+        ts = datetime.fromisoformat(updated.replace("Z", "+00:00")).timestamp() if updated else None
+    except ValueError:
+        ts = None
+    if ts is not None and now - ts > peer.INVITE_SECS:
+        return False
+    s = seen.get(d["id"])
+    if s is None or s["updated"] != updated:
+        seen[d["id"]] = {"updated": updated, "at": now, "every": RESCAN_SECS}
+        return True
+    if now - s["at"] < s["every"]:
+        return False
+    s.update(at=now, every=min(RESCAN_MAX_SECS, s["every"] * 2))
+    return True
 
 
 def _kick_scan(known: set[str]) -> None:

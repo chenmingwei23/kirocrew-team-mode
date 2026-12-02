@@ -171,8 +171,13 @@ def build_input(root: Path, lead_id: str, pointers: list[list]) -> dict:
             "text": text,
         })
     items.reverse()
+    handle = names.get(lead_id, "")
+    handle = "" if handle == lead_id else handle
+    short = handle.split(".")[0]
     return {
         "lead_id": lead_id,
+        # who "Ivy, a question" is for: this Bot's name and the short form people use
+        "me": {"name": handle, "aliases": [short] if short and short != handle else []},
         "items": items,
         "withheld": withheld,
         "not_sent": len(rows) - withheld - len(items),

@@ -21,6 +21,7 @@ import hashlib
 import importlib
 import json
 import logging
+import re
 import time
 from pathlib import Path
 from typing import Any
@@ -32,9 +33,11 @@ log = logging.getLogger("kirocrew.app.team-mode")
 BATCH_WINDOW_SECS = 180
 BATCH_OFFSET_MAX = 45
 ANSWER_SECS = 900
-#: Wake reasons the secretary may never skip: an @ the Bot owes an answer to, or an
-#: answer to the Bot's own @. Skipping those would leave work owed with nobody told.
-MUST_WAKE = ("assign:", "rewake:", "answer:")
+#: Wake reasons the secretary may never skip: an @ the Bot owes an answer to, an answer
+#: to the Bot's own @, the Bot called by its name ("Ivy, ..."), or the last result a Bot
+#: holding an @ in that room was waiting for. Skipping those would leave work owed with
+#: nobody told.
+MUST_WAKE = ("assign:", "rewake:", "answer:", "named", "waited:")
 # shortcut: one fixed result window (2 x ANSWER_SECS) for every assignment; real tree work
 # can take longer, so let the assigner set a due time when leads start missing it.
 RESULT_SECS = 2 * ANSWER_SECS
@@ -86,7 +89,72 @@ def offset_secs(lead_id: str) -> int:
     return int(hashlib.sha256(lead_id.encode()).hexdigest(), 16) % (BATCH_OFFSET_MAX + 1)
 
 
-def _immediate(item: dict, channel: dict, lead_id: str) -> str:
+#: Words a message may hold and still be only thanks (BASELINE problem 2). Anything else,
+#: a question mark, or more than THANKS_MAX_CHARS letters means it says something more.
+THANKS_WORDS = frozenset("""
+thanks thank thx ty you so much very really a lot lots for the that's thats that is was it all today
+perfect great awesome nice good job work well done cheers appreciate appreciated cool lovely brilliant
+excellent wonderful amazing fantastic super ok okay everyone team guys folks again bots both
+""".split())
+THANKS_MAX_CHARS = 160
+_THANKS_CJK = re.compile(r"^[谢谢感太好了完美辛苦大家今天就到这里吧啦哈!！。，,~\s]+$")
+_WORD = re.compile(r"[a-z']+")
+
+
+def thanks_only(text: str) -> bool:
+    """True when *text* only thanks or praises (no ask, no news): it wakes nobody."""
+    t = " ".join(str(text or "").split()).lower()
+    if not t or len(t) > THANKS_MAX_CHARS or "?" in t or "？" in t:
+        return False
+    if _THANKS_CJK.match(t):
+        return "谢" in t or "辛苦" in t
+    words = _WORD.findall(t.replace("’", "'"))
+    if re.sub(r"[a-z'\s.,!:;~\-–—()]", "", t.replace("’", "'")):
+        return False  # digits, other scripts, symbols: not a plain thank-you
+    return bool(words) and any(w.startswith("than") or w in ("thx", "ty", "cheers") for w in words) \
+        and all(w in THANKS_WORDS for w in words)
+
+
+_SENTENCE = re.compile(r"(?:^|[\n.!?;]\s*)([^\n.!?;,:]{1,60}?)\s*[,:]")
+_GREETING = ("hi ", "hey ", "hello ", "ok ", "okay ", "so ", "and ", "now ")
+
+
+def addressed(text: str, handle: str) -> bool:
+    """Is *text* speaking to the Bot called *handle* by its name, as people do without an @?
+
+    "Ivy, a question for you", "Hey Ivy: ...", "Ivy and Oak, ...", "... can you check, Ivy?"
+    count; a name inside a sentence ("Ivy's list looks fine") does not. Another owner's Bot
+    "Pike.bob" answers to "Pike"."""
+    name = str(handle or "").split(".")[0].strip().lower()
+    if len(name) < 2 or not text:
+        return False
+    low = str(text).lower()
+    if re.search(rf"@{re.escape(name)}\b", low):
+        return True
+    for m in _SENTENCE.finditer(low):
+        head = m.group(1).strip()
+        for g in _GREETING:
+            if head.startswith(g):
+                head = head[len(g):]
+        parts = [p.strip() for p in re.split(r"\s*(?:\band\b|&|/)\s*", head)]
+        if all(p and " " not in p for p in parts) and name in parts:
+            return True
+    return bool(re.search(rf",\s*{re.escape(name)}\s*[?!.]*\s*$", low, re.M))
+
+
+def named_in(item: dict, channel: dict, names: dict[str, str] | None) -> list[str]:
+    """Room members a message calls by name (:func:`addressed`). A thank-you calls nobody."""
+    d = item.get("data") or {}
+    who = str(item.get("by") or "")
+    if not names or who == "app" or who.startswith("bar_raiser") or d.get("kind") == "system":
+        return []
+    text = str(d.get("text") or "")
+    if thanks_only(text):
+        return []
+    return [m for m in channel.get("members", []) if m in names and addressed(text, names[m])]
+
+
+def _immediate(item: dict, channel: dict, lead_id: str, names: dict[str, str] | None = None) -> str:
     """Reason this item wakes at once, or ``""`` for the batch."""
     t, d = item["type"], item["data"]
     who = fold.actor(item["by"])
@@ -109,13 +177,16 @@ def _immediate(item: dict, channel: dict, lead_id: str) -> str:
                 }.get(t, "")  # an action proposed to me rides the batch (RFC "Wakes for meetings")
     if t not in ("message/posted", "message/released"):
         return ""
+    called = named_in(item, channel, names)
     if who == fold.OWNER:
-        # An owner post that @s someone wakes only them at once; the rest of the room reads it
-        # in the batch like any main post (S34: '@Ada' woke Ada, Uma and Ira). No @ or
-        # @everyone still wakes everyone at once.
-        named = list(d.get("mentions") or []) + list(d.get("cc") or [])
+        # An owner post that @s someone, or calls a Bot by its name ("Ivy, ..."), wakes only
+        # them at once; the rest of the room reads it in the batch like any main post
+        # (S34: '@Ada' woke Ada, Uma and Ira). No @ or @everyone still wakes everyone at once.
+        named = list(d.get("mentions") or []) + list(d.get("cc") or []) + called
         if named and not d.get("everyone") and lead_id not in named:
             return ""
+        if lead_id in called and lead_id not in (d.get("mentions") or []) + (d.get("cc") or []):
+            return "named"  # like an @: the secretary may not hold it back (BASELINE problem 1)
         return "owner"
     if channel["kind"] == "dm":
         return "dm"
@@ -125,25 +196,66 @@ def _immediate(item: dict, channel: dict, lead_id: str) -> str:
         return "cc"
     if lead_id in (d.get("mentions") or []):
         return "mention"
+    if lead_id in called:
+        return "named"
     return ""
 
 
+def _batch_worthy(item: dict) -> bool:
+    """Does an unread item that wakes nobody at once start a batch? Every Bot reads the main
+    room and decides itself whether to answer (RFC), so any message someone else wrote does:
+    a person's or another Bot's. A bar raiser line, an app system line or a bare state row
+    (an @ taken, a member added) does not, so a Bot with nothing new from anyone since it
+    last woke is not woken again round after round (BASELINE problem 3). Its own posts are
+    never unread. A meeting row aimed at it (an action proposed) still rides the batch."""
+    t, d = item["type"], item.get("data") or {}
+    if t in fold.MEETING_TARGETED:
+        return True
+    if t not in ("message/posted", "message/released"):
+        return False
+    who = str(item.get("by") or "")
+    return who != "app" and not who.startswith("bar_raiser") and d.get("kind") != "system"
+
+
+def _is_result(item: dict) -> bool:
+    ans = (item.get("data") or {}).get("answers")
+    return item["type"] in ("message/posted", "message/released") and isinstance(ans, dict) \
+        and ans.get("response") in ("result", "no_result")
+
+
+def _waited_for(item: dict, channel: dict, lead_id: str) -> str:
+    """``waited:<my assignment>`` when *item* is a result and it was the last one this room
+    owed besides ``lead_id``'s own @: a Bot told to "wait until the others are in" is woken
+    the moment they are, not by a timer (BASELINE problem 4)."""
+    if not _is_result(item):
+        return ""
+    mine, others = [], 0
+    for a in channel["assignments"].values():
+        if a["to"] == lead_id and a["state"] in ("open", "taken"):
+            mine.append(a["assignment_id"])
+        elif a["to"] != lead_id and a["state"] in ("open", "taken", "asked"):
+            others += 1
+    return f"waited:{mine[0]}" if mine and not others else ""
+
+
 def next_wake(lead_id: str, member: dict, items: list[dict], channels: dict[str, dict],
-              now: float, batch_paused: bool = False) -> dict | None:
+              now: float, batch_paused: bool = False, names: dict[str, str] | None = None) -> dict | None:
     """``{upto, reasons, senders, summary}`` when ``lead_id`` should wake now, else None.
 
     * Items already covered by an earlier ``wake/due`` never wake again.
     * At once: an assignment to me, an answer to mine, being pulled into a thread,
-      a cc, an @everyone, a DM, anything from the owner. One sender's at-once wakes
-      to me are capped at 6 an hour (the owner and assignments are exempt); past
-      that its items wait for the batch.
-    * Batch: the oldest new item is ``180 s + offset(lead)`` old, and fewer than 12
-      batched wakes happened in the last hour. ``batch_paused`` (the owner is away,
-      :func:`limits.owner_away`) skips the batch; the items wait, unread, for the owner.
+      a cc, an @everyone, a DM, anything from the owner, my name called without an @
+      (``names``: lead id -> handle), and the last result the room owed while I hold
+      an @ there (``waited:``) once my earlier wakes are all delivered.
+    * Batch: the oldest new message from someone else (:func:`_batch_worthy`: not the
+      bar raiser, not a system line, not a bare state row) is ``180 s + offset(lead)`` old.
+      ``batch_paused`` (the owner is away, :func:`limits.owner_away`) skips the batch;
+      the items wait, unread, for the owner.
     * Re-wake once: an assignment still open ``120 s`` after the wake that carried
       it was delivered.
     * Every due points at everything unread (``upto`` per channel), so batched
-      items ride along on an at-once wake.
+      items ride along on an at-once wake. ``trigger`` lists the ``[channel_id, seq]``
+      of the items that caused it: what the secretary judges (BASELINE problem 2).
     """
     pointed: dict[str, int] = {}
     assign_dues: dict[str, list[int]] = {}
@@ -161,25 +273,33 @@ def next_wake(lead_id: str, member: dict, items: list[dict], channels: dict[str,
 
     reasons: list[str] = []
     senders: list[str] = []
+    trigger: list[list] = []
+    batched: list[list] = []
     batch_oldest: float | None = None
+    # a wake still on its way already brings whatever is unread when the Bot reads it
+    in_flight = any(d["seq"] not in member["delivered"] for d in member["dues"])
     for item in items:
         cid = item["channel_id"]
         if item["seq"] <= pointed.get(cid, 0) or is_notice(item):
             continue  # already pointed at, or a notice: neither wakes nor starts a batch
         ch = channels[cid]
-        why = _immediate(item, ch, lead_id)
+        why = _immediate(item, ch, lead_id, names) or ("" if in_flight else _waited_for(item, ch, lead_id))
         who = fold.actor(item["by"])
-        if why and not why.startswith(("assign:", "answer:")) and who != fold.OWNER and who != "app" \
-                and who not in senders:
+        if why and not why.startswith(("assign:", "answer:", "waited:")) and who != fold.OWNER \
+                and who != "app" and who not in senders:
             senders.append(who)
         if why:
             if why not in reasons:
                 reasons.append(why)
-        elif batch_oldest is None or item["ts"] < batch_oldest:
-            batch_oldest = item["ts"]
+            trigger.append([cid, item["seq"]])
+        elif _batch_worthy(item):
+            batched.append([cid, item["seq"]])
+            if batch_oldest is None or item["ts"] < batch_oldest:
+                batch_oldest = item["ts"]
     if not reasons and not batch_paused and batch_oldest is not None \
             and now - batch_oldest >= BATCH_WINDOW_SECS + offset_secs(lead_id):
         reasons.append("batch")
+        trigger = batched
 
     # one re-wake for an assignment still open after the wake that carried it
     for aid, todo in member["todos"].items():
@@ -206,7 +326,7 @@ def next_wake(lead_id: str, member: dict, items: list[dict], channels: dict[str,
     summary = {"channels": [{"channel_id": cid, "title": channels[cid]["title"], "kind": channels[cid]["kind"],
                              "n": n} for cid, n in sorted(per_channel.items())],
                "assignments": open_assign}
-    return {"upto": upto, "reasons": reasons, "senders": senders, "summary": summary}
+    return {"upto": upto, "reasons": reasons, "senders": senders, "summary": summary, "trigger": trigger}
 
 
 # --------------------------------------------------------------------------- inbox
@@ -455,7 +575,14 @@ def check_unanswered(root: Path, now: float) -> int:
             if ledger.is_mirror(root, fold.channel_file(cid)):
                 continue  # the host marks late answers in a cross-owner group
             ch = fold.fold_channel(root, cid)
+            if fold.room_over(ch):
+                continue  # a room that wound up owes nobody an answer
             for aid, a in ch["assignments"].items():
+                if a["to"] not in ch["members"]:
+                    continue  # its Bot was taken out of the room
+                frm = str(a["from"])
+                if frm.startswith("peer:") and (frm[5:], cid) not in pst["admitted"]:
+                    continue  # the other owner who asked has left the room
                 m = members.get(a["to"])
                 delivered = []
                 if m and a["state"] == "open":
@@ -604,6 +731,9 @@ async def tick(ctx: Any, root: Path, now: float | None = None, wait: bool = True
                     continue  # the host's bar raiser rules on a cross-owner group
                 if cid in spent:
                     continue  # this room used up its own budget
+                if fold.room_over(fold.fold_channel(root, cid)):
+                    br.drop_open(root, cid)  # nobody is left to rule for: close, post nothing
+                    continue
                 for case in br.detect(root, cid, now):
                     if limits.stopped(root):
                         return did
@@ -641,6 +771,10 @@ async def tick(ctx: Any, root: Path, now: float | None = None, wait: bool = True
                 did["dues"].append((lead_id, seq))
                 if lead.get("bot"):
                     tasks.append(_spawn(_wake_bot_lead(ctx, root, lead_id, lead["bot"], seq, now=stamp)))
+                continue
+            if _only_thanks(items, decision):
+                # what is new since the last wake is only a thank-you: no secretary needed
+                _write_skip(root, lead_id, decision, None, "thanks_only", now)
                 continue
         if key in _briefing:
             continue  # this lead's secretary is still working on an earlier pass
@@ -687,7 +821,8 @@ def _decide(root: Path, lead_id: str, now: float, away: bool) -> tuple[list[dict
         member = {**member, "todos": {a: t for a, t in member["todos"].items() if t.get("channel_id") not in spent}}
     channels = {cid: fold.fold_channel(root, cid) for cid in fold.list_channels(root)}
     mark = max([d["seq"] for d in member["dues"]] + [s["seq"] for s in member["skips"]], default=0)
-    return items, next_wake(lead_id, member, items, channels, now, batch_paused=away), mark
+    names = {lid: l.get("handle") or "" for lid, l in fold.directory(root)["leads"].items()}
+    return items, next_wake(lead_id, member, items, channels, now, batch_paused=away, names=names), mark
 
 
 def decision_rooms(root: Path, lead_id: str, decision: dict) -> list[str]:
@@ -718,6 +853,28 @@ def _write_due(root: Path, lead_id: str, decision: dict, brief_id: str | None, i
     return ledger.append(root, fold.member_file(lead_id), "wake/due", "app", {**decision, "brief_id": brief_id})
 
 
+def _triggered(items: list[dict], decision: dict) -> list[dict]:
+    """The unread items that caused *decision* (its ``trigger`` pointers)."""
+    want = {(c, s) for c, s in decision.get("trigger") or []}
+    return [i for i in items if (i["channel_id"], i["seq"]) in want]
+
+
+def _only_thanks(items: list[dict], decision: dict) -> bool:
+    """Every item that caused this wake is a message that only says thanks."""
+    new = _triggered(items, decision)
+    return bool(new) and all(i["type"] in ("message/posted", "message/released")
+                             and thanks_only((i.get("data") or {}).get("text", "")) for i in new)
+
+
+def _write_skip(root: Path, lead_id: str, decision: dict, brief_id: str | None, reason: str,
+                now: float) -> None:
+    """``wake/skipped``: it covers the decision's items like a due, and they stay unread."""
+    ledger.append(root, fold.member_file(lead_id), "wake/skipped", "app",
+                  {"reason": reason, "upto": decision["upto"], "brief_id": brief_id,
+                   "reasons": decision.get("reasons", []),
+                   "rooms": [c["channel_id"] for c in decision["summary"]["channels"]]}, now=now)
+
+
 async def _brief_then_wake(ctx: Any, root: Path, sec: Any, lead_id: str, lead: dict, items: list[dict],
                            decision: dict, mark: int, now: float, did: dict, stamp: float | None = None) -> None:
     """A wake the secretary may skip: brief first, then skip or wake. While the secretary
@@ -726,7 +883,9 @@ async def _brief_then_wake(ctx: Any, root: Path, sec: Any, lead_id: str, lead: d
     pass decides again from what is unread then."""
     brief_id, skip = None, None
     try:
-        res = await sec.brief_for(ctx, root, lead_id, items, skippable=True)
+        # the secretary judges what is new since the last wake (the items that caused this
+        # one), never the whole unread pile: older items were already passed over
+        res = await sec.brief_for(ctx, root, lead_id, _triggered(items, decision) or items, skippable=True)
         brief_id, skip = res.get("brief_id"), res.get("skip")
     except Exception:  # noqa: BLE001 - brief_for promises not to raise; belt and braces
         log.exception("team-mode: secretary failed")
@@ -737,10 +896,7 @@ async def _brief_then_wake(ctx: Any, root: Path, sec: Any, lead_id: str, lead: d
         if again is None or mark_now != mark:
             return
         if skip:
-            ledger.append(root, fold.member_file(lead_id), "wake/skipped", "app",
-                          {"reason": skip, "upto": decision["upto"], "brief_id": brief_id,
-                           "reasons": decision.get("reasons", []),
-                           "rooms": [c["channel_id"] for c in decision["summary"]["channels"]]}, now=now)
+            _write_skip(root, lead_id, decision, brief_id, skip, now)
             return
         seq = _write_due(root, lead_id, decision, brief_id, items, now)
         if seq is None:

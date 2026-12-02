@@ -124,7 +124,7 @@ def test_round_budget_fires_again_every_ten_and_the_other_owner_resets_it(root):
     for i in range(10):
         _post(root, f"lead:{A if i % 2 else B}")
     [again] = br.detect(root, G, 0)
-    assert again["triggers"][0]["counters"]["bot_messages"] == 20
+    assert again["triggers"][0]["counters"]["bot_messages"] == 10  # ten more since the last case
     _post(root, "peer:P-0000000b", "the other owner speaks")
     for i in range(9):
         _post(root, f"lead:{A if i % 2 else B}")
@@ -160,8 +160,11 @@ def test_first_version_offers_three_choices_and_each_posts_one_line(root, monkey
         br.apply_due(root, 0)
         rows = ledger.read(root, F)
         post = rows[-1]
+        if not stops:  # "go on" is kept in the ledger only: nothing for the room to read
+            assert post["type"] == "chain/reset"
+            continue
         assert post["type"] == "message/posted" and post["data"]["text"].startswith("Bar raiser:")
-        assert (rows[-2]["type"] == "chain/closed") == stops
+        assert rows[-2]["type"] == "chain/closed"
         if stops:
             assert "until a person replies" in post["data"]["text"]
             _post(root, "owner", "go on")  # a person reopens the room

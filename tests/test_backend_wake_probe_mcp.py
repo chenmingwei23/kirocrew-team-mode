@@ -298,7 +298,8 @@ def test_thread_read_over_an_answer_names_the_request_and_does_not_crash(tmp_pat
     monkeypatch.setenv("KIROCREW_SESSION_LABEL", "chat-0")
     items = server.call("team_thread_read", {"channel_id": g, "thread": "main", "since_seq": 1}, tmp_path)["items"]
     answers = [i for i in items if i["type"] == "message/posted" and i.get("answers")]
-    assert len(answers) == 2 and all(i["say"].endswith("lead0's request to lead1") for i in answers)
+    # a take posts no message any more (only assignment/taken): the result is the one answer
+    assert len(answers) == 1 and all(i["say"].endswith("lead0's request to lead1") for i in answers)
 
 
 def test_an_at_by_handle_reaches_the_lead(tmp_path):
