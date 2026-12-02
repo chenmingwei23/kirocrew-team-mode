@@ -160,8 +160,11 @@ def test_first_version_offers_three_choices_and_each_posts_one_line(root, monkey
         br.apply_due(root, 0)
         rows = ledger.read(root, F)
         post = rows[-1]
+        if not stops:  # "go on" is kept in the ledger only: nothing for the room to read
+            assert post["type"] == "chain/reset"
+            continue
         assert post["type"] == "message/posted" and post["data"]["text"].startswith("Bar raiser:")
-        assert (rows[-2]["type"] == "chain/closed") == stops
+        assert rows[-2]["type"] == "chain/closed"
         if stops:
             assert "until a person replies" in post["data"]["text"]
             _post(root, "owner", "go on")  # a person reopens the room

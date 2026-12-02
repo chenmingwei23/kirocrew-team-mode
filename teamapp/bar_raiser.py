@@ -809,9 +809,8 @@ def _effects(root: Path, case_id: str, s: dict, action: str, args: dict, rationa
         names = fold.handles(root)
         labels = seq_labels(root, s["channel_id"])
         if action == "continue":
-            return [(file, "chain/reset", by, chain),
-                    (file, "message/posted", by, _system_post(
-                        case_id, tid, "Bar raiser: this is going somewhere. The Bots can go on."))]
+            # "go on" changes nothing the room must read: it is kept in the ledger only
+            return [(file, "chain/reset", by, chain)]
         said = readable(fold.scrub_ids(args.get("summary") or args.get("question") or "", names), labels)
         text = (f"Bar raiser: here is where this stands. {said} The Bots stop here until a person replies."
                 if action == "summarize" else

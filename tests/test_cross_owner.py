@@ -459,3 +459,20 @@ def test_a_guest_bot_cannot_call_the_hosts_bar_raiser(tmp_path):
     assert not [r for r in ledger.read(s.a, fold.channel_file(s.g))
                 if "bar_raiser" in ((r.get("data") or {}).get("mentions") or [])]
     assert not bar_raiser.detect(s.a, s.g, 0)
+
+
+def test_ask_human_waits_for_whoever_gave_the_at_not_the_bots_own_owner(tmp_path):
+    """s10: Alice @-ed Bob's Bot; its [ASK HUMAN] line said "Waiting for Bob"."""
+    s = _setup(tmp_path)
+    _admit(s)
+    send.post(s.a, "owner", channel_id=s.g, text="@rivet pick the venue", mentions=[s.rivet])
+    _pass((s.ca, s.cb), (s.a, s.b), s.pipe)
+    send.post(s.b, s.rivet, channel_id=s.g, text="The $450 hall cannot be refunded.\n[ASK HUMAN]")
+    _pass((s.ca, s.cb), (s.a, s.b), s.pipe)
+    row = [r for r in ledger.read(s.a, fold.channel_file(s.g)) if r["type"] == "message/posted"][-1]
+    assert row["data"]["text"].endswith("Waiting for Alice.")
+    # no @ behind it: the Bot's own owner, as before
+    assert send.post(s.a, "owner", channel_id=s.g, text="ok")["status"] == "accepted"
+    send.post(s.a, s.sage, channel_id=s.g, text="Should we book it?\n[ASK HUMAN]")
+    row = [r for r in ledger.read(s.a, fold.channel_file(s.g)) if r["type"] == "message/posted"][-1]
+    assert row["data"]["text"].endswith("Waiting for Alice.")

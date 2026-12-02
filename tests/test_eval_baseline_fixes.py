@@ -203,3 +203,32 @@ def test_six_bots_doing_their_parts_open_no_case(tmp_path):
         send.post(tmp_path, lead, channel_id=g, text=f"result {i}", answers=aid, response="result", now=T0 + 20 + i)
     assert br.detect(tmp_path, g, T0 + 60) == []
     assert br.round_bar(6, 0) == 12 and br.round_bar(2, 0) == br.ROUND_BOT_MESSAGES
+
+
+# ------------------------------------------------------------------ prompt worker asks
+
+
+def test_the_secretary_input_names_the_bot_it_works_for(tmp_path):
+    """A secretary that sees "Ivy, a question" must know whether it works for Ivy."""
+    from teamapp import secretary
+
+    (oak, ivy), g = _room(tmp_path, ("Oak", "Ivy"))
+    seq = send.post(tmp_path, "owner", channel_id=g, text="Ivy, a question", now=T0)["seq"]
+    inp = secretary.build_input(tmp_path, ivy, [[g, seq]])
+    assert inp["me"] == {"name": "Ivy", "aliases": []}
+    remote = identity.register(tmp_path, "chat-x", "Pike.bob")
+    assert secretary.build_input(tmp_path, remote, [])["me"] == {"name": "Pike.bob", "aliases": ["Pike"]}
+
+
+def test_a_continue_ruling_posts_nothing_in_the_room(tmp_path):
+    (fern, moss), g = _room(tmp_path, ("Fern", "Moss"))
+    ledger.append(tmp_path, br.CASES, "bar_raiser/summoned", "app", {
+        "case_id": "C-2", "channel_id": g, "thread_id": None, "root_seq": 0, "triggers": [{"key": "k"}],
+        "since_human_seq": 0, "continues_left": 1, "exhausted": False, "deadline": T0 + 600})
+    ledger.append(tmp_path, br.CASES, "bar_raiser/acted", "bar_raiser:C-2",
+                  {"case_id": "C-2", "action": "continue", "args": {}})
+    before = len(fold.fold_channel(tmp_path, g)["messages"])
+    br.apply_due(tmp_path, T0 + 1)
+    rows = ledger.read(tmp_path, fold.channel_file(g))
+    assert rows[-1]["type"] == "chain/reset" and len(fold.fold_channel(tmp_path, g)["messages"]) == before
+    assert br.cases_state(tmp_path, g)["C-2"]["applied"]

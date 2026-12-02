@@ -358,7 +358,7 @@ def post(root: Path, sender: str, *, text: str, channel_id: str | None = None, t
                 return _refused("empty_text")
             if mark == "ask_human":
                 ask_human = True
-                text += f"\n\nWaiting for {_owner_name(root, sender)}."
+                text += f"\n\nWaiting for {_asker_name(root, ch, sender, answers)}."
         if ch["kind"] == "dm" and (thread not in (None, "main") or mentions or cc or everyone or summon_br):
             return _refused("dm_main_only")
         out_rows: list[tuple[str, str, str, dict]] = []
@@ -592,6 +592,32 @@ def _owner_name(root: Path, lead_id: str) -> str:
         if not name:
             return "the other owner"
     return (name[:1].upper() + name[1:]) if name else "the owner"  # a person's name, as people write it
+
+
+def _asker_name(root: Path, ch: dict, sender: str, answers: object) -> str:
+    """Who an [ASK HUMAN] waits on: whoever gave the @ it is about (the one it answers, else
+    the sender's newest @ still open here), as a name; the sender's own owner when there is
+    no such @. In s10 Alice gave Bob's Sage the @, and the line said "Waiting for Bob"."""
+    from . import peer
+
+    a = ch["assignments"].get(answers) if isinstance(answers, str) else None
+    if a is None:
+        mine = [x for x in ch["assignments"].values()
+                if x["to"] == sender and x["state"] in ("open", "taken", "asked")]
+        a = max(mine, key=lambda x: x["opened_ts"], default=None)
+    who = (a or {}).get("from")
+    if not who:
+        return _owner_name(root, sender)
+    st = peer.fold(root)
+    if who == OWNER:
+        name = st["name"]
+    elif str(who).startswith("peer:"):
+        name = next((r.get("name") for (p, _room), r in st["requests"].items() if p == who[5:]), "")
+    else:
+        name = identity.active_leads(root).get(who, {}).get("handle", "")
+    if not name:
+        return _owner_name(root, sender)
+    return name[:1].upper() + name[1:]
 
 
 def _post_to_hub(root: Path, sender: str, channel_id: str, *, text: str, thread, root_seq, also_main, mentions,
