@@ -3955,7 +3955,6 @@ function FileCard({ files, web, mine = true }) {
 }
 const BASE = "/api/apps/team-mode";
 const DOC = "https://space.kiro.aws.dev/artifact/";
-const HIDE_KEY = "kirocrew.team-mode.hidden-invites";
 function useSimple(api) {
   const [v, setV] = useState(null);
   const [error, setError] = useState("");
@@ -4013,20 +4012,10 @@ function Rooms({ v, api, reload }) {
     }
   }, [notify, reload, poll]);
   const leads = useMemo(() => leadIndex(state), [state]);
-  const [hidden, setHidden] = useState(() => {
-    try {
-      return JSON.parse(localStorage.getItem(HIDE_KEY) || "[]");
-    } catch {
-      return [];
-    }
-  });
+  const [hidden, setHidden] = useState([]);
   const hide = (id) => {
-    const next = [...hidden, id];
-    setHidden(next);
-    try {
-      localStorage.setItem(HIDE_KEY, JSON.stringify(next));
-    } catch {
-    }
+    setHidden((h) => [...h, id]);
+    act(() => api.post(`${BASE}/simple/invites/${encodeURIComponent(id)}/hide`, {}));
   };
   const invites = v.invites.filter((i) => !hidden.includes(i.invite));
   const blank = rooms.length === 0 && invites.length === 0;

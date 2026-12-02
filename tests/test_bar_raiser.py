@@ -558,3 +558,28 @@ def test_an_open_case_closes_when_a_bot_asks_the_person(root, acted):
     assert not [r for r in ledger.read(root, F) if str(r["by"]).startswith("bar_raiser:")]
     if not acted:
         assert _act(root, case_id, nonce, "narrow", {"question": "Alice?"}, "", [])["reason"] == "case_closed"
+
+
+C = "L-0000000c"
+
+
+def test_other_bots_going_in_circles_open_a_case_while_one_bot_waits_on_a_person(root):
+    """SUMMARY problem 4: the wait is A's alone. A's own @ opens no case, but B and C saying
+    the same thing back and forth is talk in circles, and the bar raiser takes it."""
+    mark = _unanswered(root, "as-wait")
+    _ask_human(root)
+    mark()
+    assert br.detect(root, G, 0) == []            # A's @: A already asked the person
+    for i in range(4):
+        _post(root, f"lead:{B if i % 2 else C}", "shall we book the hall for friday then")
+    [case] = br.detect(root, G, 0)
+    assert case["triggers"][0]["trigger"] == "repeating"
+
+
+def test_a_case_about_other_bots_stays_open_when_one_bot_asks_the_person(root):
+    for i in range(4):
+        _post(root, f"lead:{B if i % 2 else C}", "shall we book the hall for friday then")
+    case_id, _ = _open_one(root)
+    _ask_human(root)                              # A asks about its own part
+    assert br.drop_waiting(root, G) == 0
+    assert br._is_open(br.cases_state(root, G)[case_id])

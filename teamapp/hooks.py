@@ -471,6 +471,12 @@ async def _simple_join(request, ctx, root):
     return await asyncio.to_thread(simple.join, root, request.match_info["id"], bots)
 
 
+@_simple("simple.hide_invite")
+async def _simple_hide_invite(request, ctx, root):
+    from . import simple
+    return await asyncio.to_thread(simple.hide_invite, root, request.match_info["id"])
+
+
 @_simple("simple.bots")
 async def _simple_bots(request, ctx, root):
     from . import simple
@@ -523,6 +529,7 @@ def register_routes(ctx: Any) -> list[Route]:
         Route("POST", "/simple/rooms/{id}/invite", _simple_invite),
         Route("POST", "/simple/rooms/{id}/join", _simple_join),
         Route("POST", "/simple/rooms/{id}/bots", _simple_bots),
+        Route("POST", "/simple/invites/{id}/hide", _simple_hide_invite),
         Route("POST", "/simple/rooms/{id}/remove", _simple_remove),
         Route("POST", "/simple/rooms/{id}/leave", _simple_leave),
         Route("POST", "/simple/rooms/{id}/rules", _simple_rules),

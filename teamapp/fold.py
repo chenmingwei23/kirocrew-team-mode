@@ -176,6 +176,10 @@ def directory(root: Path) -> dict:
 # --------------------------------------------------------------------------- channel
 
 
+#: Most of a request's text an assignment keeps (``ask``): what wake.waits_on reads.
+ASK_CHARS = 1200
+
+
 def _empty_channel(channel_id: str) -> dict:
     return {"id": channel_id, "kind": "", "title": "", "members": [], "people": [], "creator": "",
             "managers": [], "bar_raiser": "default", "threads": {}, "messages": {}, "held": [],
@@ -211,6 +215,8 @@ def _apply(state: dict, row: dict) -> None:
         if th is not None and d["who"] not in th["participants"]:
             th["participants"].append(d["who"])
     elif t == "message/posted":
+        if d.get("mentions"):  # the words its assignment rows (written right after) are asked in
+            state["last_ask"] = {"seq": row["seq"], "text": str(d.get("text") or "")[:ASK_CHARS]}
         state["messages"][d["msg_id"]] = {
             "seq": row["seq"], "by": actor(row["by"]), "thread_id": d.get("thread_id"),
             "also_main": bool(d.get("also_main")), "hops": int((d.get("chain") or {}).get("hops", 0)),
@@ -245,7 +251,9 @@ def _apply(state: dict, row: dict) -> None:
             "assignment_id": d["assignment_id"], "from": d["from"], "to": d["to"],
             "msg_seq": d["msg_seq"], "thread_id": d.get("thread_id"), "state": "open",
             "opened_ts": row["ts"], "reason": "", "updated_ts": row["ts"],
-            "acked_ts": None, "empty": False}
+            "acked_ts": None, "empty": False,
+            "ask": (state.get("last_ask") or {}).get("text", "")
+            if (state.get("last_ask") or {}).get("seq") == d["msg_seq"] else ""}
     elif t in ASSIGN_ANSWERS or t == "assignment/unanswered":
         a = state["assignments"].get(d["assignment_id"])
         if a is not None:

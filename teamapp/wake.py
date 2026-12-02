@@ -223,19 +223,47 @@ def _is_result(item: dict) -> bool:
         and ans.get("response") in ("result", "no_result")
 
 
-def _waited_for(item: dict, channel: dict, lead_id: str) -> str:
-    """``waited:<my assignment>`` when *item* is a result and it was the last one this room
-    owed besides ``lead_id``'s own @: a Bot told to "wait until the others are in" is woken
-    the moment they are, not by a timer (BASELINE problem 4)."""
+def my_part(text: str, handle: str) -> str:
+    """The words of a request meant for *handle*: from its ``@handle`` to the next ``@``
+    ("@Fern the plan. @Iris once Pike's invite is in, check it" -> "once Pike's ... it")."""
+    name = str(handle or "").split(".")[0]
+    m = re.search(rf"@{re.escape(name)}\b([^@]*)", str(text or ""), re.I) if len(name) >= 2 else None
+    return m.group(1) if m else ""
+
+
+def waits_on(a: dict, lead_id: str, names: dict[str, str] | None) -> set[str]:
+    """Bots *lead_id*'s assignment *a* waits for: the ones its take reason names (room rule
+    3: "take the work now (reason: whose results you wait for)") or its own part of the
+    request names. "@Iris once Pike's invite is in, check it" -> Pike."""
+    if not names:
+        return set()
+    words = f"{a.get('reason') or ''} {my_part(a.get('ask', ''), names.get(lead_id, ''))}".lower()
+    out = set()
+    for lid, handle in names.items():
+        name = str(handle or "").split(".")[0].lower()
+        if lid != lead_id and len(name) >= 2 and re.search(rf"\b{re.escape(name)}\b", words):
+            out.add(lid)
+    return out
+
+
+def _waited_for(item: dict, channel: dict, lead_id: str, names: dict[str, str] | None = None) -> str:
+    """``waited:<my assignment>`` when *item* is a result *lead_id*'s own open or taken @
+    waits for: the last result this room owed besides that @ (a Bot told to "wait until
+    the others are in", BASELINE problem 4), or the last one from the Bots that @ names
+    (:func:`waits_on`: "once Pike's invite is in", SUMMARY problem 5). Never a timer, and
+    never the secretary's call: ``waited:`` is a must-wake."""
     if not _is_result(item):
         return ""
-    mine, others = [], 0
+    done = channel["assignments"].get((item["data"].get("answers") or {}).get("assignment_id"), {})
+    owing = {a["to"] for a in channel["assignments"].values()
+             if a["to"] != lead_id and a["state"] in ("open", "taken", "asked")}
     for a in channel["assignments"].values():
-        if a["to"] == lead_id and a["state"] in ("open", "taken"):
-            mine.append(a["assignment_id"])
-        elif a["to"] != lead_id and a["state"] in ("open", "taken", "asked"):
-            others += 1
-    return f"waited:{mine[0]}" if mine and not others else ""
+        if a["to"] != lead_id or a["state"] not in ("open", "taken"):
+            continue
+        deps = waits_on(a, lead_id, names)
+        if not owing or (deps and done.get("to") in deps and not deps & owing):
+            return f"waited:{a['assignment_id']}"
+    return ""
 
 
 def next_wake(lead_id: str, member: dict, items: list[dict], channels: dict[str, dict],
@@ -283,7 +311,7 @@ def next_wake(lead_id: str, member: dict, items: list[dict], channels: dict[str,
         if item["seq"] <= pointed.get(cid, 0) or is_notice(item):
             continue  # already pointed at, or a notice: neither wakes nor starts a batch
         ch = channels[cid]
-        why = _immediate(item, ch, lead_id, names) or ("" if in_flight else _waited_for(item, ch, lead_id))
+        why = _immediate(item, ch, lead_id, names) or ("" if in_flight else _waited_for(item, ch, lead_id, names))
         who = fold.actor(item["by"])
         if why and not why.startswith(("assign:", "answer:", "waited:")) and who != fold.OWNER \
                 and who != "app" and who not in senders:

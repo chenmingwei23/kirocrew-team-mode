@@ -20,7 +20,6 @@ import FileCard from './FileCard.jsx'
 
 const BASE = '/api/apps/team-mode'
 const DOC = 'https://space.kiro.aws.dev/artifact/'
-const HIDE_KEY = 'kirocrew.team-mode.hidden-invites'
 
 function useSimple(api) {
   const [v, setV] = useState(null)
@@ -68,9 +67,10 @@ function Rooms({ v, api, reload }) {
   }, [notify, reload, poll])
 
   const leads = useMemo(() => leadIndex(state), [state])
-  // "Not now" hides an invite on this browser only; it stays in the room document
-  const [hidden, setHidden] = useState(() => { try { return JSON.parse(localStorage.getItem(HIDE_KEY) || '[]') } catch { return [] } })
-  const hide = (id) => { const next = [...hidden, id]; setHidden(next); try { localStorage.setItem(HIDE_KEY, JSON.stringify(next)) } catch { /* private mode */ } }
+  // "Not now" is kept by the app (any browser, after a restart); the card goes at once.
+  // The invite stays in the room document.
+  const [hidden, setHidden] = useState([])
+  const hide = (id) => { setHidden((h) => [...h, id]); act(() => api.post(`${BASE}/simple/invites/${encodeURIComponent(id)}/hide`, {})) }
   const invites = v.invites.filter((i) => !hidden.includes(i.invite))
   const blank = rooms.length === 0 && invites.length === 0
   return (
