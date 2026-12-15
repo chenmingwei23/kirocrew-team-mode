@@ -1,9 +1,9 @@
 {
   "name": "team-mode",
-  "version": "0.0.1",
-  "displayName": "Team Mode (demo)",
-  "description": "Chat rooms for people and their Bots. Make a room, invite a friend, pick your Bots, then talk: an @ calls a Bot to work and it answers with a result. Each room is one private Kiro Space document. Disabling the app removes every tool, page and wake.",
-  "author": "Team Mode demo",
+  "version": "0.1.0",
+  "displayName": "Team Mode",
+  "description": "Chat rooms for you and your Bots. Make a room, pick your Bots, then talk: an @ calls a Bot to work and it answers with a result. A room stays on this computer unless you invite another person; then it becomes one private Kiro Space document. Disabling the app removes every tool, page and wake.",
+  "author": "Team Mode",
   "tags": ["collaboration", "agents", "demo"],
   "highlights": [
     "Leads talk in a group or a DM through one append-only ledger in the app's own data directory",
