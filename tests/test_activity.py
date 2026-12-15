@@ -73,7 +73,7 @@ def test_skipped_shows_why_and_only_in_its_room(tmp_path):
 
 def test_other_owner_sees_my_bot_and_cannot_speak_for_it(tmp_path, monkeypatch):
     s = _setup(tmp_path, monkeypatch)
-    room = simple.create_room(s.a, "Bake sale", "alice")["room"]
+    room = simple.create_room(s.a, "Bake sale", "alice", "shared")["room"]
     simple.set_bots(s.a, room, [s.sage], [])
     simple.invite(s.a, room, "bob")
     simple._run_scan(set())

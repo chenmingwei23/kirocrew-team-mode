@@ -1,8 +1,10 @@
 """The first version's page: make a room, invite a person, pick your Bots, talk, give
 work, take someone out (``features.py`` says what is switched off).
 
-A room is a cross-owner group from the start: one private Kiro Space document carries
-it (``pipe_kirospace.py``), and this gateway hosts it. Inviting a person writes a
+A room is local by default: it lives in this app's ledger on this computer and never
+calls Kiro Space (``room_mode``). Made shared (at once, or on the first invite once the
+owner agrees), one private Kiro Space document carries it (``pipe_kirospace.py``) and
+this gateway hosts it. Inviting a person writes a
 one-time invite for them into that document (``peer.make_invite(for_person=...)``).
 Once the owner has shared the document with that person in Kiro Space, the person's
 own Team Mode finds the invite in ``/.shared`` and shows a Join button; their join is
@@ -254,13 +256,16 @@ def view(root: Path) -> dict:
                     invited.append({"person": inv["for"], "joined": bool(inv["used"])})
         doc = st["docs"].get(cid, "")
         rooms.append({"id": cid, "title": ch["title"], "host": is_host, "state": state, "doc": doc,
+                      "mode": room_mode(st, cid),
                       "budget": limits.room_budget(root, cid, control),
                       "host_name": me_name if is_host else (joined or {}).get("hub_name", ""),
                       "people": people, "bots": bots, "invited": invited, "rules": room_rules.view(root, cid),
                       "memo": memo.view(root, cid)})
-    # rooms I am in need no invite scan; a room I was taken out of does (a new invite)
-    _kick_scan({d for r, d in st["docs"].items() if r in st["hosted"] or peer.mirror_open(st, r)})
-    return {"name": me_name, "ks_ready": pipe_kirospace.find_ks() is not None,
+    ks_ready = pipe_kirospace.find_ks() is not None
+    if ks_ready:  # without ks there is no Kiro Space to look in: local rooms only
+        # rooms I am in need no invite scan; a room I was taken out of does (a new invite)
+        _kick_scan({d for r, d in st["docs"].items() if r in st["hosted"] or peer.mirror_open(st, r)})
+    return {"name": me_name, "ks_ready": ks_ready,
             "ks_user": _scan["whoami"], "ks_web": _scan.get("web", ""), "rooms": rooms, "invites": invites_for_me(root, st),
             "people": {f"peer:{p}": n for p, n in names.items()}, "budget": budget_today(root),
             "now": time.time()}
@@ -310,10 +315,23 @@ def _name(root: Path, name: str | None) -> None:
         raise SimpleError("need_name")
 
 
-def create_room(root: Path, title: str, name: str | None) -> dict:
+LOCAL, SHARED = "local", "shared"
+
+
+def room_mode(st: dict, room: str) -> str:
+    """``shared`` once a room has a Kiro Space document (this gateway hosts it, or joined
+    one); every other room is ``local``: on this computer only, Kiro Space never called."""
+    return SHARED if room in st["hosted"] or room in st["joined"] else LOCAL
+
+
+def create_room(root: Path, title: str, name: str | None, mode: str = LOCAL) -> dict:
+    """``mode`` local (the default) touches no Kiro Space; shared makes the room's
+    document at once, so people can be invited."""
     if not isinstance(title, str) or not title.strip():
         raise SimpleError("need_title")
-    if pipe_kirospace.find_ks() is None:
+    if mode not in (LOCAL, SHARED):
+        raise SimpleError("bad_mode")
+    if mode == SHARED and pipe_kirospace.find_ks() is None:
         raise SimpleError("kirospace_unavailable")
     _name(root, name)
     res = send.open_group(root, fold.OWNER, title.strip(), [])
@@ -321,25 +339,53 @@ def create_room(root: Path, title: str, name: str | None) -> dict:
         raise SimpleError(res.get("reason", "refused"))
     room = res["channel_id"]
     ledger.append(root, fold.channel_file(room), room_rules.ROW, fold.OWNER, {"text": room_rules.DEFAULT})
+    if mode == LOCAL:
+        return {"status": "accepted", "room": room, "doc": "", "mode": LOCAL}
+    return {"status": "accepted", "room": room, "doc": share(root, room), "mode": SHARED}
+
+
+def share(root: Path, room: str) -> str:
+    """Make a local room of mine shared: its Kiro Space document, and this gateway its
+    hub. Nothing goes out yet; the room's rows are copied into the document once a guest
+    is admitted (``crossowner._publish``), earlier messages included."""
     st = peer.fold(root)
+    if room in st["joined"]:
+        raise SimpleError("not_your_room")
+    try:
+        ch = fold.fold_channel(root, room)
+    except ledger.LedgerError as exc:
+        raise SimpleError("no_such_room") from exc
+    if ch["kind"] != "group":
+        raise SimpleError("no_such_room")
     doc = st["docs"].get(room, "")
     if not doc:
+        if pipe_kirospace.find_ks() is None:
+            raise SimpleError("kirospace_unavailable")
         try:
             # the document starts with the room's house rules (room_rules.py says how edits travel)
-            doc = pipe_kirospace.create_doc(title.strip(), room, {
-                "team_mode": "group", "room": room, "title": title.strip(), "hub": peer.self_id(root),
-                "hub_name": st["name"], "house_rules": room_rules.DEFAULT})
+            doc = pipe_kirospace.create_doc(ch["title"], room, {
+                "team_mode": "group", "room": room, "title": ch["title"], "hub": peer.self_id(root),
+                "hub_name": st["name"], "house_rules": room_rules.view(root, room)["text"] or room_rules.DEFAULT})
         except Exception as exc:  # noqa: BLE001 - ks missing, signed out or refused
             raise SimpleError("kirospace_unavailable") from exc
     peer.host(root, room, doc)
-    return {"status": "accepted", "room": room, "doc": doc}
+    return doc
 
 
-def invite(root: Path, room: str, person: str) -> dict:
+def invite(root: Path, room: str, person: str, share_room: bool = False) -> dict:
+    """Invite a person. A local room is shared first, and only when the page says the
+    owner agreed (``share_room``): until then it is refused ``room_is_local``."""
     person = (person or "").strip()
     st = peer.fold(root)
     if room not in st["hosted"]:
-        raise SimpleError("not_your_room")
+        if room in st["joined"]:
+            raise SimpleError("not_your_room")
+        if not share_room:
+            raise SimpleError("room_is_local")
+        if not person:
+            raise SimpleError("bad_person")
+        share(root, room)
+        st = peer.fold(root)
     doc = st["docs"].get(room, "")
     title = fold.fold_channel(root, room)["title"]
     code = peer.make_invite(root, room, title, doc=doc, for_person=person)

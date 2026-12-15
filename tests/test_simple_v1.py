@@ -49,7 +49,7 @@ def _setup(tmp_path, monkeypatch):
 
 def test_room_invite_join_talk_and_remove(tmp_path, monkeypatch):
     s = _setup(tmp_path, monkeypatch)
-    room = simple.create_room(s.a, "Bake sale", "alice")["room"]  # step 1, no Bot yet
+    room = simple.create_room(s.a, "Bake sale", "alice", "shared")["room"]  # step 1, no Bot yet
     assert simple.set_bots(s.a, room, [s.sage], [])["status"] == "accepted"  # step 3
     res = simple.invite(s.a, room, "bob")  # step 2
     assert res["share_needed"] is False  # the same Kiro Space user can already open it
@@ -109,7 +109,7 @@ def test_not_now_keeps_an_invite_away_after_a_restart(tmp_path, monkeypatch):
     """SUMMARY problem 6: "Not now" lived in one browser's localStorage, so old invites came
     back in a new browser. It is a row in peers.jsonl now."""
     s = _setup(tmp_path, monkeypatch)
-    room = simple.create_room(s.a, "Bake sale", "alice")["room"]
+    room = simple.create_room(s.a, "Bake sale", "alice", "shared")["room"]
     simple.invite(s.a, room, "bob")
     simple._run_scan(set())
     [inv] = simple.invites_for_me(s.b, peer.fold(s.b))
@@ -128,7 +128,7 @@ def test_not_now_keeps_an_invite_away_after_a_restart(tmp_path, monkeypatch):
 def test_an_uninvited_persons_at_is_text_only(tmp_path, monkeypatch):
     """A person who joined with a pasted code (not invited by name) gets no auto-trust."""
     s = _setup(tmp_path, monkeypatch)
-    room = simple.create_room(s.a, "Bake sale", "alice")["room"]
+    room = simple.create_room(s.a, "Bake sale", "alice", "shared")["room"]
     simple.set_bots(s.a, room, [s.sage], [])
     doc = peer.fold(s.a)["docs"][room]
     peer.configure(s.b, "bob")
@@ -143,7 +143,7 @@ def test_an_uninvited_persons_at_is_text_only(tmp_path, monkeypatch):
 
 def _joined(tmp_path, monkeypatch):
     s = _setup(tmp_path, monkeypatch)
-    room = simple.create_room(s.a, "Bake sale", "alice")["room"]
+    room = simple.create_room(s.a, "Bake sale", "alice", "shared")["room"]
     simple.set_bots(s.a, room, [s.sage], [])
     simple.invite(s.a, room, "bob")
     simple._run_scan(set())

@@ -2,7 +2,7 @@ import { jsxs, jsx, Fragment } from "react/jsx-runtime";
 import { useMemo, useState, useCallback, useEffect, useRef, Fragment as Fragment$1, createElement, useLayoutEffect } from "react";
 import { useAppApi, useNotify, useChatLauncher, useNavigate } from "@kirocrew/app-sdk";
 import { Input, Badge, Btn, Modal } from "@kirocrew/app-sdk/ui";
-import { Radar, ChevronRight, Users, KeyRound, UserPlus, LogOut, Link2, Copy, Check, UserMinus, ShieldCheck, ShieldAlert, MessagesSquare, Inbox, Network, ScrollText, Hourglass, Play, CircleStop, TriangleAlert, MessageSquare, Sparkles, ClipboardList, ListChecks, Table2, Plus, ArrowRight, Hash, Lock, Archive, AtSign, Megaphone, ArrowUp, Gavel, X, NotebookText, Gauge, Moon, SlidersHorizontal, Cpu, FolderKanban, Minus, Bot, ChevronsUpDown, ChevronsDownUp, Maximize2, Vote, Pin, FileText, ExternalLink, ArrowDown, User, ChevronUp, ChevronDown } from "lucide-react";
+import { Radar, ChevronRight, Users, KeyRound, UserPlus, LogOut, Link2, Copy, Check, UserMinus, ShieldCheck, ShieldAlert, MessagesSquare, Inbox, Network, ScrollText, Hourglass, Play, CircleStop, TriangleAlert, MessageSquare, Sparkles, ClipboardList, ListChecks, Table2, Plus, ArrowRight, Hash, Lock, Archive, AtSign, Megaphone, ArrowUp, Gavel, X, NotebookText, Gauge, Moon, SlidersHorizontal, Cpu, FolderKanban, Minus, Bot, ChevronsUpDown, ChevronsDownUp, Maximize2, Vote, Pin, FileText, Download, ExternalLink, Monitor, Cloud, ArrowDown, User, ChevronUp, ChevronDown } from "lucide-react";
 import { l as leadForBot, s as shortHandle, a as actorId, O as OWNER$2, f as fmtClock, b as leadKind, c as leadIndex, d as css, e as activeLeadCount, m as mergeState, u as useBots, g as foldChannel, t as teamLeadIds, h as allRelays, i as ledgerRows, j as channelName, M as MEETING_STATE, p as parseOwnerMentions, k as meetingRows, n as OWNER_NAME, r as reasonLabel, o as threadLabel, q as limitRows, v as fmtTokens, w as modelRows, I as INTENT_LABEL, x as errText, y as impactLines, z as removeFromTeam, A as teamTree, B as rosterLeadSource, C as loadExpanded, D as visibleTree, E as expandAllKeys, F as layoutTree, G as fitZoom, H as BOTS_PAGE, Z as ZOOM_MIN, J as ZOOM_MAX, K as addCheck, L as threadForRoot, N as OUTCOME, P as readableIds, Q as caseStatus, R as CASE_ACTION, S as PERSON_CLASS, T as evidenceParts, U as limitsBody, V as cardOpen, W as cardRows, X as cardVoidText, Y as saveExpanded, _ as roleCardFields, $ as countWorkers, a0 as addBody, a1 as addBotError, a2 as splitMentions, a3 as openGrants, a4 as cardAnswerBody, a5 as clampZoom, a6 as CHAT_TOOLS, a7 as chatToolsSwitch, a8 as chatToolsBody } from "./useBots.mjs";
 const STATUS = {
   waiting_you: { rank: 0, label: "Waiting on you", tone: "is-err" },
@@ -3578,14 +3578,22 @@ function notWokenLine(n, clock) {
   return `Not woken: ${n.why}${clock ? ` · ${clock}` : ""}`;
 }
 function steps(room) {
-  const done = [true, (room?.invited || []).length > 0, (room?.bots || []).some((b) => b.mine)];
+  const bots = (room?.bots || []).some((b) => b.mine);
+  const done = room?.mode === "local" ? [true, bots] : [true, (room?.invited || []).length > 0, bots];
   return { done, next: done.indexOf(false), all: done.every(Boolean) };
 }
+const MODE_WORDS = {
+  local: { label: "On this computer", hint: "Only you and your Bots. Nothing goes to Kiro Space." },
+  shared: { label: "Shared · Kiro Space", hint: "Other people can join. The room and its files live in a private Kiro Space document." }
+};
 const WORDS = {
   need_name: "Type your name first.",
   need_title: "Give the room a name.",
   bad_name: "Use letters and numbers for your name.",
-  kirospace_unavailable: "Kiro Space is not ready. Open Kiro Space, sign in, then try again.",
+  kirospace_unavailable: "Kiro Space is not ready. Install the Kiro Space app, sign in and install its command-line tool, then try again. A room on this computer works without it.",
+  room_is_local: "This room is on this computer only. Agree to share it first.",
+  bad_mode: "Pick where the room lives.",
+  no_such_room: "This room is gone. Pick another one.",
   bad_person: "Type their alias, like bob.",
   no_invite: "This invite is gone. Ask for a new one.",
   already_joined: "You are already in this room.",
@@ -3898,9 +3906,25 @@ function fileHref(web, artifactId) {
   const base = typeof web === "string" && web.startsWith("https://") ? web : DEFAULT_WEB;
   return ART.test(String(artifactId || "")) ? `${base.replace(/\/+$/, "")}/artifact/${artifactId}` : "";
 }
+const LOCAL = /^loc_[0-9a-f]{32}$/;
+function localHref(localId) {
+  return LOCAL.test(String(localId || "")) ? `/api/apps/team-mode/files/${localId}` : "";
+}
 function fileCards(files, web, mine = true) {
   if (!Array.isArray(files)) return [];
   return files.slice(0, 5).map((f) => {
+    if (f && "local_id" in f) {
+      const href2 = localHref(f.local_id);
+      if (!href2 || typeof f.name !== "string" || !f.name) return null;
+      return {
+        id: f.local_id,
+        name: f.name,
+        href: href2,
+        local: true,
+        meta: [kindLabel(f.name, f.content_type), sizeLabel(f.size)].filter(Boolean).join(" · "),
+        hint: "On this computer: downloads"
+      };
+    }
     const href = fileHref(web, f?.artifact_id);
     if (!href || typeof f.name !== "string" || !f.name) return null;
     return {
@@ -3934,9 +3958,9 @@ function FileCard({ files, web, mine = true }) {
       {
         className: "tmf-card",
         href: c.href,
-        target: "_blank",
-        rel: "noopener noreferrer",
+        ...c.local ? { download: c.name } : { target: "_blank", rel: "noopener noreferrer" },
         "data-testid": "tmf-card",
+        "data-local": c.local ? "true" : void 0,
         title: c.hint,
         "aria-label": `${c.name}, ${c.meta}. ${c.hint}`,
         children: [
@@ -3946,7 +3970,7 @@ function FileCard({ files, web, mine = true }) {
             /* @__PURE__ */ jsx("span", { className: "tmf-meta", children: c.meta }),
             /* @__PURE__ */ jsx("span", { className: "tmf-hint", children: c.hint })
           ] }),
-          /* @__PURE__ */ jsx(ExternalLink, { size: 14, className: "tmf-icon", "aria-hidden": "true" })
+          c.local ? /* @__PURE__ */ jsx(Download, { size: 14, className: "tmf-icon", "aria-hidden": "true" }) : /* @__PURE__ */ jsx(ExternalLink, { size: 14, className: "tmf-icon", "aria-hidden": "true" })
         ]
       },
       c.id
@@ -4043,6 +4067,8 @@ function Rooms({ v, api, reload }) {
       }, children: [
         /* @__PURE__ */ jsx("span", { className: "tms-room-name", children: r.title }),
         /* @__PURE__ */ jsxs("span", { className: "tms-room-meta", children: [
+          r.mode === "local" ? "This computer" : "Shared",
+          " · ",
           r.people.length,
           " ",
           r.people.length === 1 ? "person" : "people",
@@ -4066,20 +4092,60 @@ function Rooms({ v, api, reload }) {
 function StepNum({ n, done }) {
   return /* @__PURE__ */ jsx("span", { className: `tms-num ${done ? "is-done" : ""}`, "aria-hidden": "true", children: done ? /* @__PURE__ */ jsx(Check, { size: 16 }) : n });
 }
+function Welcome() {
+  return /* @__PURE__ */ jsxs("div", { className: "tms-welcome", "data-testid": "tms-welcome", children: [
+    /* @__PURE__ */ jsx("div", { className: "tms-welcome-title", children: "Team Mode: a chat room for you and your Bots" }),
+    /* @__PURE__ */ jsxs("div", { className: "tms-hint", children: [
+      "Make a room, add a few of your Bots, then type ",
+      /* @__PURE__ */ jsx("b", { children: "@" }),
+      " and a Bot's name to give it work. It answers in the room with a result. Bots can hand work to each other too."
+    ] })
+  ] });
+}
+function ModePick({ mode, setMode, ksReady }) {
+  const opt = (id, icon, words) => /* @__PURE__ */ jsxs(
+    "button",
+    {
+      type: "button",
+      role: "radio",
+      "aria-checked": mode === id,
+      className: `tms-mode ${mode === id ? "is-on" : ""}`,
+      disabled: id === "shared" && !ksReady,
+      onClick: () => setMode(id),
+      "data-testid": `tms-mode-${id}`,
+      children: [
+        /* @__PURE__ */ jsxs("span", { className: "tms-mode-head", children: [
+          icon,
+          /* @__PURE__ */ jsx("b", { children: words.label }),
+          mode === id && /* @__PURE__ */ jsx(Check, { size: 14 })
+        ] }),
+        /* @__PURE__ */ jsx("span", { className: "tms-hint", children: words.hint }),
+        id === "shared" && !ksReady && /* @__PURE__ */ jsx("span", { className: "tms-hint is-warn", children: "Needs the Kiro Space app, signed in, with its command-line tool." })
+      ]
+    }
+  );
+  return /* @__PURE__ */ jsxs("div", { className: "tms-modes", role: "radiogroup", "aria-label": "Where the room lives", children: [
+    opt("local", /* @__PURE__ */ jsx(Monitor, { size: 16 }), MODE_WORDS.local),
+    opt("shared", /* @__PURE__ */ jsx(Cloud, { size: 16 }), MODE_WORDS.shared)
+  ] });
+}
 function MakeRoom({ v, busy, act, api, onMade }) {
   const [title, setTitle] = useState("");
   const [name2, setName] = useState(v.name || v.ks_user || "");
+  const [mode, setMode] = useState("local");
   const go = async () => {
-    const r = await act(() => api.post(`${BASE}/simple/rooms`, { title: title.trim(), ...v.name ? {} : { name: name2.trim() } }), "Room made");
+    const r = await act(() => api.post(`${BASE}/simple/rooms`, { title: title.trim(), mode, ...v.name ? {} : { name: name2.trim() } }), "Room made");
     if (r?.room) onMade(r.room);
   };
+  const shared = mode === "shared";
   return /* @__PURE__ */ jsxs("div", { className: "tms-steps", "data-testid": "tms-make-room", children: [
+    !v.rooms.length && /* @__PURE__ */ jsx(Welcome, {}),
     /* @__PURE__ */ jsxs("div", { className: "tms-step is-now", children: [
       /* @__PURE__ */ jsx(StepNum, { n: 1 }),
       /* @__PURE__ */ jsxs("div", { className: "tms-step-body", children: [
         /* @__PURE__ */ jsx("div", { className: "tms-step-say", children: "Name your chat room." }),
         !v.name && /* @__PURE__ */ jsxs("label", { className: "tms-field", children: [
-          /* @__PURE__ */ jsx("span", { children: "Your name" }),
+          /* @__PURE__ */ jsx("span", { children: "Your name (people and Bots see it)" }),
           /* @__PURE__ */ jsx(Input, { value: name2, onChange: (e) => setName(e.target.value), placeholder: "alice", "data-testid": "tms-your-name" })
         ] }),
         /* @__PURE__ */ jsxs("label", { className: "tms-field", children: [
@@ -4097,34 +4163,57 @@ function MakeRoom({ v, busy, act, api, onMade }) {
             }
           )
         ] }),
+        /* @__PURE__ */ jsxs("div", { className: "tms-field", children: [
+          /* @__PURE__ */ jsx("span", { children: "Who is in it" }),
+          /* @__PURE__ */ jsx(ModePick, { mode, setMode, ksReady: v.ks_ready })
+        ] }),
         /* @__PURE__ */ jsx(Btn, { primary: true, className: "tms-big", disabled: busy || !title.trim() || !v.name && !name2.trim(), onClick: go, "data-testid": "tms-make", children: "Make room" })
       ] })
     ] }),
-    /* @__PURE__ */ jsxs("div", { className: "tms-step", children: [
+    shared && /* @__PURE__ */ jsxs("div", { className: "tms-step", children: [
       /* @__PURE__ */ jsx(StepNum, { n: 2 }),
-      /* @__PURE__ */ jsx("div", { className: "tms-step-body", children: /* @__PURE__ */ jsx("div", { className: "tms-step-say is-later", children: "Invite a friend." }) })
+      /* @__PURE__ */ jsx("div", { className: "tms-step-body", children: /* @__PURE__ */ jsx("div", { className: "tms-step-say is-later", children: "Invite a person." }) })
     ] }),
     /* @__PURE__ */ jsxs("div", { className: "tms-step", children: [
-      /* @__PURE__ */ jsx(StepNum, { n: 3 }),
+      /* @__PURE__ */ jsx(StepNum, { n: shared ? 3 : 2 }),
       /* @__PURE__ */ jsx("div", { className: "tms-step-body", children: /* @__PURE__ */ jsx("div", { className: "tms-step-say is-later", children: "Pick your Bots." }) })
     ] })
   ] });
 }
-function InviteStep({ room, busy, act, api, done, now }) {
+function ShareFirst({ ksReady, onAgree }) {
+  return /* @__PURE__ */ jsxs("div", { className: "tms-share-first", "data-testid": "tms-share-first", children: [
+    /* @__PURE__ */ jsx("div", { className: "tms-step-say", children: "Want another person in this room?" }),
+    /* @__PURE__ */ jsxs("div", { className: "tms-hint", children: [
+      "Inviting someone makes this room ",
+      /* @__PURE__ */ jsx("b", { children: "shared" }),
+      ". Everything in it, earlier messages included, goes into a private Kiro Space document that you then share with them. Their Bots can join too. This cannot be turned back into a room on this computer."
+    ] }),
+    ksReady ? /* @__PURE__ */ jsxs(Btn, { onClick: onAgree, "data-testid": "tms-share-agree", children: [
+      /* @__PURE__ */ jsx(Cloud, { size: 14 }),
+      "Share this room and invite"
+    ] }) : /* @__PURE__ */ jsx("div", { className: "tms-hint is-warn", children: "To share a room, install the Kiro Space app, sign in and install its command-line tool." })
+  ] });
+}
+function InviteStep({ room, busy, act, api, done, now, ksReady }) {
   const [person, setPerson] = useState("");
   const [share, setShare] = useState(null);
+  const [agreed, setAgreed] = useState(false);
+  const local = room.mode === "local";
   const go = async () => {
     const who = person.trim();
-    const r = await act(() => api.post(`${BASE}/simple/rooms/${room.id}/invite`, { person: who }), `${who} is invited`);
+    const r = await act(() => api.post(`${BASE}/simple/rooms/${room.id}/invite`, { person: who, ...local ? { share: true } : {} }), `${who} is invited`);
     if (r) {
       setPerson("");
       setShare(r.share_needed ? who : null);
+      setAgreed(false);
     }
   };
+  if (local && !agreed) return /* @__PURE__ */ jsx(ShareFirst, { ksReady, onAgree: () => setAgreed(true) });
   return /* @__PURE__ */ jsxs("div", { className: `tms-step ${now ? "is-now" : ""}`, "data-testid": "tms-step-invite", children: [
     /* @__PURE__ */ jsx(StepNum, { n: 2, done: done && !share }),
     /* @__PURE__ */ jsxs("div", { className: "tms-step-body", children: [
-      /* @__PURE__ */ jsx("div", { className: "tms-step-say", children: "Invite a friend by their alias." }),
+      /* @__PURE__ */ jsx("div", { className: "tms-step-say", children: "Invite a person by their alias." }),
+      local && /* @__PURE__ */ jsx("div", { className: "tms-hint", children: "This room becomes shared when you press Invite." }),
       share ? /* @__PURE__ */ jsxs(Fragment, { children: [
         /* @__PURE__ */ jsxs("div", { className: "tms-hint", "data-testid": "tms-share-hint", children: [
           "In Kiro Space, press Share and add ",
@@ -4185,27 +4274,30 @@ function BotPicker({ bots, picked, setPicked, inRoom }) {
       ] })
     ] });
   }
-  return /* @__PURE__ */ jsx("div", { className: "tms-tiles", children: mine.map((b) => {
-    const on = picked.includes(b.bot);
-    return /* @__PURE__ */ jsxs(
-      "button",
-      {
-        type: "button",
-        className: `tms-tile ${on ? "is-on" : ""}`,
-        "aria-pressed": on,
-        disabled: !b.slot_key,
-        title: b.slot_key ? "" : "Open this Bot once first.",
-        "data-testid": "tms-bot-tile",
-        onClick: () => setPicked((p) => on ? p.filter((x) => x !== b.bot) : [...p, b.bot]),
-        children: [
-          /* @__PURE__ */ jsx("span", { className: "tms-av is-bot", children: /* @__PURE__ */ jsx(Bot, { size: 18 }) }),
-          /* @__PURE__ */ jsx("span", { children: b.name }),
-          on && /* @__PURE__ */ jsx(Check, { size: 16 })
-        ]
-      },
-      b.bot
-    );
-  }) });
+  return /* @__PURE__ */ jsxs(Fragment, { children: [
+    mine.some((b) => !b.slot_key) && /* @__PURE__ */ jsx("div", { className: "tms-hint", "data-testid": "tms-open-once", children: "A grey Bot has never been opened. Open its chat once, then come back." }),
+    /* @__PURE__ */ jsx("div", { className: "tms-tiles", children: mine.map((b) => {
+      const on = picked.includes(b.bot);
+      return /* @__PURE__ */ jsxs(
+        "button",
+        {
+          type: "button",
+          className: `tms-tile ${on ? "is-on" : ""}`,
+          "aria-pressed": on,
+          disabled: !b.slot_key,
+          title: b.slot_key ? "" : "Open this Bot once first.",
+          "data-testid": "tms-bot-tile",
+          onClick: () => setPicked((p) => on ? p.filter((x) => x !== b.bot) : [...p, b.bot]),
+          children: [
+            /* @__PURE__ */ jsx("span", { className: "tms-av is-bot", children: /* @__PURE__ */ jsx(Bot, { size: 18 }) }),
+            /* @__PURE__ */ jsx("span", { children: b.name }),
+            on && /* @__PURE__ */ jsx(Check, { size: 16 })
+          ]
+        },
+        b.bot
+      );
+    }) })
+  ] });
 }
 async function grantTools(api, crews) {
   const view = await api.get(CHAT_TOOLS);
@@ -4214,8 +4306,35 @@ async function grantTools(api, crews) {
   for (const c of crews) if (c && !body.bots.includes(c)) body = chatToolsBody(body, c, true);
   await api.put(CHAT_TOOLS, body);
 }
-function BotsStep({ room, bots, busy, act, api, done, now }) {
+function useToolsApproved(api) {
+  const [ok, setOk] = useState(null);
+  useEffect(() => {
+    let live = true;
+    api.get(CHAT_TOOLS).then((view) => {
+      if (live) setOk(chatToolsSwitch(view, "").approved);
+    }).catch(() => {
+      if (live) setOk(null);
+    });
+    return () => {
+      live = false;
+    };
+  }, [api]);
+  return ok;
+}
+function ToolsHint() {
+  const navigate = useNavigate();
+  return /* @__PURE__ */ jsxs("div", { className: "tms-hint is-warn", "data-testid": "tms-tools-hint", children: [
+    "Your Bots cannot answer here yet. On the Team Mode app page, press ",
+    /* @__PURE__ */ jsx("b", { children: "Approve" }),
+    " for its Bot permissions, and turn on ",
+    /* @__PURE__ */ jsx("b", { children: "App tools in bot chats" }),
+    " in Settings > Feature previews.",
+    /* @__PURE__ */ jsx("div", { children: /* @__PURE__ */ jsx(Btn, { onClick: () => navigate("/apps/detail/team-mode"), children: "Open the app page" }) })
+  ] });
+}
+function BotsStep({ room, bots, busy, act, api, done, now, n }) {
   const [picked, setPicked] = useState([]);
+  const approved = useToolsApproved(api);
   const inRoom = new Set((bots || []).filter((b) => room.bots.some((x) => x.mine && x.name === b.handle)).map((b) => b.bot));
   const go = async () => {
     const rows = bots.filter((b) => picked.includes(b.bot));
@@ -4226,9 +4345,10 @@ function BotsStep({ room, bots, busy, act, api, done, now }) {
     if (r) setPicked([]);
   };
   return /* @__PURE__ */ jsxs("div", { className: `tms-step ${now ? "is-now" : ""}`, "data-testid": "tms-step-bots", children: [
-    /* @__PURE__ */ jsx(StepNum, { n: 3, done }),
+    /* @__PURE__ */ jsx(StepNum, { n, done }),
     /* @__PURE__ */ jsxs("div", { className: "tms-step-body", children: [
       /* @__PURE__ */ jsx("div", { className: "tms-step-say", children: "Pick which of your Bots join." }),
+      approved === false && /* @__PURE__ */ jsx(ToolsHint, {}),
       /* @__PURE__ */ jsx(BotPicker, { bots, picked, setPicked, inRoom }),
       picked.length > 0 && /* @__PURE__ */ jsxs(Btn, { primary: true, className: "tms-big", disabled: busy, onClick: go, "data-testid": "tms-add-bots", children: [
         /* @__PURE__ */ jsx(Bot, { size: 16 }),
@@ -4317,10 +4437,16 @@ function RoomView({ room, v, state, leads, bots, api, act, busy, poll }) {
     }
   }, [api, folded, poll]);
   const setup = room.host && (!s.all || showSetup);
+  const local = room.mode === "local";
+  const mw = MODE_WORDS[local ? "local" : "shared"];
   return /* @__PURE__ */ jsxs("div", { className: "tms-room-grid", children: [
     /* @__PURE__ */ jsxs("section", { className: "tms-center", children: [
       /* @__PURE__ */ jsxs("div", { className: "tms-head", children: [
         /* @__PURE__ */ jsx("span", { className: "tms-title", children: room.title }),
+        /* @__PURE__ */ jsxs("span", { className: `tms-pill ${local ? "" : "is-ok"}`, title: mw.hint, "data-testid": "tms-mode-pill", "data-mode": room.mode, children: [
+          local ? /* @__PURE__ */ jsx(Monitor, { size: 12 }) : /* @__PURE__ */ jsx(Cloud, { size: 12 }),
+          mw.label
+        ] }),
         !room.host && /* @__PURE__ */ jsxs("span", { className: "tms-owner", children: [
           "made by ",
           cap(room.host_name)
@@ -4356,8 +4482,11 @@ function RoomView({ room, v, state, leads, bots, api, act, busy, poll }) {
           /* @__PURE__ */ jsx(StepNum, { n: 1, done: true }),
           /* @__PURE__ */ jsx("div", { className: "tms-step-body", children: /* @__PURE__ */ jsx("div", { className: "tms-step-say", children: "Room made." }) })
         ] }),
-        /* @__PURE__ */ jsx(InviteStep, { room, busy, act, api, done: s.done[1], now: s.next === 1 }),
-        /* @__PURE__ */ jsx(BotsStep, { room, bots, busy, act, api, done: s.done[2], now: s.next === 2 }),
+        local ? /* @__PURE__ */ jsx(BotsStep, { room, bots, busy, act, api, done: s.done[1], now: s.next === 1, n: 2 }) : /* @__PURE__ */ jsxs(Fragment, { children: [
+          /* @__PURE__ */ jsx(InviteStep, { room, busy, act, api, done: s.done[1], now: s.next === 1, ksReady: v.ks_ready }),
+          /* @__PURE__ */ jsx(BotsStep, { room, bots, busy, act, api, done: s.done[2], now: s.next === 2, n: 3 })
+        ] }),
+        local && showSetup && /* @__PURE__ */ jsx(InviteStep, { room, busy, act, api, done: false, now: false, ksReady: v.ks_ready }),
         s.all && /* @__PURE__ */ jsx(Btn, { onClick: () => setShowSetup(false), children: "Done" })
       ] }),
       /* @__PURE__ */ jsx(

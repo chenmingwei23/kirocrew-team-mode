@@ -486,6 +486,20 @@ const css = `/* Team Mode page. Every colour, radius and font reads a host desig
 .tms-tile { display: inline-flex; align-items: center; gap: 8px; padding: 8px 14px 8px 8px; border-radius: var(--radius-md); border: 1px solid var(--border); background: var(--bg); color: var(--text); font-size: 15px; font-weight: 600; cursor: pointer; }
 .tms-tile.is-on { border-color: var(--accent); background: var(--accent-subtle); }
 .tms-tile:disabled { opacity: .5; cursor: not-allowed; }
+.tms-hint.is-warn { color: var(--warn-text, var(--warn)); }
+.tms-hint .tm-btn, .tms-hint > div { margin-top: 6px; }
+.tms-welcome { display: flex; flex-direction: column; gap: 6px; max-width: 620px; padding: 14px 16px; border-radius: var(--radius-md); border: 1px solid var(--border); background: var(--bg-elevated); }
+.tms-welcome-title { font-size: 17px; font-weight: 700; color: var(--text); }
+.tms-welcome .tms-hint { line-height: 1.45; }
+.tms-modes { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 8px; max-width: 620px; }
+.tms-field:has(.tms-modes) { max-width: 620px; }
+.tms-mode { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; text-align: left; padding: 10px 12px; border-radius: var(--radius-md); border: 1px solid var(--border); background: var(--bg); color: var(--text); cursor: pointer; font: inherit; }
+.tms-mode .tms-hint { font-size: 13px; line-height: 1.35; }
+.tms-mode-head { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; }
+.tms-mode.is-on { border-color: var(--accent); background: var(--accent-subtle); }
+.tms-mode:disabled { opacity: .6; cursor: not-allowed; }
+.tms-share-first { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; max-width: 620px; padding: 10px 12px; border-radius: var(--radius-md); border: 1px dashed var(--border); }
+.tms-share-first .tms-hint { line-height: 1.45; }
 .tms-invite { display: flex; flex-direction: column; gap: 8px; padding: 12px; border-radius: var(--radius-md); border: 1px solid var(--accent); background: var(--accent-subtle); }
 .tms-invite-say { font-size: 14px; }
 

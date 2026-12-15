@@ -1,6 +1,13 @@
 """Files on a result: a Bot hands back 1-5 files, the message carries only pointers.
 
-The Bot names local files in ``team_send(files=[...])``. Its own MCP server, on its own
+A room on this computer only (a local room, the default) keeps its files on this
+computer too: :func:`keep_local` copies each one into the app's own data directory and
+the pointer is ``{local_id, name, size, content_type}``. No ``ks``, no Kiro Space. The
+page opens it through ``GET /api/apps/team-mode/files/<local_id>`` (owner-only). A local
+pointer never leaves this gateway: :func:`clean_pointers` (another owner's copy) and the
+hub's wire rows (``crossowner._wire_row``) drop it.
+
+In a room shared with another owner, the Bot names local files in ``team_send(files=[...])``. Its own MCP server, on its own
 owner's machine, uploads each one with the existing ``ks put`` into the room's folder in
 that owner's Kiro Space (``/Team Mode groups/<title>-<room> files``), and the message
 holds one pointer per file: ``{artifact_id, name, size, content_type}``. No bytes, no
@@ -17,7 +24,10 @@ Every pointer is checked (:func:`check_pointers`) where a message is admitted
 from __future__ import annotations
 
 import json
+import mimetypes
 import re
+import secrets
+import shutil
 from pathlib import Path
 
 from . import pipe_kirospace
@@ -27,6 +37,10 @@ MAX_FILES = 5
 MAX_FILE_BYTES = 10 * 1024 * 1024
 KEYS = ("artifact_id", "name", "size", "content_type")
 ART_RE = re.compile(r"^art_[0-9a-f]{32}$")
+LOCAL_KEYS = ("local_id", "name", "size", "content_type")
+LOCAL_RE = re.compile(r"^loc_[0-9a-f]{32}$")
+#: where a local room's files are kept, beside the ledger in the app's data directory
+LOCAL_DIR = "room-files"
 NAME_RE = re.compile(r"^[^/\\\x00-\x1f\x7f]{1,120}$")
 TYPE_RE = re.compile(r"^[a-z0-9][a-z0-9.+-]{0,48}/[a-z0-9][a-z0-9.+-]{0,48}$")
 # shortcut: a name-based guard against handing out obvious secrets, not the boundary (the
@@ -71,8 +85,26 @@ def check_paths(paths: object) -> list[Path]:
 
 
 def _pointer_ok(p: object) -> bool:
-    return (isinstance(p, dict) and set(p) == set(KEYS)
-            and isinstance(p["artifact_id"], str) and bool(ART_RE.match(p["artifact_id"]))
+    """A well-formed Kiro Space pointer (``artifact_id``)."""
+    return _fields_ok(p, KEYS, ART_RE)
+
+
+def _local_ok(p: object) -> bool:
+    """A well-formed pointer to a file kept on this computer (``local_id``)."""
+    return _fields_ok(p, LOCAL_KEYS, LOCAL_RE)
+
+
+def _id_of(p: dict) -> str:
+    return p.get("artifact_id") or p.get("local_id")
+
+
+def is_local(p: object) -> bool:
+    return isinstance(p, dict) and "local_id" in p
+
+
+def _fields_ok(p: object, keys: tuple, id_re: re.Pattern) -> bool:
+    return (isinstance(p, dict) and set(p) == set(keys)
+            and isinstance(p[keys[0]], str) and bool(id_re.match(p[keys[0]]))
             and isinstance(p["name"], str) and bool(NAME_RE.match(p["name"])) and p["name"].strip() == p["name"]
             and isinstance(p["size"], int) and not isinstance(p["size"], bool) and 0 <= p["size"] <= MAX_FILE_BYTES
             and isinstance(p["content_type"], str) and bool(TYPE_RE.match(p["content_type"])))
@@ -86,15 +118,21 @@ def check_pointers(ptrs: object) -> list[dict]:
         raise FileError("bad_file_pointer")
     if len(ptrs) > MAX_FILES:
         raise FileError("too_many_files", limit=MAX_FILES)
-    if not all(_pointer_ok(p) for p in ptrs):
+    if not all(_pointer_ok(p) or _local_ok(p) for p in ptrs):
         raise FileError("bad_file_pointer")
-    if len({p["artifact_id"] for p in ptrs}) != len(ptrs):
+    if len({_id_of(p) for p in ptrs}) != len(ptrs):
         raise FileError("bad_file_pointer")
-    return [{k: p[k] for k in KEYS} for p in ptrs]
+    return [{k: p[k] for k in (LOCAL_KEYS if is_local(p) else KEYS)} for p in ptrs]
+
+
+def without_local(ptrs: object) -> object:
+    """``ptrs`` less the pointers to files on this computer: what may go to another owner."""
+    return [p for p in ptrs if not is_local(p)] if isinstance(ptrs, list) else ptrs
 
 
 def clean_pointers(ptrs: object) -> list[dict]:
-    """Another owner's copy: keep only well-formed pointers, at most MAX_FILES. Never raises."""
+    """Another owner's copy: keep only well-formed Kiro Space pointers, at most MAX_FILES
+    (a ``local_id`` names a file on their computer, never mine). Never raises."""
     if not isinstance(ptrs, list):
         return []
     seen, out = set(), []
@@ -103,6 +141,42 @@ def clean_pointers(ptrs: object) -> list[dict]:
             seen.add(p["artifact_id"])
             out.append({k: p[k] for k in KEYS})
     return out
+
+
+def _local_dir(root: Path) -> Path:
+    return Path(root).parent / LOCAL_DIR
+
+
+def keep_local(root: Path, paths: list[Path]) -> list[dict]:
+    """A local room: copy each file into the app's data directory; one pointer per file.
+    The copy, not the Bot's own path, is what the page opens, so a file the Bot later
+    changes or deletes still opens as it was handed back."""
+    where = _local_dir(root)
+    where.mkdir(parents=True, exist_ok=True)
+    out = []
+    for p in paths:
+        lid = f"loc_{secrets.token_hex(16)}"
+        dest = where / lid
+        dest.mkdir(mode=0o700)
+        shutil.copyfile(p, dest / p.name)
+        ctype = mimetypes.guess_type(p.name)[0] or "application/octet-stream"
+        if p.suffix.lower() in (".md", ".markdown"):
+            ctype = "text/markdown"
+        out.append({"local_id": lid, "name": p.name, "size": (dest / p.name).stat().st_size,
+                    "content_type": ctype if TYPE_RE.match(ctype) else "application/octet-stream"})
+    return out
+
+
+def local_file(root: Path, local_id: str) -> Path | None:
+    """The kept copy for ``local_id``, or None (unknown id, or not a plain file in place)."""
+    if not isinstance(local_id, str) or not LOCAL_RE.match(local_id):
+        return None
+    d = _local_dir(root) / local_id
+    try:
+        (f,) = [x for x in d.iterdir()]
+    except (OSError, ValueError):
+        return None
+    return f if f.is_file() and not f.is_symlink() else None
 
 
 def folder(room_id: str, title: str) -> str:

@@ -26,6 +26,9 @@ test('people and Bots are told apart, and every Bot names its owner', () => {
 test('setup steps: invite and Bots decide what is next', () => {
   assert.deepEqual(steps({ invited: [], bots: [] }), { done: [true, false, false], next: 1, all: false })
   assert.equal(steps({ invited: [{ person: 'bob' }], bots: [{ mine: true }] }).all, true)
+  // a local room needs no invite: made, then Bots
+  assert.deepEqual(steps({ mode: 'local', invited: [], bots: [] }), { done: [true, false], next: 1, all: false })
+  assert.equal(steps({ mode: 'local', invited: [], bots: [{ mine: true }] }).all, true)
 })
 
 test('warning lines and bar raiser lines are told apart; nothing says held back', () => {

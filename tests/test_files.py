@@ -7,13 +7,14 @@ from __future__ import annotations
 import importlib.util
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 APP = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(APP))
 
 import pytest  # noqa: E402
 
-from teamapp import files, fold, identity, ledger, peer, room_rules, send  # noqa: E402
+from teamapp import crossowner, files, fold, identity, ledger, peer, pipe_kirospace, room_rules, send, simple  # noqa: E402
 
 from test_simple_v1 import _joined  # noqa: E402
 
@@ -81,6 +82,8 @@ def test_team_send_uploads_with_ks_and_posts_pointers_only(tmp_path, monkeypatch
     root = tmp_path / "ledger"
     a, b = identity.register(root, "chat-a", "ada"), identity.register(root, "chat-b", "bo")
     g = send.open_group(root, a, "Docs room", [a, b])["channel_id"]
+    peer.configure(root, "alice")
+    simple.share(root, g)  # a shared room: its files go to Kiro Space
     send.post(root, "owner", channel_id=g, text="@bo write a README", mentions=[b])
     aid = next(iter(fold.fold_channel(root, g)["assignments"]))
     readme = tmp_path / "work" / "README.md"
@@ -91,7 +94,7 @@ def test_team_send_uploads_with_ks_and_posts_pointers_only(tmp_path, monkeypatch
     # files on a take are refused before any upload
     res = server.call("team_send", {"channel_id": g, "text": "x", "answers": aid, "response": "take",
                                     "files": [str(readme)]}, root)
-    assert res["reason"] == "files_need_result" and not (tmp_path / "space" / "index.json").exists()
+    assert res["reason"] == "files_need_result" and "README.md" not in (tmp_path / "space" / "index.json").read_text()
     res = server.call("team_send", {"channel_id": g, "text": "README attached", "answers": aid,
                                     "response": "result", "files": [str(readme)]}, root)
     assert res["status"] == "accepted"
@@ -158,3 +161,64 @@ def test_a_guest_bot_is_told_the_hosts_name(tmp_path, monkeypatch):
 def test_link_is_built_by_the_viewer(tmp_path):
     assert files.link("https://space.example/", PTR["artifact_id"]) == f"https://space.example/artifact/{PTR['artifact_id']}"
     assert files.link("https://space.example", "../x") == ""
+
+
+def _no_ks(monkeypatch):
+    """Any call to Kiro Space fails the test: a local room must not need ks at all."""
+    def boom(*a, **k):
+        raise AssertionError("ks was called")
+    monkeypatch.delenv("TEAM_MODE_KS", raising=False)
+    monkeypatch.setattr(pipe_kirospace, "_ks", boom)
+    monkeypatch.setattr(pipe_kirospace, "find_ks", lambda: None)
+
+
+def test_a_local_room_keeps_a_result_file_on_this_computer_without_ks(tmp_path, monkeypatch):
+    _no_ks(monkeypatch)
+    root = tmp_path / "ledger"
+    bo = identity.register_bot(root, "bo", "member-bo")
+    room = simple.create_room(root, "Bake sale", "alice")["room"]  # local is the default
+    simple.set_bots(root, room, [bo], [])
+    assert next(r for r in simple.view(root)["rooms"] if r["id"] == room)["mode"] == "local"
+    send.post(root, "owner", channel_id=room, text="@bo write a README", mentions=[bo])
+    aid = next(iter(fold.fold_channel(root, room)["assignments"]))
+    readme = tmp_path / "work" / "README.md"
+    readme.parent.mkdir()
+    readme.write_text("# Bake sale\n")
+    monkeypatch.setattr(server, "_caller", lambda r: bo)  # Bo's own chat calls the tool
+    res = server.call("team_send", {"channel_id": room, "text": "README attached", "answers": aid,
+                                    "response": "result", "files": [str(readme)]}, root)
+    assert res["status"] == "accepted"
+    (ptr,) = _posted(root, room)[-1]["files"]
+    assert set(ptr) == set(files.LOCAL_KEYS) and ptr["name"] == "README.md" and ptr["content_type"] == "text/markdown"
+    assert str(readme) not in str(ledger.read(root, fold.channel_file(room)))  # no path in the room
+    kept = files.local_file(root, ptr["local_id"])
+    assert kept.read_text() == "# Bake sale\n" and kept != readme.resolve()
+    readme.write_text("changed later")
+    assert files.local_file(root, ptr["local_id"]).read_text() == "# Bake sale\n"  # the handed-back copy
+    assert files.local_file(root, "loc_" + "0" * 32) is None and files.local_file(root, "../x") is None
+
+
+def test_a_local_room_becomes_shared_only_when_the_owner_agrees(tmp_path, monkeypatch):
+    fake = APP / "tests" / "fake_ks.py"
+    fake.chmod(0o755)
+    monkeypatch.setenv("TEAM_MODE_KS", str(fake))
+    monkeypatch.setenv("FAKE_KS_DIR", str(tmp_path / "space"))
+    monkeypatch.setattr(simple, "_kick_scan", lambda known: None)  # no background invite scan
+    root = tmp_path / "ledger"
+    room = simple.create_room(root, "Bake sale", "alice")["room"]
+    assert not (tmp_path / "space" / "index.json").exists()  # nothing made in Kiro Space
+    with pytest.raises(simple.SimpleError) as exc:
+        simple.invite(root, room, "bob")
+    assert exc.value.code == "room_is_local" and peer.role(root, room) == ""
+    assert simple.invite(root, room, "bob", share_room=True)["status"] == "accepted"
+    assert next(r for r in simple.view(root)["rooms"] if r["id"] == room)["mode"] == "shared"
+    assert peer.role(root, room) == "hub" and peer.fold(root)["docs"][room]
+
+
+def test_a_local_file_never_goes_out_to_another_owner():
+    loc = {"local_id": "loc_" + "b" * 32, "name": "notes.md", "size": 3, "content_type": "text/markdown"}
+    assert files.check_pointers([loc, PTR]) == [loc, PTR]  # both may sit on a message here
+    row = {"seq": 1, "type": "message/posted", "data": {"text": "x", "files": [loc, PTR]}}
+    ctx = SimpleNamespace(scrub=SimpleNamespace(outbound=lambda t: SimpleNamespace(text=t)))
+    assert crossowner._wire_row(ctx, row)["data"]["files"] == [PTR]
+    assert files.clean_pointers([loc, PTR]) == [PTR]

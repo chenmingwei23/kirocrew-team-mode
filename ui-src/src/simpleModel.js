@@ -56,17 +56,29 @@ export function notWokenLine(n, clock) {
   return `Not woken: ${n.why}${clock ? ` · ${clock}` : ''}`
 }
 
-/** The three setup steps of a room this gateway hosts: which are done, which is next. */
+/** The setup steps of a room this gateway hosts: which are done, which is next.
+ *  A shared room has three (made, invite, Bots); a local room has two (made, Bots),
+ *  since inviting a person is what makes it shared. */
 export function steps(room) {
-  const done = [true, (room?.invited || []).length > 0, (room?.bots || []).some((b) => b.mine)]
+  const bots = (room?.bots || []).some((b) => b.mine)
+  const done = room?.mode === 'local' ? [true, bots] : [true, (room?.invited || []).length > 0, bots]
   return { done, next: done.indexOf(false), all: done.every(Boolean) }
+}
+
+/** What the room's mode means, for the pill in its header and the room list. */
+export const MODE_WORDS = {
+  local: { label: 'On this computer', hint: 'Only you and your Bots. Nothing goes to Kiro Space.' },
+  shared: { label: 'Shared · Kiro Space', hint: 'Other people can join. The room and its files live in a private Kiro Space document.' },
 }
 
 const WORDS = {
   need_name: 'Type your name first.',
   need_title: 'Give the room a name.',
   bad_name: 'Use letters and numbers for your name.',
-  kirospace_unavailable: 'Kiro Space is not ready. Open Kiro Space, sign in, then try again.',
+  kirospace_unavailable: 'Kiro Space is not ready. Install the Kiro Space app, sign in and install its command-line tool, then try again. A room on this computer works without it.',
+  room_is_local: 'This room is on this computer only. Agree to share it first.',
+  bad_mode: 'Pick where the room lives.',
+  no_such_room: 'This room is gone. Pick another one.',
   bad_person: 'Type their alias, like bob.',
   no_invite: 'This invite is gone. Ask for a new one.',
   already_joined: 'You are already in this room.',

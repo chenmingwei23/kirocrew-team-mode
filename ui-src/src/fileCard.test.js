@@ -24,6 +24,15 @@ test('a forged or broken pointer draws no card and no link', () => {
   assert.equal(fileHref('javascript:x', ART), `https://space.kiro.aws.dev/artifact/${ART}`) // only https bases
 })
 
+test('a file kept on this computer downloads from the app, never from Kiro Space', () => {
+  const loc = { local_id: 'loc_' + 'b'.repeat(32), name: 'notes.md', size: 3, content_type: 'text/markdown' }
+  const [c] = fileCards([loc], 'https://s')
+  assert.equal(c.href, `/api/apps/team-mode/files/${loc.local_id}`)
+  assert.equal(c.local, true)
+  assert.equal(c.hint, 'On this computer: downloads')
+  assert.deepEqual(fileCards([{ ...loc, local_id: '../../x' }]), [])
+})
+
 test('at most five cards, with plain sizes and kinds', () => {
   const six = Array.from({ length: 6 }, (_, i) => ({ ...PTR, artifact_id: 'art_' + String(i).repeat(32) }))
   assert.equal(fileCards(six, '').length, 5)
