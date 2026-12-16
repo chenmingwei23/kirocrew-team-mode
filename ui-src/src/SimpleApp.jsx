@@ -272,7 +272,7 @@ function ToolsHint() {
   const navigate = useNavigate()
   return (
     <div className="tms-hint is-warn" data-testid="tms-tools-hint">Your Bots cannot answer here yet. On the Team Mode app page,
-      press <b>Approve</b> for its Bot permissions, and turn on <b>App tools in bot chats</b> in Settings &gt; Feature previews.
+      press <b>Approve these permissions</b>, and turn on <b>App tools in bot chats</b> in Settings &gt; Feature previews.
       <div><Btn onClick={() => navigate('/apps/detail/team-mode')}>Open the app page</Btn></div></div>
   )
 }

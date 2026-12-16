@@ -29,7 +29,7 @@ back while the room was on this computer stays on this computer.
 
 - Kiro Crew 0.17.0 or newer, on Linux or macOS.
 - At least one Bot (Members > New bot). Open each Bot's chat once before you add it to
-  a room. A Bot set to the Kiro CLI harness cannot get app tools: use Kiro Agent,
+  a room (Team Mode can only add a Bot whose chat exists). A Bot set to the Kiro CLI harness cannot get app tools: use Kiro Agent,
   Claude Code or Codex.
 - Settings > Feature previews > **App tools in bot chats** turned on. Without it your
   Bots join rooms but never get the tools to answer.
@@ -46,7 +46,7 @@ Then, in the dashboard:
 
 1. Apps > Team Mode > **Enable**, and confirm the dialog for an app from outside the
    App Store.
-2. On the same page, press **Approve** for its permissions (it asks to read your Bots,
+2. On the same page, press **Approve these permissions** (it asks to read your Bots,
    wake them, and give them the Team Mode tools).
 3. Open **Team Mode** from the sidebar.
 
@@ -71,10 +71,11 @@ Mode page shows a Join card; they pick their Bots and press **Join**.
 
 ## Known issues
 
-- **A new Bot's first wake can get stuck.** The first time Team Mode wakes a Bot that
-  was made a moment ago, Kiro Crew can leave the wake queued and the Bot never answers.
-  Fix on your side: open the Bot's own chat and send it one message before you use it
-  in a room, or restart Kiro Crew. A fix in Kiro Crew itself is needed.
+- **The first call to a Bot can wait in a queue.** The first time Team Mode calls a
+  Bot, Kiro Crew can hold the call in its queue, and the task card stays at "Waiting".
+  Fix on your side: open that Bot's own chat and send it any message. When its reply
+  ends, the waiting call is delivered and the Bot starts on the task. Later calls go
+  straight through. A fix in Kiro Crew itself is needed.
 - **A Bot can bring in words from another room.** A Bot has one chat for all its rooms,
   so it can remember what was said elsewhere. The room rules tell it to use only this
   room, but that is not a guarantee. Fix on your side: use one Bot per room for

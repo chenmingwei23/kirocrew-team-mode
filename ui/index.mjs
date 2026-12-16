@@ -4325,8 +4325,8 @@ function ToolsHint() {
   const navigate = useNavigate();
   return /* @__PURE__ */ jsxs("div", { className: "tms-hint is-warn", "data-testid": "tms-tools-hint", children: [
     "Your Bots cannot answer here yet. On the Team Mode app page, press ",
-    /* @__PURE__ */ jsx("b", { children: "Approve" }),
-    " for its Bot permissions, and turn on ",
+    /* @__PURE__ */ jsx("b", { children: "Approve these permissions" }),
+    ", and turn on ",
     /* @__PURE__ */ jsx("b", { children: "App tools in bot chats" }),
     " in Settings > Feature previews.",
     /* @__PURE__ */ jsx("div", { children: /* @__PURE__ */ jsx(Btn, { onClick: () => navigate("/apps/detail/team-mode"), children: "Open the app page" }) })
