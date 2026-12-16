@@ -449,16 +449,35 @@ async def _simple_get(request, ctx, root):
 async def _simple_room(request, ctx, root):
     from . import simple
     body = await _body(request)
-    _only(body, {"title", "name"})
-    return await asyncio.to_thread(simple.create_room, root, body.get("title"), body.get("name"))
+    _only(body, {"title", "name", "mode"})
+    return await asyncio.to_thread(simple.create_room, root, body.get("title"), body.get("name"),
+                                   body.get("mode") or simple.LOCAL)
 
 
 @_simple("simple.invite")
 async def _simple_invite(request, ctx, root):
     from . import simple
     body = await _body(request)
-    _only(body, {"person"})
-    return await asyncio.to_thread(simple.invite, root, request.match_info["id"], body.get("person"))
+    _only(body, {"person", "share"})
+    return await asyncio.to_thread(simple.invite, root, request.match_info["id"], body.get("person"),
+                                   body.get("share") is True)
+
+
+@_owner("simple.file")
+async def _local_file(request, ctx, root):
+    """A file a Bot handed back in a local room, kept in the app's data directory."""
+    from . import files
+    f = await asyncio.to_thread(files.local_file, root, request.match_info["id"])
+    if f is None:
+        return web.json_response({"status": "refused", "reason": "no_such_file"}, status=404)
+    # attachment, never inline: a Bot's HTML file must not run on the gateway's origin
+    return web.FileResponse(f, headers={"Content-Disposition": f'attachment; filename="{_ascii(f.name)}"',
+                                        "Content-Type": "application/octet-stream",
+                                        "X-Content-Type-Options": "nosniff"})
+
+
+def _ascii(name: str) -> str:
+    return "".join(c if 32 <= ord(c) < 127 and c not in '"\\' else "_" for c in name)
 
 
 @_simple("simple.join")
@@ -535,6 +554,7 @@ def register_routes(ctx: Any) -> list[Route]:
         Route("POST", "/simple/rooms/{id}/rules", _simple_rules),
         Route("POST", "/simple/rooms/{id}/memo", _simple_memo),
         Route("POST", "/simple/rooms/{id}/budget", _simple_budget),
+        Route("GET", "/files/{id}", _local_file),
         Route("GET", "/cross", _cross_get),
         Route("POST", "/cross/setup", _cross_setup),
         Route("POST", "/cross/invite", _cross_invite),

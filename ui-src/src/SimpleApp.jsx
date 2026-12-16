@@ -5,14 +5,14 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useAppApi, useNavigate, useNotify } from '@kirocrew/app-sdk'
 import { Btn, Input } from '@kirocrew/app-sdk/ui'
-import { ArrowDown, ArrowRight, ArrowUp, Bot, Check, ChevronDown, ChevronUp, ExternalLink, LogOut, Plus, User, UserPlus, X } from 'lucide-react'
+import { ArrowDown, ArrowRight, ArrowUp, Bot, Check, ChevronDown, ChevronUp, Cloud, ExternalLink, LogOut, Monitor, Plus, User, UserPlus, X } from 'lucide-react'
 import css from './styles.css?inline'
 import FullPage, { useTeamState } from './App.jsx'
 import RoomMemo from './RoomMemo.jsx'
 import { addBody, CHAT_TOOLS, chatToolsBody, chatToolsSwitch } from './botSource.js'
 import { useBots } from './useBots.js'
 import { fmtClock, foldChannel, leadIndex } from './model.js'
-import { botLine, cap, errorText, isBarRaiser, isWarnNote, notWokenLine, speaker, steps } from './simpleModel.js'
+import { botLine, cap, errorText, isBarRaiser, isWarnNote, MODE_WORDS, notWokenLine, speaker, steps } from './simpleModel.js'
 import { budgetOut, DOT_WORDS, dotState, isLong, liveLines, roomBar, roomMentions, sleepLines, summary, taskCards } from './roomModel.js'
 import { Rich } from './rich.js'
 import { atBottom, dividerSeq, draftId, mentionOptions, mentionQuery, moveIndex, onNewRows, rollback, sendError, visiblePending } from './chatModel.js'
@@ -83,7 +83,7 @@ function Rooms({ v, api, reload }) {
         {rooms.map((r) => (
           <button key={r.id} className="tms-room" aria-current={r.id === current && !making} onClick={() => { setCurrent(r.id); setMaking(false) }}>
             <span className="tms-room-name">{r.title}</span>
-            <span className="tms-room-meta">{r.people.length} {r.people.length === 1 ? 'person' : 'people'} · {r.bots.length} {r.bots.length === 1 ? 'Bot' : 'Bots'}</span>
+            <span className="tms-room-meta">{r.mode === 'local' ? 'This computer' : 'Shared'} · {r.people.length} {r.people.length === 1 ? 'person' : 'people'} · {r.bots.length} {r.bots.length === 1 ? 'Bot' : 'Bots'}</span>
           </button>
         ))}
         {!blank && <Btn onClick={() => setMaking(true)} data-testid="tms-new-room"><Plus size={14} />New room</Btn>}
@@ -105,46 +105,97 @@ function StepNum({ n, done }) {
   return <span className={`tms-num ${done ? 'is-done' : ''}`} aria-hidden="true">{done ? <Check size={16} /> : n}</span>
 }
 
-function MakeRoom({ v, busy, act, api, onMade }) {
-  const [title, setTitle] = useState('')
-  const [name, setName] = useState(v.name || v.ks_user || '')
-  const go = async () => {
-    const r = await act(() => api.post(`${BASE}/simple/rooms`, { title: title.trim(), ...(v.name ? {} : { name: name.trim() }) }), 'Room made')
-    if (r?.room) onMade(r.room)
-  }
+// The first thing a new person sees: what Team Mode is, in three lines.
+function Welcome() {
   return (
-    <div className="tms-steps" data-testid="tms-make-room">
-      <div className="tms-step is-now">
-        <StepNum n={1} />
-        <div className="tms-step-body">
-          <div className="tms-step-say">Name your chat room.</div>
-          {!v.name && <label className="tms-field"><span>Your name</span>
-            <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="alice" data-testid="tms-your-name" /></label>}
-          <label className="tms-field"><span>Room name</span>
-            <Input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Bake sale" data-testid="tms-room-name"
-              onKeyDown={(e) => { if (e.key === 'Enter' && title.trim()) go() }} /></label>
-          <Btn primary className="tms-big" disabled={busy || !title.trim() || (!v.name && !name.trim())} onClick={go} data-testid="tms-make">Make room</Btn>
-        </div>
-      </div>
-      <div className="tms-step"><StepNum n={2} /><div className="tms-step-body"><div className="tms-step-say is-later">Invite a friend.</div></div></div>
-      <div className="tms-step"><StepNum n={3} /><div className="tms-step-body"><div className="tms-step-say is-later">Pick your Bots.</div></div></div>
+    <div className="tms-welcome" data-testid="tms-welcome">
+      <div className="tms-welcome-title">Team Mode: a chat room for you and your Bots</div>
+      <div className="tms-hint">Make a room, add a few of your Bots, then type <b>@</b> and a Bot's name to give it work.
+        It answers in the room with a result. Bots can hand work to each other too.</div>
     </div>
   )
 }
 
-function InviteStep({ room, busy, act, api, done, now }) {
+function ModePick({ mode, setMode, ksReady }) {
+  const opt = (id, icon, words) => (
+    <button type="button" role="radio" aria-checked={mode === id} className={`tms-mode ${mode === id ? 'is-on' : ''}`}
+      disabled={id === 'shared' && !ksReady} onClick={() => setMode(id)} data-testid={`tms-mode-${id}`}>
+      <span className="tms-mode-head">{icon}<b>{words.label}</b>{mode === id && <Check size={14} />}</span>
+      <span className="tms-hint">{words.hint}</span>
+      {id === 'shared' && !ksReady && <span className="tms-hint is-warn">Needs the Kiro Space app, signed in, with its command-line tool.</span>}
+    </button>
+  )
+  return (
+    <div className="tms-modes" role="radiogroup" aria-label="Where the room lives">
+      {opt('local', <Monitor size={16} />, MODE_WORDS.local)}
+      {opt('shared', <Cloud size={16} />, MODE_WORDS.shared)}
+    </div>
+  )
+}
+
+function MakeRoom({ v, busy, act, api, onMade }) {
+  const [title, setTitle] = useState('')
+  const [name, setName] = useState(v.name || v.ks_user || '')
+  const [mode, setMode] = useState('local')
+  const go = async () => {
+    const r = await act(() => api.post(`${BASE}/simple/rooms`, { title: title.trim(), mode, ...(v.name ? {} : { name: name.trim() }) }), 'Room made')
+    if (r?.room) onMade(r.room)
+  }
+  const shared = mode === 'shared'
+  return (
+    <div className="tms-steps" data-testid="tms-make-room">
+      {!v.rooms.length && <Welcome />}
+      <div className="tms-step is-now">
+        <StepNum n={1} />
+        <div className="tms-step-body">
+          <div className="tms-step-say">Name your chat room.</div>
+          {!v.name && <label className="tms-field"><span>Your name (people and Bots see it)</span>
+            <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="alice" data-testid="tms-your-name" /></label>}
+          <label className="tms-field"><span>Room name</span>
+            <Input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Bake sale" data-testid="tms-room-name"
+              onKeyDown={(e) => { if (e.key === 'Enter' && title.trim()) go() }} /></label>
+          <div className="tms-field"><span>Who is in it</span><ModePick mode={mode} setMode={setMode} ksReady={v.ks_ready} /></div>
+          <Btn primary className="tms-big" disabled={busy || !title.trim() || (!v.name && !name.trim())} onClick={go} data-testid="tms-make">Make room</Btn>
+        </div>
+      </div>
+      {shared && <div className="tms-step"><StepNum n={2} /><div className="tms-step-body"><div className="tms-step-say is-later">Invite a person.</div></div></div>}
+      <div className="tms-step"><StepNum n={shared ? 3 : 2} /><div className="tms-step-body"><div className="tms-step-say is-later">Pick your Bots.</div></div></div>
+    </div>
+  )
+}
+
+// A local room: inviting a person is what makes it shared, so say so before it happens.
+function ShareFirst({ ksReady, onAgree }) {
+  return (
+    <div className="tms-share-first" data-testid="tms-share-first">
+      <div className="tms-step-say">Want another person in this room?</div>
+      <div className="tms-hint">Inviting someone makes this room <b>shared</b>. Everything in it, earlier messages
+        included, goes into a private Kiro Space document that you then share with them. Their Bots can join too.
+        This cannot be turned back into a room on this computer.</div>
+      {ksReady
+        ? <Btn onClick={onAgree} data-testid="tms-share-agree"><Cloud size={14} />Share this room and invite</Btn>
+        : <div className="tms-hint is-warn">To share a room, install the Kiro Space app, sign in and install its command-line tool.</div>}
+    </div>
+  )
+}
+
+function InviteStep({ room, busy, act, api, done, now, ksReady }) {
   const [person, setPerson] = useState('')
   const [share, setShare] = useState(null) // the person to share with in Kiro Space
+  const [agreed, setAgreed] = useState(false)
+  const local = room.mode === 'local'
   const go = async () => {
     const who = person.trim()
-    const r = await act(() => api.post(`${BASE}/simple/rooms/${room.id}/invite`, { person: who }), `${who} is invited`)
-    if (r) { setPerson(''); setShare(r.share_needed ? who : null) }
+    const r = await act(() => api.post(`${BASE}/simple/rooms/${room.id}/invite`, { person: who, ...(local ? { share: true } : {}) }), `${who} is invited`)
+    if (r) { setPerson(''); setShare(r.share_needed ? who : null); setAgreed(false) }
   }
+  if (local && !agreed) return <ShareFirst ksReady={ksReady} onAgree={() => setAgreed(true)} />
   return (
     <div className={`tms-step ${now ? 'is-now' : ''}`} data-testid="tms-step-invite">
       <StepNum n={2} done={done && !share} />
       <div className="tms-step-body">
-        <div className="tms-step-say">Invite a friend by their alias.</div>
+        <div className="tms-step-say">Invite a person by their alias.</div>
+        {local && <div className="tms-hint">This room becomes shared when you press Invite.</div>}
         {share ? (
           <>
             <div className="tms-hint" data-testid="tms-share-hint">In Kiro Space, press Share and add {share}.</div>
@@ -178,6 +229,8 @@ function BotPicker({ bots, picked, setPicked, inRoom }) {
         <Btn onClick={() => navigate('/members')}><Bot size={14} />Make a Bot</Btn></div>)
   }
   return (
+    <>
+    {mine.some((b) => !b.slot_key) && <div className="tms-hint" data-testid="tms-open-once">A grey Bot has never been opened. Open its chat once, then come back.</div>}
     <div className="tms-tiles">
       {mine.map((b) => {
         const on = picked.includes(b.bot)
@@ -190,6 +243,7 @@ function BotPicker({ bots, picked, setPicked, inRoom }) {
         )
       })}
     </div>
+    </>
   )
 }
 
@@ -202,8 +256,30 @@ async function grantTools(api, crews) {
   await api.put(CHAT_TOOLS, body)
 }
 
-function BotsStep({ room, bots, busy, act, api, done, now }) {
+// Bots answer only once the owner approved Team Mode's "tools" permission on the app's
+// page: without it a Bot joins the room but never gets the tools to reply. Say so here.
+function useToolsApproved(api) {
+  const [ok, setOk] = useState(null)
+  useEffect(() => {
+    let live = true
+    api.get(CHAT_TOOLS).then((view) => { if (live) setOk(chatToolsSwitch(view, '').approved) }).catch(() => { if (live) setOk(null) })
+    return () => { live = false }
+  }, [api])
+  return ok
+}
+
+function ToolsHint() {
+  const navigate = useNavigate()
+  return (
+    <div className="tms-hint is-warn" data-testid="tms-tools-hint">Your Bots cannot answer here yet. On the Team Mode app page,
+      press <b>Approve these permissions</b>, and turn on <b>App tools in bot chats</b> in Settings &gt; Feature previews.
+      <div><Btn onClick={() => navigate('/apps/detail/team-mode')}>Open the app page</Btn></div></div>
+  )
+}
+
+function BotsStep({ room, bots, busy, act, api, done, now, n }) {
   const [picked, setPicked] = useState([])
+  const approved = useToolsApproved(api)
   const inRoom = new Set((bots || []).filter((b) => room.bots.some((x) => x.mine && x.name === b.handle)).map((b) => b.bot))
   const go = async () => {
     const rows = bots.filter((b) => picked.includes(b.bot))
@@ -215,9 +291,10 @@ function BotsStep({ room, bots, busy, act, api, done, now }) {
   }
   return (
     <div className={`tms-step ${now ? 'is-now' : ''}`} data-testid="tms-step-bots">
-      <StepNum n={3} done={done} />
+      <StepNum n={n} done={done} />
       <div className="tms-step-body">
         <div className="tms-step-say">Pick which of your Bots join.</div>
+        {approved === false && <ToolsHint />}
         <BotPicker bots={bots} picked={picked} setPicked={setPicked} inRoom={inRoom} />
         {picked.length > 0 && <Btn primary className="tms-big" disabled={busy} onClick={go} data-testid="tms-add-bots"><Bot size={16} />Add Bots</Btn>}
       </div>
@@ -299,11 +376,15 @@ function RoomView({ room, v, state, leads, bots, api, act, busy, poll }) {
     }
   }, [api, folded, poll])
   const setup = room.host && (!s.all || showSetup)
+  const local = room.mode === 'local'
+  const mw = MODE_WORDS[local ? 'local' : 'shared']
   return (
     <div className="tms-room-grid">
       <section className="tms-center">
         <div className="tms-head">
           <span className="tms-title">{room.title}</span>
+          <span className={`tms-pill ${local ? '' : 'is-ok'}`} title={mw.hint} data-testid="tms-mode-pill" data-mode={room.mode}>
+            {local ? <Monitor size={12} /> : <Cloud size={12} />}{mw.label}</span>
           {!room.host && <span className="tms-owner">made by {cap(room.host_name)}</span>}
           {room.state === 'joining' && <span className="tms-pill">Joining…</span>}
           {room.state === 'removed' && <span className="tms-pill is-warn">You were taken out</span>}
@@ -323,8 +404,13 @@ function RoomView({ room, v, state, leads, bots, api, act, busy, poll }) {
         {setup && (
           <div className="tms-steps is-inline" data-testid="tms-setup">
             <div className="tms-step"><StepNum n={1} done /><div className="tms-step-body"><div className="tms-step-say">Room made.</div></div></div>
-            <InviteStep room={room} busy={busy} act={act} api={api} done={s.done[1]} now={s.next === 1} />
-            <BotsStep room={room} bots={bots} busy={busy} act={act} api={api} done={s.done[2]} now={s.next === 2} />
+            {local
+              ? <BotsStep room={room} bots={bots} busy={busy} act={act} api={api} done={s.done[1]} now={s.next === 1} n={2} />
+              : <>
+                <InviteStep room={room} busy={busy} act={act} api={api} done={s.done[1]} now={s.next === 1} ksReady={v.ks_ready} />
+                <BotsStep room={room} bots={bots} busy={busy} act={act} api={api} done={s.done[2]} now={s.next === 2} n={3} />
+              </>}
+            {local && showSetup && <InviteStep room={room} busy={busy} act={act} api={api} done={false} now={false} ksReady={v.ks_ready} />}
             {s.all && <Btn onClick={() => setShowSetup(false)}>Done</Btn>}
           </div>
         )}

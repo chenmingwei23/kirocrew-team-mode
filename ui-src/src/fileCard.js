@@ -31,10 +31,26 @@ export function fileHref(web, artifactId) {
   return ART.test(String(artifactId || '')) ? `${base.replace(/\/+$/, '')}/artifact/${artifactId}` : ''
 }
 
+const LOCAL = /^loc_[0-9a-f]{32}$/
+
+/** A file kept on this computer (a local room): the app's own download route. */
+export function localHref(localId) {
+  return LOCAL.test(String(localId || '')) ? `/api/apps/team-mode/files/${localId}` : ''
+}
+
 /** One card per well-formed pointer, at most 5. ``mine`` is false for another owner's file. */
 export function fileCards(files, web, mine = true) {
   if (!Array.isArray(files)) return []
   return files.slice(0, 5).map((f) => {
+    if (f && 'local_id' in f) {
+      const href = localHref(f.local_id)
+      if (!href || typeof f.name !== 'string' || !f.name) return null
+      return {
+        id: f.local_id, name: f.name, href, local: true,
+        meta: [kindLabel(f.name, f.content_type), sizeLabel(f.size)].filter(Boolean).join(' · '),
+        hint: 'On this computer: downloads',
+      }
+    }
     const href = fileHref(web, f?.artifact_id)
     if (!href || typeof f.name !== 'string' || !f.name) return null
     return {

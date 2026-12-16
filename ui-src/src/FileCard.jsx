@@ -5,7 +5,7 @@
 // Mount it in SimpleApp.jsx Messages, right under the message bubble:
 //   {m.files?.length > 0 && <FileCard files={m.files} web={web} mine={who.mine !== false} />}
 // with `web={v.ks_web}` passed down from RoomView to Messages.
-import { ExternalLink, FileText } from 'lucide-react'
+import { Download, ExternalLink, FileText } from 'lucide-react'
 import { fileCards } from './fileCard.js'
 
 const CSS = `
@@ -28,15 +28,15 @@ export default function FileCard({ files, web, mine = true }) {
     <div className="tmf" data-testid="tmf">
       <style>{CSS}</style>
       {cards.map((c) => (
-        <a key={c.id} className="tmf-card" href={c.href} target="_blank" rel="noopener noreferrer"
-          data-testid="tmf-card" title={c.hint} aria-label={`${c.name}, ${c.meta}. ${c.hint}`}>
+        <a key={c.id} className="tmf-card" href={c.href} {...(c.local ? { download: c.name } : { target: '_blank', rel: 'noopener noreferrer' })}
+          data-testid="tmf-card" data-local={c.local ? 'true' : undefined} title={c.hint} aria-label={`${c.name}, ${c.meta}. ${c.hint}`}>
           <FileText size={18} className="tmf-icon" aria-hidden="true" />
           <span className="tmf-text">
             <span className="tmf-name">{c.name}</span>
             <span className="tmf-meta">{c.meta}</span>
             <span className="tmf-hint">{c.hint}</span>
           </span>
-          <ExternalLink size={14} className="tmf-icon" aria-hidden="true" />
+          {c.local ? <Download size={14} className="tmf-icon" aria-hidden="true" /> : <ExternalLink size={14} className="tmf-icon" aria-hidden="true" />}
         </a>
       ))}
     </div>

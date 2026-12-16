@@ -540,6 +540,8 @@ def _wire_row(ctx: Any, row: dict) -> dict:
         if isinstance(data.get(k), str) and data[k]:
             text = data[k] if len(data[k]) <= TEXT_ON_WIRE else data[k][:TEXT_ON_WIRE] + " [cut]"
             data[k] = _scrub(ctx, text)
+    if "files" in data:  # a file kept on this computer (a room that was local) stays here
+        data["files"] = files.without_local(data["files"])
     return {**row, "data": data}
 
 

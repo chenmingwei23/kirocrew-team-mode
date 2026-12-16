@@ -22,7 +22,7 @@ from pathlib import Path
 APP_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(APP_ROOT))
 
-from teamapp import activity, conclusions, features, files, fold, identity, ledger, limits, meeting, memo, offswitch, send, wake  # noqa: E402
+from teamapp import activity, conclusions, features, files, fold, identity, ledger, limits, meeting, memo, offswitch, peer, send, wake  # noqa: E402
 
 PROTOCOL_VERSION = "2024-11-05"
 ROOT = Path(sys.argv[1]) if len(sys.argv) > 1 and __name__ == "__main__" else APP_ROOT / "data" / "ledger"
@@ -58,7 +58,8 @@ TOOLS = [
                   "local paths, credentials or customer data there. A last line [PASS] posts nothing; "
                   "[ASK HUMAN] means a person must decide (no Bot posts after it until a person speaks). "
                   "files: 1-5 absolute paths of local files to hand back with a result (at most 10 MB each, "
-                  "no secrets or dotfiles), uploaded private to your owner's Kiro Space and sent as pointers.",
+                  "no secrets or dotfiles), sent as pointers: in a shared group they go private to your owner's "
+                  "Kiro Space, anywhere else they stay on this computer.",
      _schema({"channel_id": _STR, "to": _STR, "text": _STR, "thread": _STR, "root_seq": _INT,
               "files": _IDS,
               "also_main": {"type": "boolean"}, "mentions": _IDS, "cc": _IDS, "everyone": {"type": "boolean"},
@@ -272,7 +273,8 @@ def _check_args(name: str, args: dict) -> dict:
 
 
 def _upload(root: Path, me: str, kw: dict) -> list[dict] | dict:
-    """Check the paths, then ``ks put`` them into the room's Kiro Space folder: the
+    """Check the paths, then keep them: on this computer for a local room or a DM
+    (``files.keep_local``), else ``ks put`` into the room's Kiro Space folder. The
     pointers, or a refusal (nothing uploaded) the caller returns as is.
 
     shortcut: the upload runs before ``send.post`` admits the message (it is slow and must
@@ -299,6 +301,8 @@ def _upload(root: Path, me: str, kw: dict) -> list[dict] | dict:
     else:
         room = f"DM-{kw.get('to') or 'owner'}"
     try:
+        if not peer.role(root, room):  # a local room or a DM: the files stay on this computer
+            return files.keep_local(root, paths)
         return files.upload(room, title, paths)
     except files.FileError as exc:
         return send._refused(exc.code, **exc.extra)
@@ -355,7 +359,7 @@ def call(name: str, args: dict, root: Path = None) -> dict:
                 return kw["files"]
         res = send.post(root, me, text=text, **kw)
         if kw.get("files") and (res.get("status") != "accepted" or res.get("duplicate")):
-            res["files_not_posted"] = [f["artifact_id"] for f in kw["files"]]  # uploaded, in no message
+            res["files_not_posted"] = [files._id_of(f) for f in kw["files"]]  # kept, in no message
         return res
     if name == "team_inbox_read":
         return wake.inbox_read(root, me, limit=args.get("limit", 20), ack=args.get("ack", True))
