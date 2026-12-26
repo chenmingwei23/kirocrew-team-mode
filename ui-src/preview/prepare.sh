@@ -13,7 +13,7 @@ out="$here/dist"
 mkdir -p "$out/vendor" "$out/ui" "$out/assets"
 (cd "$ui_src" && npx vite build --config preview/vite.preview.config.js >/dev/null)
 cp "$repo"/website/public/vendor/{react,react-dom,react-dom-client,react-jsx-runtime,kirocrew-app-sdk,kirocrew-ui,lucide-react}.mjs "$out/vendor/"
-cp "$ui_src/../ui/index.mjs" "$out/ui/index.mjs"
+cp "$ui_src"/../ui/*.mjs "$out/ui/"  # index.mjs imports its shared chunks (useBots.mjs)
 cp -r "$host_dist/fonts" "$out/"
 cp "$host_dist"/assets/*.woff2 "$out/assets/" 2>/dev/null || true
 links=""
