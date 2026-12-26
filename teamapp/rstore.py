@@ -47,7 +47,7 @@ def _savepoint(root: Path, code: str) -> Path:
 class Derived:
     """What the page and the Bots need, folded from the log one row at a time."""
 
-    VERSION = 1
+    VERSION = 2  # 2: a main-room result closes its task (older savepoints are rebuilt)
 
     def __init__(self) -> None:
         self.seq = 0
@@ -102,6 +102,15 @@ class Derived:
                     task["answered"] = sorted(set(task["answered"]) | {m["by"]})
                     if m.get("result") and not task["result_seq"]:
                         task["result_seq"] = row["seq"]
+        elif m["kind"] == "bot" and m.get("result"):
+            # a result in the main room: the Bot chose not to reply in the thread. It closes
+            # the newest open task waiting on this Bot whose asker it names; its @ is a notice,
+            # not a new task
+            task = self._open_task_for(m)
+            if task:
+                task["updated"] = max(task["updated"], m["ts"])
+                task["answered"] = sorted(set(task["answered"]) | {m["by"]})
+                task["result_seq"] = row["seq"]
         elif m.get("mentions"):
             bots = [x for x in m["mentions"] if "/" in x]
             if bots:
@@ -109,6 +118,14 @@ class Derived:
                                        "result_seq": 0, "updated": m["ts"]}
         if m["kind"] == "bot" and "[ASK HUMAN]" in m.get("text", ""):
             self.asks[m["id"]] = {"seq": row["seq"], "thread": key, "open": True}
+
+    def _open_task_for(self, m: dict) -> dict | None:
+        """The newest task with no result yet that waits on ``m``'s Bot and was asked by
+        someone ``m`` names (its caller, which is its mentions)."""
+        named = set(m.get("mentions") or [])
+        fits = [t for t in self.tasks.values()
+                if not t["result_seq"] and m["by"] in t["to"] and t["from"] in named]
+        return max(fits, key=lambda t: t["seq"]) if fits else None
 
     # -- savepoint ----------------------------------------------------------------
 

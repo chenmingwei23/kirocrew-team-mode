@@ -390,3 +390,56 @@ def test_codes_and_listing():
     assert t["name"] == "room.message" and t["delivery"] == ["poll"]
     body = json.loads(croom.encode("K7Q-29M", "alice/sage", "bot", "hi", "cmt_x"))
     assert body == {"tm": 1, "room": "K7Q-29M", "from": "alice/sage", "kind": "bot", "text": "hi", "thread": "cmt_x"}
+
+
+def _board_room(world):
+    world["as"]("alice")
+    a = world["a"]
+    code = croom.new(a, "bob", bot="sage")["code"]
+    croom.add_bots(a, code, ["iris"])
+
+    def say(text, bot, **kw):
+        croom._posted.clear()
+        return croom.send(a, code, text, bot=bot, **kw)["id"]
+    return a, code, say
+
+
+def _rows(a, code):
+    return {r["id"]: r for r in croom.board(a, code)["rows"]}
+
+
+def test_result_in_the_main_room_closes_its_task(world):
+    # F1: Sage @s Iris in the main room; Iris answers in the main room too, @-ing Sage
+    a, code, say = _board_room(world)
+    ask = say("@iris price list please", "sage")
+    res = say("@sage Price list attached.", "iris", result=True)
+    rows = _rows(a, code)
+    assert list(rows) == [ask]  # the @ in the result is a notice, not a new task
+    assert rows[ask]["state"] == "done" and rows[ask]["waiting_on"] == ""
+    assert rows[ask]["result"]["id"] == res
+
+
+def test_result_in_the_thread_still_closes_its_task(world):
+    a, code, say = _board_room(world)
+    ask = say("@iris price list please", "sage")
+    res = say("Here it is, @sage.", "iris", thread=ask, result=True)
+    rows = _rows(a, code)
+    assert list(rows) == [ask] and rows[ask]["state"] == "done" and rows[ask]["result"]["id"] == res
+
+
+def test_a_main_room_result_goes_to_the_right_task(world):
+    a, code, say = _board_room(world)
+    first = say("@iris price list please", "sage")
+    other = say("@sage poster text please", "iris")  # waits on Sage, not Iris
+    second = say("@iris and a flyer please", "sage")
+    res = say("@sage Flyer attached.", "iris", result=True)
+    rows = _rows(a, code)
+    assert set(rows) == {first, other, second}
+    assert rows[second]["state"] == "done" and rows[second]["result"]["id"] == res  # the newest that fits
+    assert rows[first]["state"] == "open" and rows[first]["waiting_on"] == "alice/iris"
+    assert rows[other]["state"] == "open" and rows[other]["waiting_on"] == "alice/sage"
+    # a result that names nobody who asked closes nothing
+    say("Done with something.", "iris", result=True)
+    assert _rows(a, code)[first]["state"] == "open"
+    res2 = say("@sage Price list attached.", "iris", result=True)
+    assert _rows(a, code)[first]["result"]["id"] == res2
