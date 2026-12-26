@@ -678,15 +678,26 @@ def alive(data_dir: Path, max_age: float = 60.0) -> bool:
 class Poller:
     """Keeps every Slack room's log fresh: each room in turn, ``croom.sync`` (which calls
     :meth:`Slack.list` and appends), no faster than :meth:`interval`. A rate limit holds every
-    room for Slack's ``Retry-After``."""
+    room for Slack's ``Retry-After``. With an ``xapp-`` token, Socket Mode (``slack_socket``)
+    rings :meth:`ring` for a channel and that room is read on the next step; the timer read
+    then only backs it up (``BACKSTOP`` seconds). Either way the Poller only appends to the
+    log: Bots are woken by ``room.message`` MCP Events (``croom_events``), never from here."""
+
+    BACKSTOP = 60.0
 
     def __init__(self, root: Path, tx: Slack):
         self.root, self.tx = Path(root), tx
         self.last_read: dict[str, float] = {}
+        self.rung: set[str] = set()  # channels Socket Mode said have news
+
+    def ring(self, channel: str) -> None:
+        self.rung.add(channel)
 
     def interval(self, n_rooms: int) -> float:
         cfg = settings(self.tx.data_dir)
-        return max(cfg["poll_ms"] / 1000, 60.0 * max(1, n_rooms) / max(1, cfg["history_calls_per_minute"]))
+        every = max(cfg["poll_ms"] / 1000, 60.0 * max(1, n_rooms) / max(1, cfg["history_calls_per_minute"]))
+        from . import slack_socket
+        return max(every, self.BACKSTOP) if slack_socket.alive(self.tx.data_dir) else every
 
     def tick(self) -> int:
         """Read each Slack room that is due; how many were read. Blocking: run it in a thread."""
@@ -697,8 +708,10 @@ class Poller:
         for code in rooms:
             if time.monotonic() < self.tx.hold_until:
                 break
-            if time.monotonic() - self.last_read.get(code, -1e9) < every:
+            ch = rooms[code].get("doc") or ""
+            if ch not in self.rung and time.monotonic() - self.last_read.get(code, -1e9) < every:
                 continue
+            self.rung.discard(ch)
             self.last_read[code] = time.monotonic()
             try:
                 croom.sync(self.root, code, 0.0)
@@ -709,6 +722,16 @@ class Poller:
         return n
 
     async def run(self, stop: asyncio.Event, step: float = 1.0) -> None:
+        from . import slack_socket
+        push = (asyncio.create_task(slack_socket.run(self.tx.data_dir, stop, self.ring), name="team-mode-slack-socket")
+                if slack_socket.ready(self.tx.data_dir) else None)
+        try:
+            await self._loop(stop, step)
+        finally:
+            if push is not None:
+                push.cancel()
+
+    async def _loop(self, stop: asyncio.Event, step: float) -> None:
         while not stop.is_set():
             try:
                 await asyncio.to_thread(self.tick)

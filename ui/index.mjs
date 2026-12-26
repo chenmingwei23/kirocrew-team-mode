@@ -230,13 +230,13 @@ function RemoteApp() {
   return /* @__PURE__ */ jsxs("div", { className: "rr", "data-testid": "rr-page", children: [
     /* @__PURE__ */ jsx("style", { children: css }),
     !view ? /* @__PURE__ */ jsx("div", { className: "rr-empty", children: error || "Loading…" }) : /* @__PURE__ */ jsxs("div", { className: "rr-grid", children: [
-      /* @__PURE__ */ jsx(Rail, { rooms, current, pick: setCurrent, api, reload: load }),
+      /* @__PURE__ */ jsx(Rail, { rooms, current, pick: setCurrent, api, reload: load, slack: view?.slack }),
       room ? /* @__PURE__ */ jsx(RoomView, { room, me: view.me, stopped: view.stopped, api, reload: load }, room.code) : /* @__PURE__ */ jsx("main", { className: "rr-main", children: /* @__PURE__ */ jsx("div", { className: "rr-empty", "data-testid": "rr-none", children: "No rooms yet." }) })
     ] }),
     view && error && /* @__PURE__ */ jsx("div", { className: "rr-toast", role: "alert", children: error })
   ] });
 }
-function Rail({ rooms, current, pick, api, reload }) {
+function Rail({ rooms, current, pick, api, reload, slack }) {
   const [form, setForm] = useState("");
   const done = async (r) => {
     setForm("");
@@ -249,7 +249,7 @@ function Rail({ rooms, current, pick, api, reload }) {
       r.unread > 0 && r.code !== current && /* @__PURE__ */ jsx("span", { className: "rr-dot", role: "img", "aria-label": "New messages", "data-testid": "rr-unread" })
     ] }, r.code)) }),
     /* @__PURE__ */ jsxs("div", { className: "rr-rail-acts", children: [
-      form === "new" && /* @__PURE__ */ jsx(RoomForm, { kind: "new", api, onDone: done, onClose: () => setForm("") }),
+      form === "new" && /* @__PURE__ */ jsx(RoomForm, { kind: "new", api, slack, onDone: done, onClose: () => setForm("") }),
       form === "join" && /* @__PURE__ */ jsx(RoomForm, { kind: "join", api, onDone: done, onClose: () => setForm("") }),
       /* @__PURE__ */ jsxs(Btn, { primary: true, onClick: () => setForm(form === "new" ? "" : "new"), "aria-expanded": form === "new", "data-testid": "rr-new", children: [
         /* @__PURE__ */ jsx(Plus, { size: 14 }),
@@ -262,9 +262,10 @@ function Rail({ rooms, current, pick, api, reload }) {
     ] })
   ] });
 }
-function RoomForm({ kind, api, onDone, onClose }) {
+function RoomForm({ kind, api, slack, onDone, onClose }) {
   const { bots } = useBots(api);
   const [text, setText] = useState("");
+  const [via, setVia] = useState("kiro-files");
   const [bot, setBot] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
@@ -278,7 +279,7 @@ function RoomForm({ kind, api, onDone, onClose }) {
     setBusy(true);
     setErr("");
     try {
-      const r = isNew ? await api.post(`${BASE}/rooms`, { friend: text.trim(), bot }) : await api.post(`${BASE}/rooms/join`, { code: text.trim(), bot });
+      const r = isNew ? await api.post(`${BASE}/rooms`, { friend: text.trim(), bot, transport: via }) : await api.post(`${BASE}/rooms/join`, { code: text.trim(), bot });
       onDone(r);
     } catch (ex) {
       setErr(errorWords(ex));
@@ -304,6 +305,10 @@ function RoomForm({ kind, api, onDone, onClose }) {
       }
     ),
     bots && !usable.length ? /* @__PURE__ */ jsx("div", { className: "rr-err", children: "You have no Bots yet." }) : /* @__PURE__ */ jsx("select", { className: "rr-select", value: bot, onChange: (e) => setBot(e.target.value), "aria-label": "Your Bot", "data-testid": "rr-form-bot", children: usable.map((b) => /* @__PURE__ */ jsx("option", { value: b.slug, children: b.name }, b.slug)) }),
+    isNew && /* @__PURE__ */ jsxs("select", { className: "rr-select", value: via, onChange: (e) => setVia(e.target.value), "aria-label": "Where the room lives", "data-testid": "rr-form-via", children: [
+      /* @__PURE__ */ jsx("option", { value: "kiro-files", children: "Kiro Files" }),
+      /* @__PURE__ */ jsx("option", { value: "slack", disabled: !slack?.ready, children: slack?.ready ? "Slack" : "Slack (set a Slack token first, see HOWTO)" })
+    ] }),
     err && /* @__PURE__ */ jsx("div", { className: "rr-err", role: "alert", "data-testid": "rr-form-err", children: err }),
     /* @__PURE__ */ jsx(Btn, { primary: true, type: "submit", disabled: busy || !text.trim() || !bot, "data-testid": "rr-form-go", children: isNew ? "New room" : "Join room" })
   ] });
@@ -492,10 +497,14 @@ function ShareStep({ room }) {
     /* @__PURE__ */ jsxs("span", { children: [
       "Share this room with ",
       /* @__PURE__ */ jsx("b", { children: room.friend }),
-      " in Kiro Files, then send them the room code."
+      " in ",
+      room.transport === "slack" ? "Slack" : "Kiro Files",
+      ", then send them the room code."
     ] }),
     room.doc_url && /* @__PURE__ */ jsxs("a", { className: "rr-link", href: room.doc_url, target: "_blank", rel: "noreferrer", children: [
-      "Open in Kiro Files ",
+      "Open in ",
+      room.transport === "slack" ? "Slack" : "Kiro Files",
+      " ",
       /* @__PURE__ */ jsx(ExternalLink, { size: 12 })
     ] }),
     room.share_command && /* @__PURE__ */ jsx("code", { className: "rr-cmd", children: room.share_command })

@@ -45,7 +45,7 @@ export default function RemoteApp() {
       <style>{css}</style>
       {!view ? <div className="rr-empty">{error || 'Loading…'}</div> : (
         <div className="rr-grid">
-          <Rail rooms={rooms} current={current} pick={setCurrent} api={api} reload={load} />
+          <Rail rooms={rooms} current={current} pick={setCurrent} api={api} reload={load} slack={view?.slack} />
           {room
             ? <RoomView key={room.code} room={room} me={view.me} stopped={view.stopped} api={api} reload={load} />
             : <main className="rr-main"><div className="rr-empty" data-testid="rr-none">No rooms yet.</div></main>}
@@ -58,7 +58,7 @@ export default function RemoteApp() {
 
 // ───────────────────────────────────────────── left: rooms, New room, Join room
 
-function Rail({ rooms, current, pick, api, reload }) {
+function Rail({ rooms, current, pick, api, reload, slack }) {
   const [form, setForm] = useState('') // '' | 'new' | 'join'
   const done = async (r) => { setForm(''); await reload(); if (r?.code) pick(r.code) }
   return (
@@ -72,7 +72,7 @@ function Rail({ rooms, current, pick, api, reload }) {
         ))}
       </div>
       <div className="rr-rail-acts">
-        {form === 'new' && <RoomForm kind="new" api={api} onDone={done} onClose={() => setForm('')} />}
+        {form === 'new' && <RoomForm kind="new" api={api} slack={slack} onDone={done} onClose={() => setForm('')} />}
         {form === 'join' && <RoomForm kind="join" api={api} onDone={done} onClose={() => setForm('')} />}
         <Btn primary onClick={() => setForm(form === 'new' ? '' : 'new')} aria-expanded={form === 'new'} data-testid="rr-new"><Plus size={14} />New room</Btn>
         <Btn onClick={() => setForm(form === 'join' ? '' : 'join')} aria-expanded={form === 'join'} data-testid="rr-join"><LogIn size={14} />Join room</Btn>
@@ -81,9 +81,10 @@ function Rail({ rooms, current, pick, api, reload }) {
   )
 }
 
-function RoomForm({ kind, api, onDone, onClose }) {
+function RoomForm({ kind, api, slack, onDone, onClose }) {
   const { bots } = useBots(api)
   const [text, setText] = useState('')
+  const [via, setVia] = useState('kiro-files')
   const [bot, setBot] = useState('')
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
@@ -95,7 +96,7 @@ function RoomForm({ kind, api, onDone, onClose }) {
     setBusy(true); setErr('')
     try {
       const r = isNew
-        ? await api.post(`${BASE}/rooms`, { friend: text.trim(), bot })
+        ? await api.post(`${BASE}/rooms`, { friend: text.trim(), bot, transport: via })
         : await api.post(`${BASE}/rooms/join`, { code: text.trim(), bot })
       onDone(r)
     } catch (ex) { setErr(errorWords(ex)) } finally { setBusy(false) }
@@ -111,6 +112,10 @@ function RoomForm({ kind, api, onDone, onClose }) {
         : <select className="rr-select" value={bot} onChange={(e) => setBot(e.target.value)} aria-label="Your Bot" data-testid="rr-form-bot">
           {usable.map((b) => <option key={b.slug} value={b.slug}>{b.name}</option>)}
         </select>}
+      {isNew && <select className="rr-select" value={via} onChange={(e) => setVia(e.target.value)} aria-label="Where the room lives" data-testid="rr-form-via">
+        <option value="kiro-files">Kiro Files</option>
+        <option value="slack" disabled={!slack?.ready}>{slack?.ready ? 'Slack' : 'Slack (set a Slack token first, see HOWTO)'}</option>
+      </select>}
       {err && <div className="rr-err" role="alert" data-testid="rr-form-err">{err}</div>}
       <Btn primary type="submit" disabled={busy || !text.trim() || !bot} data-testid="rr-form-go">{isNew ? 'New room' : 'Join room'}</Btn>
     </form>
@@ -294,8 +299,8 @@ function Heads({ room }) {
 function ShareStep({ room }) {
   return (
     <div className="rr-banner is-warn" data-testid="rr-share">
-      <span>Share this room with <b>{room.friend}</b> in Kiro Files, then send them the room code.</span>
-      {room.doc_url && <a className="rr-link" href={room.doc_url} target="_blank" rel="noreferrer">Open in Kiro Files <ExternalLink size={12} /></a>}
+      <span>Share this room with <b>{room.friend}</b> in {room.transport === 'slack' ? 'Slack' : 'Kiro Files'}, then send them the room code.</span>
+      {room.doc_url && <a className="rr-link" href={room.doc_url} target="_blank" rel="noreferrer">Open in {room.transport === 'slack' ? 'Slack' : 'Kiro Files'} <ExternalLink size={12} /></a>}
       {room.share_command && <code className="rr-cmd">{room.share_command}</code>}
     </div>
   )

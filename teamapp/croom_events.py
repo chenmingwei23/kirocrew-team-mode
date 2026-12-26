@@ -1,4 +1,9 @@
-"""``room.message`` MCP Events for rooms on Kiro Files comments (``croom.py``).
+"""``room.message`` MCP Events for remote rooms (``croom.py``), on either transport.
+
+This is the one way a Bot is woken for a remote room. Kiro Files rooms (``kfstream``, or the
+comment list) and Slack rooms (``transport_slack.Poller``, pushed by Socket Mode when an
+``xapp-`` token is set) only append to the room's local log (``rstore``); none of them wakes
+a Bot itself. Every event comes from that log, through the checks below.
 
 The Bot's harness subscribes on the Team Mode server (KAS natively; any other harness through
 Kiro Crew's auto events shim, core #54547). An event is one row of the room's local log
@@ -13,11 +18,12 @@ characters). This version reads the comment list on each poll; the stream subscr
 the next step (REPORT.md), and the checks below stay where they are either way.
 
 Before an event goes out, in order: the app is not stopped here; no person stopped the room
-(a ``type: stop`` message in the stream); the room has budget left; the message is from
+(a ``type: stop`` message in the stream); the room has budget left; a Bot's message in a
+thread past the round cap (``croom.ROUND_CAP``) wakes nobody; the message is from
 someone else (never this Bot's own); and, with ``mentions_only``, it @s this Bot. The room's
 "check before waking" switch is the seam for a decision model and is not built: every
 message that passes goes out, and the Bot's floor rules and room rules (``team_room_read``)
-decide whether it answers. The round cap is held where a Bot posts (``croom.send``).
+decide whether it answers. The round cap is also held where a Bot posts (``croom.send``).
 
 Cursor: ``<code>@<log seq>`` pairs joined by ``,``, opaque to the client. ``null`` starts
 from now; a room joined later also starts from now.
@@ -88,10 +94,11 @@ def poll(root: Path, bot: str, arguments: dict | None, cursor: object, now: floa
     mine = [g for c, g in croom.rooms(root).items() if bot in g["bots"] and (not only or c == only)]
     stopped = limits.stopped(root)
     out, more = [], False
-    from . import kfstream
-    streamed = kfstream.alive(Path(root).parent)  # the gateway's streams keep the log fresh
+    from . import kfstream, transport_slack
+    # the gateway's streams (Kiro Files) and poller (Slack) keep each room's log fresh
+    streamed = {"kiro-files": kfstream.alive(Path(root).parent), "slack": transport_slack.alive(Path(root).parent)}
     for g in mine:
-        if not streamed:
+        if not streamed.get(g.get("transport") or "kiro-files"):
             try:
                 croom.sync(root, g["code"])
             except croom.RoomError:
@@ -116,6 +123,8 @@ def poll(root: Path, bot: str, arguments: dict | None, cursor: object, now: floa
             if stopped or spent or d.stopped_by:
                 continue
             root_id = m.get("parent") or m["id"]
+            if m["kind"] == "bot" and d.rounds.get(root_id, 0) >= croom.ROUND_CAP:
+                continue  # Bots have talked enough in this thread: no Bot is woken until a person speaks
             if args.get("thread") and root_id != args["thread"]:
                 continue
             at_me = my_id in (m.get("mentions") or [])

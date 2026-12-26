@@ -615,7 +615,10 @@ async def _r_list(request, ctx, root):
             except croom.RoomError:
                 continue
         out.sort(key=lambda r: r["last_ts"], reverse=True)
-        return {"me": kf.whoami(), "stopped": limits.stopped(root), "rooms": out}
+        from . import slack_socket, transport_slack
+        # whether New room can offer Slack (a bot token is set) and whether it is pushed
+        slack = {"ready": transport_slack.ready(Path(ctx.data_dir)), "push": slack_socket.ready(Path(ctx.data_dir))}
+        return {"me": kf.whoami(), "stopped": limits.stopped(root), "rooms": out, "slack": slack}
     return await asyncio.to_thread(build)
 
 
@@ -657,10 +660,10 @@ async def _r_messages(request, ctx, root):
 @_croom("rooms.thread")
 async def _r_thread(request, ctx, root):
     """One page of one thread: its first message and every message naming it."""
-    from . import croom
+    from . import croom, transport
     code = croom.clean_code(request.match_info["code"])
     tid = request.match_info["thread"]
-    if not tid.startswith("cmt_") or len(tid) > 120:
+    if not transport.prefix_of(tid) or len(tid) > 120:
         raise web.HTTPBadRequest(text="not a message id")
     kw = {"before": _seq(request, "before"), "after": _seq(request, "after"), "limit": _seq(request, "limit")}
     return await asyncio.to_thread(croom.page, root, code, thread=tid, **kw)

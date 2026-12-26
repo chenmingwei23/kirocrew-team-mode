@@ -208,7 +208,9 @@ def message(c: dict) -> dict | None:
         sender, kind = who, "person"  # not this author's to claim
     if kind == "bot" and not SLUG_RE.match(sender.split("/", 1)[1] if "/" in sender else ""):
         sender, kind = who, "person"
-    thread = d.get("thread") if isinstance(d.get("thread"), str) and d["thread"].startswith("cmt_") else None
+    # a thread names a message of this same room, so it carries the transport prefix this id does
+    own = transport.prefix_of(base["id"])
+    thread = d.get("thread") if own and isinstance(d.get("thread"), str) and d["thread"].startswith(own) else None
     files = [f for f in d.get("files") or [] if isinstance(f, dict) and isinstance(f.get("name"), str)
              and str(f.get("url", "")).startswith("https://")]
     type_ = d.get("type") if d.get("type") in TYPES and kind == "person" else ""
@@ -332,7 +334,8 @@ def subscribe_hint(code: str) -> str:
 
 def share_step(g: dict) -> str:
     cmd = share_command(g)
-    how = (f"Your owner must let {g['friend']} in once: run in a terminal: {cmd} . " if cmd else
+    where = "do this in Slack" if g.get("transport") == transport.SLACK else "run in a terminal"
+    how = (f"Your owner must let {g['friend']} in once: {where}: {cmd} . " if cmd else
            f"Your owner must let {g['friend']} into the room once (see the Team Mode page). ")
     return (how + f"Then send {g['friend']} the code {g['code']}; they tell their Bot: join {g['code']}. "
             "Never do this step yourself: it waits for a person.")
@@ -605,7 +608,7 @@ def send(root: Path, code: object, text: object, *, bot: str | None = None, thre
         raise RoomError("empty_text")
     if len(text) > cfg["comment_max_chars"]:
         raise RoomError("text_too_long", f"at most {cfg['comment_max_chars']} characters")
-    if thread is not None and not str(thread).startswith("cmt_"):
+    if thread is not None and not str(thread).startswith(transport.id_prefix(g)):
         raise RoomError("bad_thread", "thread is the id of the message you answer")
     from . import rstore
     sync(root, g["code"])

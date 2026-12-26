@@ -363,3 +363,111 @@ def test_poller_rate_limit_gap_and_file(slack, tmp_path):
     assert got[0]["url"].startswith("https://") and got[0]["name"] == "notes.md"
     assert slack.msgs[g["doc"]][-1]["subtype"] == "file_share"
     assert ts.Slack().streams(a, tmp_path / "no-token") is None
+
+
+# --------------------------------------------------------------------------- waking a Bot
+
+
+def _room_for_two(slack):
+    da, db = slack.crew("alice"), slack.crew("bob")
+    a = slack.as_crew(da)
+    code = croom.new(a, "bob", bot="sage", via="slack")["code"]
+    slack.chans[croom.get(a, code)["doc"]]["members"] += ["PBOB", "UBOB"]
+    b = slack.as_crew(db)
+    croom.join(b, code, "pike")
+    return da, db, code
+
+
+def test_slack_message_wakes_bot_only_through_room_message_event(slack):
+    from teamapp import croom_events, limits
+    da, db, code = _room_for_two(slack)
+    b = slack.as_crew(db)
+    cursor = croom_events.poll(b, "pike", {}, None)["cursor"]  # starts from now
+    a = slack.as_crew(da)
+    asked = croom.send(a, code, "@pike price list please", bot="sage")
+    b = slack.as_crew(db)
+    got = croom_events.poll(b, "pike", {}, cursor)
+    assert [(e["name"], e["data"]["message_id"], e["data"]["from"], e["data"]["mentions_me"])
+            for e in got["events"]] == [("room.message", asked["id"], "alice/sage", True)]
+    assert asked["id"].startswith("slk_")
+    # the same checks as on Kiro Files: stopped here, nothing goes out
+    a = slack.as_crew(da)
+    croom.send(a, code, "@pike and the rates", bot="sage")
+    b = slack.as_crew(db)
+    limits.stop(b, "owner")
+    assert croom_events.poll(b, "pike", {}, got["cursor"])["events"] == []
+
+
+def test_slack_thread_ids_are_slack_ids(slack):
+    da, db, code = _room_for_two(slack)
+    a = slack.as_crew(da)
+    root_id = croom.send(a, code, "@pike one", bot="sage")["id"]
+    with pytest.raises(croom.RoomError) as e:
+        croom.send(a, code, "a Kiro Files id is no thread here", thread="cmt_abc")
+    assert e.value.code == "bad_thread"
+    b = slack.as_crew(db)
+    croom.send(b, code, "answer", bot="pike", thread=root_id, result=True)
+    a = slack.as_crew(da)
+    msgs = croom.page(a, code, thread=root_id)["messages"]
+    assert [(m["by"], m["thread"], m["result"]) for m in msgs] == [("alice/sage", None, False), ("bob/pike", root_id, True)]
+
+
+def test_socket_mode_rings_the_room_and_acks(tmp_path):
+    import asyncio
+
+    from aiohttp import web
+
+    from teamapp import slack_socket
+
+    acks, rung = [], []
+
+    async def main():
+        async def open_(request):
+            return web.json_response({"ok": True, "url": f"ws://127.0.0.1:{port}/ws"})
+
+        async def ws_(request):
+            ws = web.WebSocketResponse()
+            await ws.prepare(request)
+            await ws.send_json({"type": "hello"})
+            await ws.send_json({"type": "events_api", "envelope_id": "E1",
+                                "payload": {"event": {"type": "message", "channel": "G7", "text": "x"}}})
+            acks.append((await ws.receive_json(timeout=5))["envelope_id"])
+            await ws.send_json({"type": "disconnect", "envelope_id": "E2"})
+            acks.append((await ws.receive_json(timeout=5))["envelope_id"])
+            stop.set()
+            return ws
+
+        app = web.Application()
+        app.router.add_post("/api/apps.connections.open", open_)
+        app.router.add_get("/ws", ws_)
+        runner = web.AppRunner(app)
+        await runner.setup()
+        site = web.TCPSite(runner, "127.0.0.1", 0)
+        await site.start()
+        port = site._server.sockets[0].getsockname()[1]
+        (tmp_path / "slack.json").write_text(json.dumps({"api_base": f"http://127.0.0.1:{port}/api/"}))
+        slack_socket.save_app_token(tmp_path, "xapp-1-test")
+        await asyncio.wait_for(slack_socket.run(tmp_path, stop, rung.append), 10)
+        await runner.cleanup()
+
+    stop = asyncio.Event()
+    asyncio.run(main())
+    assert rung == ["G7"] and acks == ["E1", "E2"]
+    assert slack_socket.alive(tmp_path)
+    with pytest.raises(ValueError):
+        slack_socket.save_app_token(tmp_path, "xoxb-not-an-app-token")
+
+
+def test_past_the_round_cap_a_bot_message_wakes_nobody(slack):
+    from teamapp import croom_events
+    da, db, code = _room_for_two(slack)
+    b = slack.as_crew(db)
+    cursor = croom_events.poll(b, "pike", {}, None)["cursor"]
+    a = slack.as_crew(da)
+    root_id = croom.send(a, code, "@pike start")["id"]  # a person: wakes
+    ch = croom.get(a, code)["doc"]
+    for i in range(croom.ROUND_CAP):  # the other side's app does not hold the cap: this side still does
+        ts.post(da, ch, croom.encode(code, "alice/sage", "bot", f"@pike {i}", root_id))
+    b = slack.as_crew(db)
+    got = croom_events.poll(b, "pike", {}, cursor)["events"]
+    assert [e["data"]["message_id"] for e in got] == [root_id]
