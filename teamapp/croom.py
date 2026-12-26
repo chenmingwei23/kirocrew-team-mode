@@ -301,7 +301,7 @@ def new(root: Path, friend: object, title: object = "", bot: str | None = None) 
     if bot is not None and not SLUG_RE.match(bot):
         raise RoomError("bad_bot")
     me = _me()
-    if friend == me.lower():
+    if friend == me.lower() and not kf.settings(Path(root).parent)["same_account_test"]:
         raise RoomError("self_friend", "make the room for someone else")
     code = make_code()
     title = " ".join(str(title or f"{me} + {friend}").split())[:60]
@@ -350,7 +350,11 @@ def join(root: Path, code: object, bot: str) -> dict:
             add_bots(root, code, [bot])
         return {**view(root, code), "subscribe": subscribe_hint(code)}
     try:
-        found = next((r for r in kf.ls("/.shared") if r.get("type") == "folder"
+        places = kf.ls("/.shared")
+        if kf.settings(Path(root).parent)["same_account_test"]:
+            # two test crews signed in as one Kiro Files user: the room is in my own Drive
+            places += [{**r, "role": "owner"} for r in kf.ls(ROOT_FOLDER)]
+        found = next((r for r in places if r.get("type") == "folder"
                       and _FIND_CODE.search(str(r.get("name") or "")) and code in str(r.get("name"))), None)
         if found is None:
             raise RoomError("no_such_room", "not shared with you yet, or the code is wrong: ask the person who "

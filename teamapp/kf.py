@@ -27,6 +27,9 @@ SETTINGS: dict[str, Any] = {
     "share_needs_person": True,      # a share always waits for a person (never run by the app)
     "poll_ms": 3000,                 # how often a Bot's events poll may come back
     "list_cache_ms": 1500,           # a room's comment list is reused this long
+    # TEST ONLY: two crews signed in as one Kiro Files user (two pods on one machine) may make
+    # a room for themselves and join it from their own Drive. Never set it for real use.
+    "same_account_test": False,
 }
 TIMEOUT = 60
 
