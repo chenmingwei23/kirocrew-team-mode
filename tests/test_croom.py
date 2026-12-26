@@ -138,6 +138,26 @@ def test_own_stop_counts_only_when_this_gateway_posted_it(world):
     assert rstore.derived(a, code).stopped_by == "alice"
 
 
+def test_events_carry_the_thread_as_a_fact(world):
+    as_user = world["as"]
+    as_user("alice")
+    a = world["a"]
+    code = croom.new(a, "bob", bot="sage")["code"]
+    croom.add_bots(a, code, ["iris"])
+    cur = croom_events.poll(a, "iris", {}, None)["cursor"]
+    main = croom.send(a, code, "@iris in the main room", bot="sage")["id"]  # main room
+    other = croom.send(a, code, "@iris another topic", bot="sage")["id"]
+    croom._posted.clear()
+    started = croom.send(a, code, "@iris a thread from it", bot="sage", thread=other)["id"]  # opens other's thread
+    croom._posted.clear()
+    inside = croom.send(a, code, "@iris more in it", bot="sage", thread=started)["id"]  # a reply in that thread
+    ev = {e["data"]["message_id"]: e["data"] for e in croom_events.poll(a, "iris", {}, cur)["events"]}
+    assert (ev[main]["thread"], ev[other]["thread"], ev[started]["thread"], ev[inside]["thread"]) == \
+        (None, None, other, other)
+    assert set(ev[main]) == {"room", "message_id", "thread", "from", "speaker", "mentions_me", "text", "next"}
+    assert ev[main]["next"] == croom_events.NEXT
+
+
 def test_a_thread_must_be_a_message_of_the_room(world):
     as_user = world["as"]
     as_user("alice")

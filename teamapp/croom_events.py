@@ -45,6 +45,9 @@ NAME = "room.message"
 EXTENSION = "io.modelcontextprotocol/events"
 SOURCE = "comment_list"  # "files.comment.changed" once the stream subscriber is in
 PAGE = 20
+#: The one line an event says about the tool, and nothing about whether or where to answer.
+NEXT = ("team_room_send: to post in a thread, pass thread (this thread's id, or a main-room "
+        "message_id to start its thread); to post in the main room, leave thread out.")
 #: How soon to ask again when the room could not be read or the wake not paid for.
 RETRY_MS = 15000
 TEXT_MAX = 2000
@@ -142,11 +145,10 @@ def poll(root: Path, bot: str, arguments: dict | None, cursor: object, now: floa
             out.append({
                 "eventId": f"{code}:{m['id']}", "name": NAME,
                 "timestamp": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(m["ts"] / 1000)),
-                "data": {"room": code, "room_title": g["title"], "message_id": m["id"],
-                         "thread": root_id if m.get("parent") else "", "from": m["by"], "speaker": speaker,
-                         "mentions_me": at_me, "text": m["text"][:TEXT_MAX],
-                         "next": ("Call team_room_read first (it brings the room's rules). Answer with "
-                                  "team_room_send only if you were @-ed or asked; otherwise do nothing.")},
+                # facts only: whether to answer, and where, is the Bot's own call
+                "data": {"room": code, "message_id": m["id"], "thread": m.get("parent") or None,
+                         "from": m["by"], "speaker": speaker, "mentions_me": at_me, "text": m["text"][:TEXT_MAX],
+                         "next": NEXT},
             })
         if more:
             break

@@ -58,11 +58,11 @@ TOOLS = [
                        "members, the @s you owe, and its latest messages (or one thread's). Call it before you "
                        "answer in a room.",
      _schema({"room": _STR, "thread": _STR, "limit": _INT}, ("room",))),
-    ("team_room_send", "Team Mode: post in a room (room = its code). thread = the id of the message you answer, "
-                       "to reply in its thread; leave it out to post in the main room. @name a Bot to give it "
-                       "work. When you hand back the work someone @-ed you for, set result=true and give files "
-                       "(1-5 absolute paths) if you made any. A last line [PASS] posts nothing. End with "
-                       "[ASK HUMAN] when a person must decide. Never post secrets or local paths.",
+    ("team_room_send", "Team Mode: post in a room (room = its code). thread: the id of a message in the room; "
+                       "the post goes into that message's thread (a main-room message's id starts its thread). "
+                       "Without thread the post goes to the main room. @name names a Bot. result=true marks "
+                       "a handed-back result; files: 1-5 absolute paths to attach. A last line [PASS] posts "
+                       "nothing; a last line [ASK HUMAN] marks a question for a person.",
      _schema({"room": _STR, "text": _STR, "thread": _STR, "result": {"type": "boolean"}, "files": _IDS},
              ("room", "text"))),
     ("team_directory", "Team Mode: registered leads (lead_id, handle, kind).", _schema({})),
