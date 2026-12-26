@@ -2,7 +2,7 @@ import { jsxs, jsx, Fragment } from "react/jsx-runtime";
 import { useMemo, useState, useCallback, useEffect, useRef, Fragment as Fragment$1, createElement, useLayoutEffect } from "react";
 import { useAppApi, useNotify, useChatLauncher, useNavigate } from "@kirocrew/app-sdk";
 import { Input, Badge, Btn, Modal } from "@kirocrew/app-sdk/ui";
-import { Radar, ChevronRight, Users, KeyRound, UserPlus, LogOut, Link2, Copy, Check, UserMinus, ShieldCheck, ShieldAlert, MessagesSquare, Inbox, Network, ScrollText, Hourglass, Play, CircleStop, TriangleAlert, MessageSquare, Sparkles, ClipboardList, ListChecks, Table2, Plus, ArrowRight, Hash, Lock, Archive, AtSign, Megaphone, ArrowUp, Gavel, X, NotebookText, Gauge, Moon, SlidersHorizontal, Cpu, FolderKanban, Minus, Bot, ChevronsUpDown, ChevronsDownUp, Maximize2, Vote, Pin, FileText, Download, ExternalLink, Monitor, Cloud, ArrowDown, User, ChevronUp, ChevronDown } from "lucide-react";
+import { Radar, ChevronRight, Users, KeyRound, UserPlus, LogOut, Link2, Copy, Check, UserMinus, ShieldCheck, ShieldAlert, MessagesSquare, Inbox, Network, ScrollText, Hourglass, Play, CircleStop, TriangleAlert, MessageSquare, Sparkles, ClipboardList, ListChecks, Table2, Plus, ArrowRight, Hash, Lock, Archive, AtSign, Megaphone, ArrowUp, Gavel, X, NotebookText, Gauge, Moon, SlidersHorizontal, Cpu, FolderKanban, Minus, Bot, ChevronsUpDown, ChevronsDownUp, Maximize2, Vote, FileText, Download, ExternalLink, LogIn, ChevronDown, Square, ArrowDown, User, ChevronUp } from "lucide-react";
 import { l as leadForBot, s as shortHandle, a as actorId, O as OWNER$2, f as fmtClock, b as leadKind, c as leadIndex, d as css, e as activeLeadCount, m as mergeState, u as useBots, g as foldChannel, t as teamLeadIds, h as allRelays, i as ledgerRows, j as channelName, M as MEETING_STATE, p as parseOwnerMentions, k as meetingRows, n as OWNER_NAME, r as reasonLabel, o as threadLabel, q as limitRows, v as fmtTokens, w as modelRows, I as INTENT_LABEL, x as errText, y as impactLines, z as removeFromTeam, A as teamTree, B as rosterLeadSource, C as loadExpanded, D as visibleTree, E as expandAllKeys, F as layoutTree, G as fitZoom, H as BOTS_PAGE, Z as ZOOM_MIN, J as ZOOM_MAX, K as addCheck, L as threadForRoot, N as OUTCOME, P as readableIds, Q as caseStatus, R as CASE_ACTION, S as PERSON_CLASS, T as evidenceParts, U as limitsBody, V as cardOpen, W as cardRows, X as cardVoidText, Y as saveExpanded, _ as roleCardFields, $ as countWorkers, a0 as addBody, a1 as addBotError, a2 as splitMentions, a3 as openGrants, a4 as cardAnswerBody, a5 as clampZoom, a6 as CHAT_TOOLS, a7 as chatToolsSwitch, a8 as chatToolsBody } from "./useBots.mjs";
 const STATUS = {
   waiting_you: { rank: 0, label: "Waiting on you", tone: "is-err" },
@@ -330,7 +330,7 @@ function LeadsNowCard({ state, avatar, onOpen, bots = null }) {
     /* @__PURE__ */ jsx("div", { className: "tm-muted tm-now-foot", children: "Order: waiting on you › @ unanswered › held back › working › no signal. Counted from the ledger by fixed rules." })
   ] });
 }
-const BASE$3 = "/api/apps/team-mode";
+const BASE$2 = "/api/apps/team-mode";
 const REASON = {
   screened: "Withheld: failed content screening",
   bad_signature: "Bad signature",
@@ -341,7 +341,7 @@ const REASON = {
   bad_proof: "Invite proof did not match",
   bad_join: "Join request malformed"
 };
-function reasonOf$1(e) {
+function reasonOf(e) {
   try {
     return JSON.parse(e?.body || "").reason || e?.message;
   } catch {
@@ -353,10 +353,10 @@ function useCross(api) {
   const [error, setError] = useState("");
   const load = useCallback(async () => {
     try {
-      setCross(await api.get(`${BASE$3}/cross`));
+      setCross(await api.get(`${BASE$2}/cross`));
       setError("");
     } catch (e) {
-      setError(reasonOf$1(e));
+      setError(reasonOf(e));
     }
   }, [api]);
   useEffect(() => {
@@ -381,7 +381,7 @@ function CrossOwnerView({ state, leads }) {
       await load();
       return r;
     } catch (e) {
-      notify?.(`Failed: ${reasonOf$1(e)}`, { type: "error" });
+      notify?.(`Failed: ${reasonOf(e)}`, { type: "error" });
       return null;
     } finally {
       setBusy(false);
@@ -453,7 +453,7 @@ function SetupCard({ cross, busy, act, api }) {
         primary: true,
         disabled: busy || !name2,
         "data-testid": "tm-cross-save",
-        onClick: () => act(() => api.post(`${BASE$3}/cross/setup`, { name: name2, channel, ...token ? { token } : {} }), "Saved").then(() => setToken("")),
+        onClick: () => act(() => api.post(`${BASE$2}/cross/setup`, { name: name2, channel, ...token ? { token } : {} }), "Saved").then(() => setToken("")),
         children: "Save"
       }
     )
@@ -482,7 +482,7 @@ function HostCard({ cross, groups, busy, act, api }) {
         {
           disabled: busy || !room || !cross.name,
           "data-testid": "tm-cross-invite",
-          onClick: () => act(() => api.post(`${BASE$3}/cross/invite`, { channel_id: room })).then((r) => {
+          onClick: () => act(() => api.post(`${BASE$2}/cross/invite`, { channel_id: room })).then((r) => {
             if (r) {
               setCode(r.code);
               setDoc(r.doc || "");
@@ -531,11 +531,11 @@ function HostCard({ cross, groups, busy, act, api }) {
             primary: true,
             disabled: busy,
             "data-testid": "tm-cross-admit",
-            onClick: () => act(() => api.post(`${BASE$3}/cross/admit`, { peer: q.peer, room: h.room }), `${q.name}'s Bots joined`),
+            onClick: () => act(() => api.post(`${BASE$2}/cross/admit`, { peer: q.peer, room: h.room }), `${q.name}'s Bots joined`),
             children: "Admit"
           }
         ),
-        /* @__PURE__ */ jsx(Btn, { disabled: busy, onClick: () => act(() => api.post(`${BASE$3}/cross/admit`, { peer: q.peer, room: h.room, approve: false }), "Declined"), children: "Decline" })
+        /* @__PURE__ */ jsx(Btn, { disabled: busy, onClick: () => act(() => api.post(`${BASE$2}/cross/admit`, { peer: q.peer, room: h.room, approve: false }), "Declined"), children: "Decline" })
       ] }, q.peer)),
       h.peers.map((p) => /* @__PURE__ */ jsxs("div", { className: "tm-cross-line", "data-testid": "tm-cross-peer", children: [
         /* @__PURE__ */ jsx(Check, { size: 13 }),
@@ -548,7 +548,7 @@ function HostCard({ cross, groups, busy, act, api }) {
           {
             disabled: busy,
             "data-testid": "tm-cross-remove",
-            onClick: () => act(() => api.post(`${BASE$3}/cross/remove`, { peer: p.peer, room: h.room }), `${p.name} removed`),
+            onClick: () => act(() => api.post(`${BASE$2}/cross/remove`, { peer: p.peer, room: h.room }), `${p.name} removed`),
             children: [
               /* @__PURE__ */ jsx(UserMinus, { size: 13 }),
               "Remove"
@@ -585,7 +585,7 @@ function JoinCard({ cross, bots, busy, act, api }) {
         primary: true,
         disabled: busy || !code || !picked.length || !cross.name,
         "data-testid": "tm-cross-join-send",
-        onClick: () => act(() => api.post(`${BASE$3}/cross/join`, { code: code.trim(), bots: picked }), "Asked to join. The host owner must admit you.").then((r) => {
+        onClick: () => act(() => api.post(`${BASE$2}/cross/join`, { code: code.trim(), bots: picked }), "Asked to join. The host owner must admit you.").then((r) => {
           if (r) {
             setCode("");
             setPicked([]);
@@ -619,7 +619,7 @@ function JoinedCard({ cross, busy, act, api }) {
       ] }),
       " · ",
       /* @__PURE__ */ jsx(Badge, { variant: j.state === "joined" ? j.synced ? "ok" : "warn" : "err", children: j.state === "joined" && !j.synced ? "waiting for the host to admit" : label[j.state] }),
-      j.state === "joined" && /* @__PURE__ */ jsxs(Btn, { disabled: busy, onClick: () => act(() => api.post(`${BASE$3}/cross/rooms/${j.room}/leave`, {}), "Left the group"), children: [
+      j.state === "joined" && /* @__PURE__ */ jsxs(Btn, { disabled: busy, onClick: () => act(() => api.post(`${BASE$2}/cross/rooms/${j.room}/leave`, {}), "Left the group"), children: [
         /* @__PURE__ */ jsx(LogOut, { size: 13 }),
         "Leave"
       ] })
@@ -629,7 +629,7 @@ function JoinedCard({ cross, busy, act, api }) {
 function PendingCard({ cross, busy, act, api }) {
   if (!cross.pending.length) return null;
   const answer = (p, approve, trust) => act(
-    () => api.post(`${BASE$3}/cross/pending/${p.pending_id}/answer`, { approve, trust }),
+    () => api.post(`${BASE$2}/cross/pending/${p.pending_id}/answer`, { approve, trust }),
     approve ? "Let through" : "Declined"
   );
   return /* @__PURE__ */ jsxs("div", { className: "tm-card is-warn", "data-testid": "tm-cross-pending", children: [
@@ -701,7 +701,7 @@ function itemStages(item, meeting, nameOf = (w) => w, waiting = []) {
   }
   const needsYou = itemNeedsYou(item, meeting, waiting);
   let current = null;
-  const steps2 = STAGES.map(([key, label]) => {
+  const steps = STAGES.map(([key, label]) => {
     let state;
     if (key === "actions") state = actionsState;
     else if (done[key]) state = "done";
@@ -710,7 +710,7 @@ function itemStages(item, meeting, nameOf = (w) => w, waiting = []) {
     if (state === "current") current = key;
     return { key, label, state, note: "" };
   });
-  const cur = steps2.find((s) => s.state === "current");
+  const cur = steps.find((s) => s.state === "current");
   if (cur) {
     if (needsYou) cur.note = "Needs you";
     else if (cur.key === "actions") cur.note = `Waiting on ${[...new Set(open.map((a) => nameOf(a.owner)))].join(", ")}`;
@@ -718,7 +718,7 @@ function itemStages(item, meeting, nameOf = (w) => w, waiting = []) {
     else if (item.ballot_open) cur.note = "Voting";
     else if (cur.key === "evidence" && r1?.sealed && !r1?.revealed) cur.note = "Sealed";
   }
-  return { steps: steps2, current: cur ? cur.key : null, needsYou };
+  return { steps, current: cur ? cur.key : null, needsYou };
 }
 const ASSIGN_STATE = {
   open: "Waiting for an answer",
@@ -829,7 +829,7 @@ function clickFlips(target, selectedText = "") {
   if (selectedText) return false;
   return !target?.closest?.("a, button, input, textarea, select");
 }
-const BASE$2 = "/api/apps/team-mode";
+const BASE$1 = "/api/apps/team-mode";
 const POLL_MS = 2e3;
 const APPROX = {
   wake: { label: "wake ≤ 60 s", tip: "Approximate: a Bot lead is woken through Kiro Crew and reads its inbox when its current turn ends; an older lead chat is woken by the 60-second script cron it set up itself." },
@@ -872,7 +872,7 @@ function useTeamState() {
     busyRef.current = true;
     try {
       const since = !full && cursorRef.current ? `?since=${encodeURIComponent(cursorRef.current)}` : "";
-      const next = await api.get(`${BASE$2}/state${since}`);
+      const next = await api.get(`${BASE$1}/state${since}`);
       cursorRef.current = next?.cursor ?? null;
       setState((prev) => full ? mergeState(null, next) : mergeState(prev, next));
       setError(null);
@@ -953,10 +953,10 @@ function TeamModePage() {
           /* @__PURE__ */ jsx("span", { className: `tm-dot ${stopped ? "is-stopped" : error ? "is-off" : ""}` }),
           /* @__PURE__ */ jsx("span", { className: "tm-live-text", children: stopped ? "Stopped" : error ? "Backend unreachable" : "Running" })
         ] }),
-        stopped ? /* @__PURE__ */ jsxs("button", { className: "tm-resume", disabled: busy, onClick: () => write(() => api.post(`${BASE$2}/resume`, {}), "Resumed"), children: [
+        stopped ? /* @__PURE__ */ jsxs("button", { className: "tm-resume", disabled: busy, onClick: () => write(() => api.post(`${BASE$1}/resume`, {}), "Resumed"), children: [
           /* @__PURE__ */ jsx(Play, { size: 14 }),
           "Resume"
-        ] }) : /* @__PURE__ */ jsxs("button", { className: "tm-stop", disabled: busy || !state, onClick: () => write(() => api.post(`${BASE$2}/stop`, { reason: "owner" }), "Emergency stop is on"), children: [
+        ] }) : /* @__PURE__ */ jsxs("button", { className: "tm-stop", disabled: busy || !state, onClick: () => write(() => api.post(`${BASE$1}/stop`, { reason: "owner" }), "Emergency stop is on"), children: [
           /* @__PURE__ */ jsx(CircleStop, { size: 15 }),
           "Emergency stop"
         ] })
@@ -1070,7 +1070,7 @@ function ChatView({ state, leads, api, write, busy, focus, onNeeds }) {
             threadId: null,
             disabled: busy || state.stopped || channel.closed,
             stopped: state.stopped,
-            onSend: (body) => write(() => api.post(`${BASE$2}/messages`, body))
+            onSend: (body) => write(() => api.post(`${BASE$1}/messages`, body))
           }
         ),
         closing === channel.id && /* @__PURE__ */ jsx(
@@ -1079,7 +1079,7 @@ function ChatView({ state, leads, api, write, busy, focus, onNeeds }) {
             ch: channel,
             busy,
             onClose: () => setClosing(null),
-            onConfirm: () => write(() => api.post(`${BASE$2}/groups/${encodeURIComponent(channel.id)}/close`, {}), `#${channel.title} closed`).then((ok) => {
+            onConfirm: () => write(() => api.post(`${BASE$1}/groups/${encodeURIComponent(channel.id)}/close`, {}), `#${channel.title} closed`).then((ok) => {
               if (ok) setClosing(null);
             })
           }
@@ -1096,8 +1096,8 @@ function ChatView({ state, leads, api, write, busy, focus, onNeeds }) {
           onClose: () => setMeetingId(null),
           disabled: busy || state.stopped,
           stopped: state.stopped,
-          onSend: (body) => write(() => api.post(`${BASE$2}/messages`, body)),
-          onAdjourn: () => write(() => api.post(`${BASE$2}/meetings/${encodeURIComponent(meeting.meeting_id)}/adjourn`, { reason: "owner" }), "Meeting adjourned")
+          onSend: (body) => write(() => api.post(`${BASE$1}/messages`, body)),
+          onAdjourn: () => write(() => api.post(`${BASE$1}/meetings/${encodeURIComponent(meeting.meeting_id)}/adjourn`, { reason: "owner" }), "Meeting adjourned")
         }
       ),
       channel && threadId && /* @__PURE__ */ jsx(
@@ -1111,7 +1111,7 @@ function ChatView({ state, leads, api, write, busy, focus, onNeeds }) {
           onClose: () => setThreadId(null),
           disabled: busy || state.stopped,
           stopped: state.stopped,
-          onSend: (body) => write(() => api.post(`${BASE$2}/messages`, body))
+          onSend: (body) => write(() => api.post(`${BASE$1}/messages`, body))
         }
       ),
       /* @__PURE__ */ jsxs("aside", { className: "tm-side", "aria-label": "Leads now, room memory, secretary briefs, bar raiser and budget", children: [
@@ -2393,10 +2393,10 @@ function NeedsYouView({ state, leads, waiting, api, write, busy, onOpen }) {
         busy: busy || state.stopped,
         stopped: state.stopped,
         onOpen,
-        onAnswer: (text) => write(() => api.post(`${BASE$2}/decisions/answer`, { key: d.key, text }), "Answer sent"),
-        onSkip: () => write(() => api.post(`${BASE$2}/decisions/answer`, { key: d.key, skip: true }), "Skipped · counted as No"),
+        onAnswer: (text) => write(() => api.post(`${BASE$1}/decisions/answer`, { key: d.key, text }), "Answer sent"),
+        onSkip: () => write(() => api.post(`${BASE$1}/decisions/answer`, { key: d.key, skip: true }), "Skipped · counted as No"),
         onCard: (body) => write(
-          () => api.post(`${BASE$2}/decisions/answer`, { key: d.key, ...body }),
+          () => api.post(`${BASE$1}/decisions/answer`, { key: d.key, ...body }),
           body.skip ? "Skipped · counted as No" : { approve: "Approved this version", no: "Said no", change: "Change sent" }[body.decision] || "Answer sent"
         )
       },
@@ -2610,7 +2610,7 @@ function BudgetCard({ state, leads, api, write, busy }) {
         rows,
         busy,
         onClose: () => setEditing(false),
-        onSave: (body) => write(() => api.post(`${BASE$2}/limits`, body), "Limits saved").then((ok) => {
+        onSave: (body) => write(() => api.post(`${BASE$1}/limits`, body), "Limits saved").then((ok) => {
           if (ok) setEditing(false);
         })
       }
@@ -2694,7 +2694,7 @@ function ModelsCard({ state, api, write, busy }) {
         cfg,
         busy,
         onClose: () => setEditing(false),
-        onSave: (body) => write(() => api.post(`${BASE$2}/models`, body), "Models saved").then((ok) => {
+        onSave: (body) => write(() => api.post(`${BASE$1}/models`, body), "Models saved").then((ok) => {
           if (ok) setEditing(false);
         })
       }
@@ -2743,7 +2743,7 @@ function AddBotsCard({ bots, botsError, leads, api, write, busy, reload }) {
     setErr("");
     return write(async () => {
       try {
-        await api.post(`${BASE$2}/leads`, addBody(b));
+        await api.post(`${BASE$1}/leads`, addBody(b));
       } catch (e) {
         const msg = addBotError(e);
         setErr(`${b.name}: ${msg}`);
@@ -3058,7 +3058,7 @@ function MembersView({ state, leads, api, write, busy }) {
   const [view, setView] = useState("tree");
   const notify = useNotify();
   const openGroup = (t) => write(async () => {
-    const r = await api.post(`${BASE$2}/groups`, { title: t, members: picked, managers: mgr ? [mgr] : [] });
+    const r = await api.post(`${BASE$1}/groups`, { title: t, members: picked, managers: mgr ? [mgr] : [] });
     notify?.(r?.reused?.length ? `#${t} already exists with these members. Reused it.` : `Created #${t}. Nobody is woken until the first message.`, { type: "success" });
   });
   return /* @__PURE__ */ jsxs("div", { className: "tm-page", children: [
@@ -3208,7 +3208,7 @@ function RemoveLeadDialog({ lead, api, write, busy, onClose }) {
   const [err, setErr] = useState("");
   useEffect(() => {
     let live = true;
-    api.get(`${BASE$2}/leads/${encodeURIComponent(lead.lead_id)}/impact`).then((r) => {
+    api.get(`${BASE$1}/leads/${encodeURIComponent(lead.lead_id)}/impact`).then((r) => {
       if (live) setImp(r);
     }, (e) => {
       if (live) setErr(errText(e));
@@ -3337,209 +3337,6 @@ function LedgerView({ state }) {
     shown.length === 0 && /* @__PURE__ */ jsx("div", { className: "tm-empty", children: "No rows." })
   ] }) });
 }
-function memoModel(memo) {
-  const m = memo || {};
-  const dont = m.dont || [];
-  const decided = m.decided || [];
-  const pending = m.pending || [];
-  return {
-    dont,
-    decided,
-    pending,
-    editable: !!m.editable,
-    empty: !dont.length && !decided.length && !pending.length,
-    max: m.max_chars || 200,
-    // the Don't part has a fixed share of each wake, so it can always be sent whole
-    dontFull: (m.dont_used || 0) >= (m.dont_tokens || Infinity)
-  };
-}
-function suggestedBy(p, room) {
-  const bot = (room?.bots || []).find((b) => b.lead_id === p.by);
-  const name2 = bot?.name || p.by_name || "A Bot";
-  const owner = bot?.owner ? `${bot.owner.charAt(0).toUpperCase()}${bot.owner.slice(1)}'s Bot` : "Bot";
-  const via = p.source === "secretary" ? "'s secretary" : "";
-  return `${name2}${via} (${owner}${p.outside ? ", another owner" : ""})`;
-}
-function memoBody(action, arg = {}) {
-  if (action === "confirm" || action === "dismiss") return { action, proposal_id: arg.proposal_id };
-  if (action === "remove") return { action, item_id: arg.item_id };
-  if (action === "add") return { action, section: arg.section === "dont" ? "dont" : "decided", text: String(arg.text || "").trim() };
-  throw new Error(`unknown memo action: ${action}`);
-}
-function reasonOf(err) {
-  try {
-    const r = JSON.parse(err?.body || "").reason;
-    if (r) return r;
-  } catch {
-  }
-  return (String(err?.body || err?.message || "").match(/"reason"\s*:\s*"([a-z_]+)"/) || [])[1] || "";
-}
-function memoError(reason) {
-  return {
-    dont_full: "Don't is full. Remove a line first.",
-    text_too_long: "Keep it to one short line.",
-    already_there: "That line is already pinned.",
-    not_your_room: "Only the person who made this room can change the memo.",
-    no_such_suggestion: "That suggestion is gone."
-  }[reason] || "";
-}
-const BASE$1 = "/api/apps/team-mode";
-const CSS$1 = `
-.tmm { margin: 8px 0 4px; border: 1px solid var(--border); border-radius: var(--radius-md, 8px); padding: 8px 12px; background: var(--surface-subtle, transparent); font-size: 13px; }
-.tmm-head { display: flex; align-items: center; gap: 6px; font-weight: 600; }
-.tmm-head .tm-spacer { flex: 1; }
-.tmm-part { margin-top: 6px; }
-.tmm-part-title { font-size: 12px; font-weight: 600; color: var(--muted); text-transform: none; margin-bottom: 2px; }
-.tmm-part.is-dont .tmm-part-title { color: var(--warn-text, var(--warn)); }
-.tmm-line { display: flex; align-items: flex-start; gap: 6px; line-height: 1.4; padding: 1px 0; }
-.tmm-line > span { flex: 1; }
-.tmm-x { background: none; border: 0; padding: 2px; color: var(--muted); cursor: pointer; border-radius: 4px; }
-.tmm-x:hover { color: var(--fg); background: var(--hover, rgba(127,127,127,.12)); }
-.tmm-sugg { margin-top: 8px; border-top: 1px dashed var(--border); padding-top: 6px; }
-.tmm-sugg-line { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding: 3px 0; }
-.tmm-sugg-line > .tmm-sugg-text { flex: 1; min-width: 160px; }
-.tmm-tag { font-size: 11px; padding: 0 6px; border-radius: 999px; border: 1px solid var(--border); color: var(--muted); }
-.tmm-tag.is-dont { color: var(--warn-text, var(--warn)); border-color: color-mix(in srgb, var(--warn) 45%, transparent); }
-.tmm-by { font-size: 12px; color: var(--muted); }
-.tmm-add { display: flex; gap: 6px; align-items: center; margin-top: 8px; flex-wrap: wrap; }
-.tmm-add select { font: inherit; padding: 4px 6px; border-radius: 6px; border: 1px solid var(--border); background: transparent; color: inherit; }
-.tmm-add > div:nth-child(2) { flex: 1; min-width: 180px; }
-.tmm-hint { color: var(--muted); font-size: 12px; }
-`;
-function Line({ it, editable, busy, onRemove }) {
-  return /* @__PURE__ */ jsxs("div", { className: "tmm-line", "data-testid": "tmm-line", children: [
-    /* @__PURE__ */ jsx("span", { children: it.withheld ? `(withheld: ${it.withheld})` : it.text }),
-    editable && /* @__PURE__ */ jsx(
-      "button",
-      {
-        type: "button",
-        className: "tmm-x",
-        "aria-label": `Remove: ${it.text}`,
-        disabled: busy,
-        onClick: () => onRemove(it),
-        children: /* @__PURE__ */ jsx(X, { size: 13 })
-      }
-    )
-  ] });
-}
-function RoomMemo({ room, act, api, busy }) {
-  const m = memoModel(room?.memo);
-  const [adding, setAdding] = useState(false);
-  const [section, setSection] = useState("dont");
-  const [text, setText] = useState("");
-  const [err, setErr] = useState("");
-  if (!room?.memo) return null;
-  const send = (action, arg, ok) => act(async () => {
-    setErr("");
-    try {
-      return await api.post(`${BASE$1}/simple/rooms/${room.id}/memo`, memoBody(action, arg));
-    } catch (e) {
-      setErr(memoError(reasonOf(e)));
-      throw e;
-    }
-  }, ok);
-  const add = async () => {
-    if (await send("add", { section, text }, "Pinned")) {
-      setText("");
-      setAdding(false);
-    }
-  };
-  const host = room.host_name ? `${room.host_name.charAt(0).toUpperCase()}${room.host_name.slice(1)}` : "the room maker";
-  return /* @__PURE__ */ jsxs("section", { className: "tmm", "data-testid": "tmm", "aria-label": "Room memo", children: [
-    /* @__PURE__ */ jsx("style", { children: CSS$1 }),
-    /* @__PURE__ */ jsxs("div", { className: "tmm-head", children: [
-      /* @__PURE__ */ jsx(Pin, { size: 14 }),
-      " Room memo",
-      /* @__PURE__ */ jsx("span", { className: "tm-spacer" }),
-      m.editable && !adding && /* @__PURE__ */ jsxs(Btn, { onClick: () => setAdding(true), "data-testid": "tmm-add-open", children: [
-        /* @__PURE__ */ jsx(Plus, { size: 13 }),
-        "Pin a line"
-      ] })
-    ] }),
-    m.empty && !adding && /* @__PURE__ */ jsx("div", { className: "tmm-hint", children: "Nothing pinned yet. Bots read this on every wake." }),
-    m.dont.length > 0 && /* @__PURE__ */ jsxs("div", { className: "tmm-part is-dont", "data-testid": "tmm-dont", children: [
-      /* @__PURE__ */ jsx("div", { className: "tmm-part-title", children: "Don't" }),
-      m.dont.map((it) => /* @__PURE__ */ jsx(
-        Line,
-        {
-          it,
-          editable: m.editable,
-          busy,
-          onRemove: (x) => send("remove", x, "Removed")
-        },
-        it.item_id
-      ))
-    ] }),
-    m.decided.length > 0 && /* @__PURE__ */ jsxs("div", { className: "tmm-part", "data-testid": "tmm-decided", children: [
-      /* @__PURE__ */ jsx("div", { className: "tmm-part-title", children: "Decided" }),
-      m.decided.map((it) => /* @__PURE__ */ jsx(
-        Line,
-        {
-          it,
-          editable: m.editable,
-          busy,
-          onRemove: (x) => send("remove", x, "Removed")
-        },
-        it.item_id
-      ))
-    ] }),
-    m.pending.length > 0 && /* @__PURE__ */ jsxs("div", { className: "tmm-sugg", "data-testid": "tmm-suggestions", children: [
-      /* @__PURE__ */ jsx("div", { className: "tmm-part-title", children: m.editable ? "Suggested. Nothing counts until you confirm." : `Suggested. Waiting for ${host} to confirm.` }),
-      m.pending.map((p) => /* @__PURE__ */ jsxs("div", { className: "tmm-sugg-line", "data-testid": "tmm-suggestion", children: [
-        /* @__PURE__ */ jsx("span", { className: `tmm-tag${p.section === "dont" ? " is-dont" : ""}`, children: p.section === "dont" ? "Don't" : "Decided" }),
-        /* @__PURE__ */ jsxs("span", { className: "tmm-sugg-text", children: [
-          p.text,
-          " ",
-          /* @__PURE__ */ jsxs("span", { className: "tmm-by", children: [
-            "by ",
-            suggestedBy(p, room)
-          ] })
-        ] }),
-        m.editable && /* @__PURE__ */ jsxs(Fragment, { children: [
-          /* @__PURE__ */ jsxs(
-            Btn,
-            {
-              primary: true,
-              disabled: busy || p.section === "dont" && m.dontFull,
-              "data-testid": "tmm-confirm",
-              onClick: () => send("confirm", p, "Pinned"),
-              children: [
-                /* @__PURE__ */ jsx(Check, { size: 13 }),
-                "Confirm"
-              ]
-            }
-          ),
-          /* @__PURE__ */ jsx(Btn, { disabled: busy, "data-testid": "tmm-dismiss", onClick: () => send("dismiss", p, "Dismissed"), children: "Dismiss" })
-        ] })
-      ] }, p.proposal_id))
-    ] }),
-    adding && /* @__PURE__ */ jsxs("div", { className: "tmm-add", "data-testid": "tmm-add", children: [
-      /* @__PURE__ */ jsxs("select", { "aria-label": "Part", value: section, onChange: (e) => setSection(e.target.value), children: [
-        /* @__PURE__ */ jsx("option", { value: "dont", children: "Don't" }),
-        /* @__PURE__ */ jsx("option", { value: "decided", children: "Decided" })
-      ] }),
-      /* @__PURE__ */ jsx(
-        Input,
-        {
-          value: text,
-          maxLength: m.max,
-          placeholder: section === "dont" ? "e.g. Do not use Slack" : "e.g. Ship on Tuesday",
-          "aria-label": "Memo line",
-          onChange: (e) => setText(e.target.value),
-          onKeyDown: (e) => {
-            if (e.key === "Enter" && text.trim()) add();
-          }
-        }
-      ),
-      /* @__PURE__ */ jsx(Btn, { primary: true, disabled: busy || !text.trim() || section === "dont" && m.dontFull, onClick: add, "data-testid": "tmm-add-save", children: "Pin" }),
-      /* @__PURE__ */ jsx(Btn, { onClick: () => {
-        setAdding(false);
-        setText("");
-      }, children: "Cancel" })
-    ] }),
-    err ? /* @__PURE__ */ jsx("div", { className: "tmm-hint", role: "status", children: err }) : m.editable && m.dontFull && /* @__PURE__ */ jsx("div", { className: "tmm-hint", children: memoError("dont_full") })
-  ] });
-}
 const OWNER = "owner";
 function speaker(by, room, leads, people) {
   if (by === OWNER) {
@@ -3574,18 +3371,6 @@ function isWarnNote(text) {
 function isBarRaiser(text) {
   return /^Bar raiser:/.test(text || "");
 }
-function notWokenLine(n, clock) {
-  return `Not woken: ${n.why}${clock ? ` · ${clock}` : ""}`;
-}
-function steps(room) {
-  const bots = (room?.bots || []).some((b) => b.mine);
-  const done = room?.mode === "local" ? [true, bots] : [true, (room?.invited || []).length > 0, bots];
-  return { done, next: done.indexOf(false), all: done.every(Boolean) };
-}
-const MODE_WORDS = {
-  local: { label: "On this computer", hint: "Only you and your Bots. Nothing goes to Kiro Space." },
-  shared: { label: "Shared · Kiro Space", hint: "Other people can join. The room and its files live in a private Kiro Space document." }
-};
 const WORDS = {
   need_name: "Type your name first.",
   need_title: "Give the room a name.",
@@ -3633,17 +3418,6 @@ function liveLines(bots) {
     else if (s === "woken") out.push({ id: b.lead_id, text: `${b.name} is waking up…` });
   }
   return out;
-}
-function sleepLines(bots, serverNow) {
-  const out = [];
-  for (const b of bots || []) {
-    for (const n of b.not_woken || []) out.push({ ts: n.ts, key: `${b.lead_id}-${n.ts}`, text: `${b.name} was not woken: ${n.why}` });
-    if (!b.mine && b.now?.state === "skipped") {
-      const ts = b.now.since || serverNow || 0;
-      out.push({ ts, key: `${b.lead_id}-r`, text: `${b.name} was not woken: ${b.now.why || "nothing new for it"}` });
-    }
-  }
-  return out.sort((a, b) => a.ts - b.ts);
 }
 const TASK = {
   open: ["Waiting", ""],
@@ -3776,24 +3550,6 @@ function roomMentions(text, bots, leads) {
   }
   return out;
 }
-function shortTokens(n) {
-  const v = Number(n) || 0;
-  if (v >= 1e6) return `${(v / 1e6).toFixed(v >= 1e7 ? 0 : 1).replace(/\.0$/, "")}M`;
-  if (v >= 1e3) return `${Math.round(v / 1e3)}k`;
-  return String(v);
-}
-function roomBar(room, budget, gateway) {
-  const p = room?.people?.length || 0;
-  const b = room?.bots?.length || 0;
-  const parts = [`${p} ${p === 1 ? "person" : "people"}`, `${b} ${b === 1 ? "Bot" : "Bots"}`];
-  if (gateway?.stopped) parts.push("Budget used up for every room");
-  else if (budget?.spent) parts.push(`${shortTokens(budget.used)} tokens used · budget used up`);
-  else if (budget) parts.push(`${shortTokens(budget.used)} of ${shortTokens(budget.cap)} tokens used`);
-  return parts;
-}
-function budgetOut(budget, gateway) {
-  return !!(gateway?.stopped || budget?.spent);
-}
 const SAFE = /^https?:\/\//i;
 function Inline({ text, names }) {
   return createElement(Fragment$1, null, ...inline(text, names).map((p, i) => {
@@ -3846,11 +3602,6 @@ function sendError(err, explain) {
   if (!reason && !err?.status) return "Could not reach Team Mode. Check your connection, then press Enter to try again.";
   return (explain ? explain(err) : "") || "It was not sent. Try again.";
 }
-function dividerSeq(messages, lastSeen, isMine) {
-  if (lastSeen == null) return null;
-  const first = (messages || []).find((m) => m.seq > lastSeen && !isMine(m));
-  return first ? first.seq : null;
-}
 function atBottom(el, slack = 80) {
   return !!el && el.scrollHeight - el.scrollTop - el.clientHeight <= slack;
 }
@@ -3883,6 +3634,34 @@ function moveIndex(i, n, key) {
   if (key === "ArrowDown") return (i + 1) % n;
   if (key === "ArrowUp") return (i - 1 + n) % n;
   return i;
+}
+function threadOf(folded, rootSeq) {
+  return folded?.threads?.get?.(`T-${rootSeq}`) || null;
+}
+function progressRows(folded, nameOf) {
+  const { cards } = taskCards(folded);
+  const out = [];
+  for (const [seq, rows] of cards) {
+    const m = folded.bySeq.get(seq);
+    if (!m) continue;
+    const th = threadOf(folded, seq);
+    for (const r of rows) {
+      const updated = Math.max(m.ts, r.take?.ts || 0, r.result?.ts || 0, th?.last_ts || 0);
+      out.push({
+        id: r.assignment_id,
+        root: seq,
+        from: nameOf(r.from || m.by),
+        to: nameOf(r.to),
+        ask: summary(m.text, 60).text,
+        state: r.state,
+        label: r.label,
+        tone: r.tone,
+        updated,
+        result: !!r.result
+      });
+    }
+  }
+  return out.sort((a, b) => a.updated - b.updated);
 }
 const ART = /^art_[0-9a-f]{32}$/;
 const DEFAULT_WEB = "https://space.kiro.aws.dev";
@@ -3978,7 +3757,6 @@ function FileCard({ files, web, mine = true }) {
   ] });
 }
 const BASE = "/api/apps/team-mode";
-const DOC = "https://space.kiro.aws.dev/artifact/";
 function useSimple(api) {
   const [v, setV] = useState(null);
   const [error, setError] = useState("");
@@ -4013,7 +3791,7 @@ function Rooms({ v, api, reload }) {
   const { state, poll } = useTeamState();
   const { bots } = useBots(api);
   const [current, setCurrent] = useState(null);
-  const [making, setMaking] = useState(false);
+  const [pane, setPane] = useState("room");
   const [busy, setBusy] = useState(false);
   const rooms = v.rooms.filter((r) => r.state !== "left" && r.state !== "closed");
   const room = rooms.find((r) => r.id === current) || null;
@@ -4036,237 +3814,76 @@ function Rooms({ v, api, reload }) {
     }
   }, [notify, reload, poll]);
   const leads = useMemo(() => leadIndex(state), [state]);
-  const [hidden, setHidden] = useState([]);
-  const hide = (id) => {
-    setHidden((h) => [...h, id]);
-    act(() => api.post(`${BASE}/simple/invites/${encodeURIComponent(id)}/hide`, {}));
-  };
-  const invites = v.invites.filter((i) => !hidden.includes(i.invite));
-  const blank = rooms.length === 0 && invites.length === 0;
+  const show = rooms.length === 0 && pane === "room" ? "none" : pane;
   return /* @__PURE__ */ jsxs("div", { className: "tms-body", children: [
     /* @__PURE__ */ jsxs("nav", { className: "tms-rail", "aria-label": "Rooms", children: [
       /* @__PURE__ */ jsx("div", { className: "tms-brand", children: "Team Mode" }),
-      invites.map((inv) => /* @__PURE__ */ jsx(
-        InviteCard,
-        {
-          inv,
-          v,
-          bots,
-          api,
-          act,
-          busy,
-          onJoined: () => setCurrent(inv.room),
-          onHide: () => hide(inv.invite)
-        },
-        inv.room
-      )),
-      rooms.length > 0 && /* @__PURE__ */ jsx("div", { className: "tms-sec", children: "Rooms" }),
-      rooms.map((r) => /* @__PURE__ */ jsxs("button", { className: "tms-room", "aria-current": r.id === current && !making, onClick: () => {
-        setCurrent(r.id);
-        setMaking(false);
-      }, children: [
-        /* @__PURE__ */ jsx("span", { className: "tms-room-name", children: r.title }),
-        /* @__PURE__ */ jsxs("span", { className: "tms-room-meta", children: [
-          r.mode === "local" ? "This computer" : "Shared",
-          " · ",
-          r.people.length,
-          " ",
-          r.people.length === 1 ? "person" : "people",
-          " · ",
-          r.bots.length,
-          " ",
-          r.bots.length === 1 ? "Bot" : "Bots"
-        ] })
-      ] }, r.id)),
-      !blank && /* @__PURE__ */ jsxs(Btn, { onClick: () => setMaking(true), "data-testid": "tms-new-room", children: [
-        /* @__PURE__ */ jsx(Plus, { size: 14 }),
-        "New room"
-      ] })
-    ] }),
-    /* @__PURE__ */ jsx("main", { className: "tms-main", children: making || blank ? /* @__PURE__ */ jsx(MakeRoom, { v, busy, act, api, onMade: (id) => {
-      setCurrent(id);
-      setMaking(false);
-    } }) : room ? /* @__PURE__ */ jsx(RoomView, { room, v, state, leads, bots, api, act, busy, poll }, room.id) : /* @__PURE__ */ jsx("div", { className: "tm-empty", children: rooms.length ? "Pick a room." : "Press Join to enter the room." }) })
-  ] });
-}
-function StepNum({ n, done }) {
-  return /* @__PURE__ */ jsx("span", { className: `tms-num ${done ? "is-done" : ""}`, "aria-hidden": "true", children: done ? /* @__PURE__ */ jsx(Check, { size: 16 }) : n });
-}
-function Welcome() {
-  return /* @__PURE__ */ jsxs("div", { className: "tms-welcome", "data-testid": "tms-welcome", children: [
-    /* @__PURE__ */ jsx("div", { className: "tms-welcome-title", children: "Team Mode: a chat room for you and your Bots" }),
-    /* @__PURE__ */ jsxs("div", { className: "tms-hint", children: [
-      "Make a room, add a few of your Bots, then type ",
-      /* @__PURE__ */ jsx("b", { children: "@" }),
-      " and a Bot's name to give it work. It answers in the room with a result. Bots can hand work to each other too."
-    ] })
-  ] });
-}
-function ModePick({ mode, setMode, ksReady }) {
-  const opt = (id, icon, words) => /* @__PURE__ */ jsxs(
-    "button",
-    {
-      type: "button",
-      role: "radio",
-      "aria-checked": mode === id,
-      className: `tms-mode ${mode === id ? "is-on" : ""}`,
-      disabled: id === "shared" && !ksReady,
-      onClick: () => setMode(id),
-      "data-testid": `tms-mode-${id}`,
-      children: [
-        /* @__PURE__ */ jsxs("span", { className: "tms-mode-head", children: [
-          icon,
-          /* @__PURE__ */ jsx("b", { children: words.label }),
-          mode === id && /* @__PURE__ */ jsx(Check, { size: 14 })
+      /* @__PURE__ */ jsxs("div", { className: "tms-rail-acts", children: [
+        /* @__PURE__ */ jsxs(Btn, { primary: true, onClick: () => setPane("new"), "data-testid": "tms-new-room", children: [
+          /* @__PURE__ */ jsx(Plus, { size: 14 }),
+          "New room"
         ] }),
-        /* @__PURE__ */ jsx("span", { className: "tms-hint", children: words.hint }),
-        id === "shared" && !ksReady && /* @__PURE__ */ jsx("span", { className: "tms-hint is-warn", children: "Needs the Kiro Space app, signed in, with its command-line tool." })
-      ]
-    }
-  );
-  return /* @__PURE__ */ jsxs("div", { className: "tms-modes", role: "radiogroup", "aria-label": "Where the room lives", children: [
-    opt("local", /* @__PURE__ */ jsx(Monitor, { size: 16 }), MODE_WORDS.local),
-    opt("shared", /* @__PURE__ */ jsx(Cloud, { size: 16 }), MODE_WORDS.shared)
-  ] });
-}
-function MakeRoom({ v, busy, act, api, onMade }) {
-  const [title, setTitle] = useState("");
-  const [name2, setName] = useState(v.name || v.ks_user || "");
-  const [mode, setMode] = useState("local");
-  const go = async () => {
-    const r = await act(() => api.post(`${BASE}/simple/rooms`, { title: title.trim(), mode, ...v.name ? {} : { name: name2.trim() } }), "Room made");
-    if (r?.room) onMade(r.room);
-  };
-  const shared = mode === "shared";
-  return /* @__PURE__ */ jsxs("div", { className: "tms-steps", "data-testid": "tms-make-room", children: [
-    !v.rooms.length && /* @__PURE__ */ jsx(Welcome, {}),
-    /* @__PURE__ */ jsxs("div", { className: "tms-step is-now", children: [
-      /* @__PURE__ */ jsx(StepNum, { n: 1 }),
-      /* @__PURE__ */ jsxs("div", { className: "tms-step-body", children: [
-        /* @__PURE__ */ jsx("div", { className: "tms-step-say", children: "Name your chat room." }),
-        !v.name && /* @__PURE__ */ jsxs("label", { className: "tms-field", children: [
-          /* @__PURE__ */ jsx("span", { children: "Your name (people and Bots see it)" }),
-          /* @__PURE__ */ jsx(Input, { value: name2, onChange: (e) => setName(e.target.value), placeholder: "alice", "data-testid": "tms-your-name" })
-        ] }),
-        /* @__PURE__ */ jsxs("label", { className: "tms-field", children: [
-          /* @__PURE__ */ jsx("span", { children: "Room name" }),
-          /* @__PURE__ */ jsx(
-            Input,
-            {
-              value: title,
-              onChange: (e) => setTitle(e.target.value),
-              placeholder: "Bake sale",
-              "data-testid": "tms-room-name",
-              onKeyDown: (e) => {
-                if (e.key === "Enter" && title.trim()) go();
-              }
-            }
-          )
-        ] }),
-        /* @__PURE__ */ jsxs("div", { className: "tms-field", children: [
-          /* @__PURE__ */ jsx("span", { children: "Who is in it" }),
-          /* @__PURE__ */ jsx(ModePick, { mode, setMode, ksReady: v.ks_ready })
-        ] }),
-        /* @__PURE__ */ jsx(Btn, { primary: true, className: "tms-big", disabled: busy || !title.trim() || !v.name && !name2.trim(), onClick: go, "data-testid": "tms-make", children: "Make room" })
-      ] })
-    ] }),
-    shared && /* @__PURE__ */ jsxs("div", { className: "tms-step", children: [
-      /* @__PURE__ */ jsx(StepNum, { n: 2 }),
-      /* @__PURE__ */ jsx("div", { className: "tms-step-body", children: /* @__PURE__ */ jsx("div", { className: "tms-step-say is-later", children: "Invite a person." }) })
-    ] }),
-    /* @__PURE__ */ jsxs("div", { className: "tms-step", children: [
-      /* @__PURE__ */ jsx(StepNum, { n: shared ? 3 : 2 }),
-      /* @__PURE__ */ jsx("div", { className: "tms-step-body", children: /* @__PURE__ */ jsx("div", { className: "tms-step-say is-later", children: "Pick your Bots." }) })
-    ] })
-  ] });
-}
-function ShareFirst({ ksReady, onAgree }) {
-  return /* @__PURE__ */ jsxs("div", { className: "tms-share-first", "data-testid": "tms-share-first", children: [
-    /* @__PURE__ */ jsx("div", { className: "tms-step-say", children: "Want another person in this room?" }),
-    /* @__PURE__ */ jsxs("div", { className: "tms-hint", children: [
-      "Inviting someone makes this room ",
-      /* @__PURE__ */ jsx("b", { children: "shared" }),
-      ". Everything in it, earlier messages included, goes into a private Kiro Space document that you then share with them. Their Bots can join too. This cannot be turned back into a room on this computer."
-    ] }),
-    ksReady ? /* @__PURE__ */ jsxs(Btn, { onClick: onAgree, "data-testid": "tms-share-agree", children: [
-      /* @__PURE__ */ jsx(Cloud, { size: 14 }),
-      "Share this room and invite"
-    ] }) : /* @__PURE__ */ jsx("div", { className: "tms-hint is-warn", children: "To share a room, install the Kiro Space app, sign in and install its command-line tool." })
-  ] });
-}
-function InviteStep({ room, busy, act, api, done, now, ksReady }) {
-  const [person, setPerson] = useState("");
-  const [share, setShare] = useState(null);
-  const [agreed, setAgreed] = useState(false);
-  const local = room.mode === "local";
-  const go = async () => {
-    const who = person.trim();
-    const r = await act(() => api.post(`${BASE}/simple/rooms/${room.id}/invite`, { person: who, ...local ? { share: true } : {} }), `${who} is invited`);
-    if (r) {
-      setPerson("");
-      setShare(r.share_needed ? who : null);
-      setAgreed(false);
-    }
-  };
-  if (local && !agreed) return /* @__PURE__ */ jsx(ShareFirst, { ksReady, onAgree: () => setAgreed(true) });
-  return /* @__PURE__ */ jsxs("div", { className: `tms-step ${now ? "is-now" : ""}`, "data-testid": "tms-step-invite", children: [
-    /* @__PURE__ */ jsx(StepNum, { n: 2, done: done && !share }),
-    /* @__PURE__ */ jsxs("div", { className: "tms-step-body", children: [
-      /* @__PURE__ */ jsx("div", { className: "tms-step-say", children: "Invite a person by their alias." }),
-      local && /* @__PURE__ */ jsx("div", { className: "tms-hint", children: "This room becomes shared when you press Invite." }),
-      share ? /* @__PURE__ */ jsxs(Fragment, { children: [
-        /* @__PURE__ */ jsxs("div", { className: "tms-hint", "data-testid": "tms-share-hint", children: [
-          "In Kiro Space, press Share and add ",
-          share,
-          "."
-        ] }),
-        /* @__PURE__ */ jsxs(
-          "a",
-          {
-            className: "tms-big tms-link-btn",
-            href: `${DOC}${room.doc}`,
-            target: "_blank",
-            rel: "noreferrer",
-            onClick: () => setShare(null),
-            "data-testid": "tms-open-ks",
-            children: [
-              /* @__PURE__ */ jsx(ExternalLink, { size: 16 }),
-              "Open Kiro Space"
-            ]
-          }
-        )
-      ] }) : /* @__PURE__ */ jsxs("div", { className: "tms-row", children: [
-        /* @__PURE__ */ jsx(
-          Input,
-          {
-            value: person,
-            onChange: (e) => setPerson(e.target.value),
-            placeholder: "bob",
-            "data-testid": "tms-invite-who",
-            onKeyDown: (e) => {
-              if (e.key === "Enter" && person.trim()) go();
-            }
-          }
-        ),
-        /* @__PURE__ */ jsxs(Btn, { primary: true, className: "tms-big", disabled: busy || !person.trim(), onClick: go, "data-testid": "tms-invite", children: [
-          /* @__PURE__ */ jsx(UserPlus, { size: 16 }),
-          "Invite"
+        /* @__PURE__ */ jsxs(Btn, { onClick: () => setPane("join"), "data-testid": "tms-join-room", children: [
+          /* @__PURE__ */ jsx(LogIn, { size: 14 }),
+          "Join room"
         ] })
       ] }),
-      room.invited.length > 0 && /* @__PURE__ */ jsx("div", { className: "tms-invited", children: room.invited.map((i) => /* @__PURE__ */ jsxs("span", { className: "tms-pill", children: [
-        i.person,
-        " · ",
-        i.joined ? "joined" : "invited"
-      ] }, i.person)) })
+      v.stopped && /* @__PURE__ */ jsx("div", { className: "tms-hint is-warn", "data-testid": "tms-stopped", children: "All Bots are stopped." }),
+      rooms.map((r) => /* @__PURE__ */ jsxs(
+        "button",
+        {
+          className: "tms-room",
+          "aria-current": r.id === current && pane === "room",
+          onClick: () => {
+            setCurrent(r.id);
+            setPane("room");
+          },
+          "data-testid": "tms-room-row",
+          children: [
+            /* @__PURE__ */ jsx("span", { className: "tms-room-name", children: r.title }),
+            /* @__PURE__ */ jsxs("span", { className: "tms-room-meta", children: [
+              r.code || "no code",
+              " · ",
+              r.bots.length,
+              " ",
+              r.bots.length === 1 ? "Bot" : "Bots"
+            ] })
+          ]
+        },
+        r.id
+      ))
+    ] }),
+    /* @__PURE__ */ jsx("main", { className: "tms-main", children: show === "new" ? /* @__PURE__ */ jsx(NewRoom, { bots, busy, act, api, onMade: (id) => {
+      setCurrent(id);
+      setPane("room");
+    } }) : show === "join" ? /* @__PURE__ */ jsx(JoinRoom, { bots, busy, act, api, onJoined: (id) => {
+      if (id) setCurrent(id);
+      setPane("room");
+    } }) : show === "none" ? /* @__PURE__ */ jsx(Welcome, {}) : room ? /* @__PURE__ */ jsx(RoomView, { room, v, state, leads, bots, api, act, busy, poll }, room.id) : /* @__PURE__ */ jsx("div", { className: "tm-empty", children: "Pick a room." }) })
+  ] });
+}
+function Welcome() {
+  return /* @__PURE__ */ jsxs("div", { className: "tms-steps", "data-testid": "tms-welcome", children: [
+    /* @__PURE__ */ jsx("h2", { className: "tms-h", children: "Your Bots and a friend's Bots, in one room" }),
+    /* @__PURE__ */ jsxs("ol", { className: "tms-how", children: [
+      /* @__PURE__ */ jsxs("li", { children: [
+        /* @__PURE__ */ jsx("b", { children: "New room" }),
+        ": name your friend's alias and pick your Bot. You get a room code."
+      ] }),
+      /* @__PURE__ */ jsx("li", { children: "Share the room with your friend once in Kiro Files, then send them the code." }),
+      /* @__PURE__ */ jsxs("li", { children: [
+        "They tell their Bot: ",
+        /* @__PURE__ */ jsx("i", { children: "join K7Q-29M" }),
+        ". Now the Bots can @ each other here."
+      ] })
     ] })
   ] });
 }
-function BotPicker({ bots, picked, setPicked, inRoom }) {
+function BotPicker({ bots, picked, setPicked }) {
   const navigate = useNavigate();
-  const mine = (bots || []).filter((b) => !inRoom?.has(b.bot));
   if (bots === null || bots === void 0) return /* @__PURE__ */ jsx("div", { className: "tms-hint", children: "Looking for your Bots…" });
-  if (!mine.length) {
-    return bots.length ? /* @__PURE__ */ jsx("div", { className: "tms-hint", children: "All your Bots are here." }) : /* @__PURE__ */ jsxs("div", { className: "tms-row", children: [
+  if (!bots.length) {
+    return /* @__PURE__ */ jsxs("div", { className: "tms-row", children: [
       /* @__PURE__ */ jsx("span", { className: "tms-hint", children: "You have no Bots yet." }),
       /* @__PURE__ */ jsxs(Btn, { onClick: () => navigate("/members"), children: [
         /* @__PURE__ */ jsx(Bot, { size: 14 }),
@@ -4275,9 +3892,9 @@ function BotPicker({ bots, picked, setPicked, inRoom }) {
     ] });
   }
   return /* @__PURE__ */ jsxs(Fragment, { children: [
-    mine.some((b) => !b.slot_key) && /* @__PURE__ */ jsx("div", { className: "tms-hint", "data-testid": "tms-open-once", children: "A grey Bot has never been opened. Open its chat once, then come back." }),
-    /* @__PURE__ */ jsx("div", { className: "tms-tiles", children: mine.map((b) => {
-      const on = picked.includes(b.bot);
+    bots.some((b) => !b.slot_key) && /* @__PURE__ */ jsx("div", { className: "tms-hint", "data-testid": "tms-open-once", children: "A grey Bot has never been opened. Open its chat once, then come back." }),
+    /* @__PURE__ */ jsx("div", { className: "tms-tiles", children: bots.map((b) => {
+      const on = picked === b.bot;
       return /* @__PURE__ */ jsxs(
         "button",
         {
@@ -4287,7 +3904,7 @@ function BotPicker({ bots, picked, setPicked, inRoom }) {
           disabled: !b.slot_key,
           title: b.slot_key ? "" : "Open this Bot once first.",
           "data-testid": "tms-bot-tile",
-          onClick: () => setPicked((p) => on ? p.filter((x) => x !== b.bot) : [...p, b.bot]),
+          onClick: () => setPicked(on ? "" : b.bot),
           children: [
             /* @__PURE__ */ jsx("span", { className: "tms-av is-bot", children: /* @__PURE__ */ jsx(Bot, { size: 18 }) }),
             /* @__PURE__ */ jsx("span", { children: b.name }),
@@ -4332,60 +3949,63 @@ function ToolsHint() {
     /* @__PURE__ */ jsx("div", { children: /* @__PURE__ */ jsx(Btn, { onClick: () => navigate("/apps/detail/team-mode"), children: "Open the app page" }) })
   ] });
 }
-function BotsStep({ room, bots, busy, act, api, done, now, n }) {
-  const [picked, setPicked] = useState([]);
+function NewRoom({ bots, busy, act, api, onMade }) {
+  const [friend, setFriend] = useState("");
+  const [title, setTitle] = useState("");
+  const [picked, setPicked] = useState("");
   const approved = useToolsApproved(api);
-  const inRoom = new Set((bots || []).filter((b) => room.bots.some((x) => x.mine && x.name === b.handle)).map((b) => b.bot));
   const go = async () => {
-    const rows = bots.filter((b) => picked.includes(b.bot));
+    const row = (bots || []).find((b) => b.bot === picked);
     const r = await act(async () => {
-      await grantTools(api, rows.map((b) => b.slug));
-      return api.post(`${BASE}/simple/rooms/${room.id}/bots`, { add: rows.map(addBody) });
-    }, "Bots added");
-    if (r) setPicked([]);
+      if (row) await grantTools(api, [row.slug]);
+      return api.post(`${BASE}/simple/code/new`, { friend: friend.trim(), title: title.trim(), bots: row ? [addBody(row)] : [] });
+    }, "Room made");
+    if (r?.room) onMade(r.room);
   };
-  return /* @__PURE__ */ jsxs("div", { className: `tms-step ${now ? "is-now" : ""}`, "data-testid": "tms-step-bots", children: [
-    /* @__PURE__ */ jsx(StepNum, { n, done }),
-    /* @__PURE__ */ jsxs("div", { className: "tms-step-body", children: [
-      /* @__PURE__ */ jsx("div", { className: "tms-step-say", children: "Pick which of your Bots join." }),
-      approved === false && /* @__PURE__ */ jsx(ToolsHint, {}),
-      /* @__PURE__ */ jsx(BotPicker, { bots, picked, setPicked, inRoom }),
-      picked.length > 0 && /* @__PURE__ */ jsxs(Btn, { primary: true, className: "tms-big", disabled: busy, onClick: go, "data-testid": "tms-add-bots", children: [
-        /* @__PURE__ */ jsx(Bot, { size: 16 }),
-        "Add Bots"
-      ] })
-    ] })
+  return /* @__PURE__ */ jsxs("div", { className: "tms-steps", "data-testid": "tms-new", children: [
+    /* @__PURE__ */ jsx("h2", { className: "tms-h", children: "New room" }),
+    /* @__PURE__ */ jsxs("label", { className: "tms-field", children: [
+      /* @__PURE__ */ jsx("span", { children: "Your friend's alias" }),
+      /* @__PURE__ */ jsx(Input, { value: friend, onChange: (e) => setFriend(e.target.value), placeholder: "zejiangg", "data-testid": "tms-friend" })
+    ] }),
+    /* @__PURE__ */ jsxs("label", { className: "tms-field", children: [
+      /* @__PURE__ */ jsx("span", { children: "Room name (optional)" }),
+      /* @__PURE__ */ jsx(Input, { value: title, onChange: (e) => setTitle(e.target.value), placeholder: "Release notes", "data-testid": "tms-title" })
+    ] }),
+    /* @__PURE__ */ jsx("div", { className: "tms-hint", children: "Your Bot in this room:" }),
+    approved === false && /* @__PURE__ */ jsx(ToolsHint, {}),
+    /* @__PURE__ */ jsx(BotPicker, { bots, picked, setPicked }),
+    /* @__PURE__ */ jsx(Btn, { primary: true, className: "tms-big", disabled: busy || !friend.trim() || !picked, onClick: go, "data-testid": "tms-make", children: "Make room" })
   ] });
 }
-function InviteCard({ inv, v, bots, api, act, busy, onJoined, onHide }) {
-  const [picked, setPicked] = useState([]);
-  const [name2, setName] = useState(v.name || v.ks_user || "");
-  useEffect(() => {
-    if (!picked.length && bots?.length) setPicked([bots.find((b) => b.slot_key)?.bot].filter(Boolean));
-  }, [bots]);
+function JoinRoom({ bots, busy, act, api, onJoined }) {
+  const [code, setCode] = useState("");
+  const [picked, setPicked] = useState("");
   const go = async () => {
-    const rows = (bots || []).filter((b) => picked.includes(b.bot));
+    const row = (bots || []).find((b) => b.bot === picked);
     const r = await act(async () => {
-      await grantTools(api, rows.map((b) => b.slug));
-      return api.post(`${BASE}/simple/rooms/${inv.room}/join`, { bots: rows.map(addBody), ...v.name ? {} : { name: name2.trim() } });
-    }, `You joined ${inv.title}`);
-    if (r) onJoined();
+      if (row) await grantTools(api, [row.slug]);
+      return api.post(`${BASE}/simple/code/join`, { code: code.trim(), bots: row ? [addBody(row)] : [] });
+    }, "Joined");
+    if (r) onJoined(r.room);
   };
-  return /* @__PURE__ */ jsxs("div", { className: "tms-invite", "data-testid": "tms-invite-card", children: [
-    /* @__PURE__ */ jsxs("div", { className: "tms-invite-say", children: [
-      /* @__PURE__ */ jsx("b", { children: cap(inv.from) }),
-      " invited you to ",
-      /* @__PURE__ */ jsx("b", { children: inv.title }),
-      ".",
-      /* @__PURE__ */ jsx("button", { className: "tms-x", style: { float: "right" }, "aria-label": "Not now", title: "Not now", onClick: onHide, children: /* @__PURE__ */ jsx(X, { size: 14 }) })
+  return /* @__PURE__ */ jsxs("div", { className: "tms-steps", "data-testid": "tms-join", children: [
+    /* @__PURE__ */ jsx("h2", { className: "tms-h", children: "Join room" }),
+    /* @__PURE__ */ jsxs("label", { className: "tms-field", children: [
+      /* @__PURE__ */ jsx("span", { children: "Room code" }),
+      /* @__PURE__ */ jsx(Input, { value: code, onChange: (e) => setCode(e.target.value), placeholder: "K7Q-29M", "data-testid": "tms-code" })
     ] }),
-    !v.name && /* @__PURE__ */ jsxs("label", { className: "tms-field", children: [
-      /* @__PURE__ */ jsx("span", { children: "Your name" }),
-      /* @__PURE__ */ jsx(Input, { value: name2, onChange: (e) => setName(e.target.value), placeholder: "bob", "data-testid": "tms-join-name" })
-    ] }),
-    /* @__PURE__ */ jsx("div", { className: "tms-hint", children: "Your Bots that come along:" }),
+    /* @__PURE__ */ jsx("div", { className: "tms-hint", children: "Your Bot that joins:" }),
     /* @__PURE__ */ jsx(BotPicker, { bots, picked, setPicked }),
-    /* @__PURE__ */ jsx(Btn, { primary: true, className: "tms-big", disabled: busy || !picked.length || !v.name && !name2.trim(), onClick: go, "data-testid": "tms-join", children: "Join" })
+    /* @__PURE__ */ jsx(Btn, { primary: true, className: "tms-big", disabled: busy || !code.trim() || !picked, onClick: go, "data-testid": "tms-join-go", children: "Join" }),
+    /* @__PURE__ */ jsxs("div", { className: "tms-hint", children: [
+      "Or tell your Bot in its chat: ",
+      /* @__PURE__ */ jsxs("i", { children: [
+        "join ",
+        code.trim() || "K7Q-29M"
+      ] }),
+      "."
+    ] })
   ] });
 }
 function Avatar({ who, now }) {
@@ -4413,16 +4033,12 @@ function Name({ who }) {
   ] });
 }
 const SEND_TIMEOUT_MS = 12e3;
-function RoomView({ room, v, state, leads, bots, api, act, busy, poll }) {
-  const s = steps(room);
-  const folded = useMemo(() => foldChannel(state?.entries?.[room.id] || []), [state, room.id]);
-  const [showSetup, setShowSetup] = useState(false);
+function useSend(api, folded, poll) {
   const [pending, setPending] = useState([]);
-  const shown = useMemo(() => visiblePending(pending, folded.messages), [pending, folded]);
   const send = useCallback(async (body, failed) => {
     const client_id = draftId(failed, body.text);
     const lastSeq = folded.messages.at(-1)?.seq || 0;
-    setPending((p) => [...rollback(p, client_id), { client_id, text: body.text, ts: Date.now() / 1e3, afterSeq: lastSeq }]);
+    setPending((p) => [...rollback(p, client_id), { client_id, text: body.text, ts: Date.now() / 1e3, afterSeq: lastSeq, thread: body.thread }]);
     const ctl = new AbortController();
     const timer = setTimeout(() => ctl.abort(), SEND_TIMEOUT_MS);
     try {
@@ -4436,59 +4052,42 @@ function RoomView({ room, v, state, leads, bots, api, act, busy, poll }) {
       clearTimeout(timer);
     }
   }, [api, folded, poll]);
-  const setup = room.host && (!s.all || showSetup);
-  const local = room.mode === "local";
-  const mw = MODE_WORDS[local ? "local" : "shared"];
+  return { pending, send };
+}
+function RoomView({ room, v, state, leads, api, act, busy, poll }) {
+  const folded = useMemo(() => foldChannel(state?.entries?.[room.id] || []), [state, room.id]);
+  const { pending, send } = useSend(api, folded, poll);
+  const shown = useMemo(() => visiblePending(pending, folded.messages), [pending, folded]);
+  const [menu, setMenu] = useState(false);
+  const [thread, setThread] = useState(null);
+  const [copied, setCopied] = useState(false);
+  const copy = () => {
+    navigator.clipboard?.writeText(room.code).then(() => {
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1500);
+    }).catch(() => {
+    });
+  };
+  const landed = (id) => folded.messages.some((m) => m.client_id === id);
+  const waiting = room.host && room.friend && !room.people.some((p) => !p.you);
   return /* @__PURE__ */ jsxs("div", { className: "tms-room-grid", children: [
     /* @__PURE__ */ jsxs("section", { className: "tms-center", children: [
       /* @__PURE__ */ jsxs("div", { className: "tms-head", children: [
-        /* @__PURE__ */ jsx("span", { className: "tms-title", children: room.title }),
-        /* @__PURE__ */ jsxs("span", { className: `tms-pill ${local ? "" : "is-ok"}`, title: mw.hint, "data-testid": "tms-mode-pill", "data-mode": room.mode, children: [
-          local ? /* @__PURE__ */ jsx(Monitor, { size: 12 }) : /* @__PURE__ */ jsx(Cloud, { size: 12 }),
-          mw.label
-        ] }),
-        !room.host && /* @__PURE__ */ jsxs("span", { className: "tms-owner", children: [
-          "made by ",
-          cap(room.host_name)
+        /* @__PURE__ */ jsxs("button", { type: "button", className: "tms-title-btn", "aria-expanded": menu, "aria-haspopup": "dialog", onClick: () => setMenu(!menu), "data-testid": "tms-room-name", children: [
+          room.title,
+          /* @__PURE__ */ jsx(ChevronDown, { size: 14 })
         ] }),
         room.state === "joining" && /* @__PURE__ */ jsx("span", { className: "tms-pill", children: "Joining…" }),
         room.state === "removed" && /* @__PURE__ */ jsx("span", { className: "tms-pill is-warn", children: "You were taken out" }),
         /* @__PURE__ */ jsx("span", { className: "tm-spacer" }),
-        room.doc && /* @__PURE__ */ jsxs("a", { className: "tms-small-link", href: `${DOC}${room.doc}`, target: "_blank", rel: "noreferrer", children: [
-          "Open in Kiro Space ",
-          /* @__PURE__ */ jsx(ExternalLink, { size: 12 })
+        room.code && /* @__PURE__ */ jsxs("button", { type: "button", className: "tms-code", onClick: copy, title: "Copy the room code", "data-testid": "tms-code-chip", children: [
+          "Room code ",
+          /* @__PURE__ */ jsx("b", { children: room.code }),
+          copied ? /* @__PURE__ */ jsx(Check, { size: 13 }) : /* @__PURE__ */ jsx(Copy, { size: 13 })
         ] })
       ] }),
-      /* @__PURE__ */ jsxs("div", { className: `tms-bar${budgetOut(room.budget, v.budget) ? " is-out" : ""}`, "data-testid": "tms-bar", children: [
-        roomBar(room, room.budget, v.budget).map((t, i) => /* @__PURE__ */ jsx("span", { children: t }, i)),
-        budgetOut(room.budget, v.budget) && /* @__PURE__ */ jsxs(
-          "button",
-          {
-            type: "button",
-            className: "tms-bar-add",
-            disabled: busy,
-            "data-testid": "tms-add-budget",
-            onClick: () => act(() => api.post(`${BASE}/simple/rooms/${room.id}/budget`, {}), "Budget added"),
-            children: [
-              /* @__PURE__ */ jsx(Plus, { size: 12 }),
-              "Add budget"
-            ]
-          }
-        )
-      ] }),
-      /* @__PURE__ */ jsx("div", { className: "tms-memo", children: /* @__PURE__ */ jsx(RoomMemo, { room, act, api, busy }) }),
-      setup && /* @__PURE__ */ jsxs("div", { className: "tms-steps is-inline", "data-testid": "tms-setup", children: [
-        /* @__PURE__ */ jsxs("div", { className: "tms-step", children: [
-          /* @__PURE__ */ jsx(StepNum, { n: 1, done: true }),
-          /* @__PURE__ */ jsx("div", { className: "tms-step-body", children: /* @__PURE__ */ jsx("div", { className: "tms-step-say", children: "Room made." }) })
-        ] }),
-        local ? /* @__PURE__ */ jsx(BotsStep, { room, bots, busy, act, api, done: s.done[1], now: s.next === 1, n: 2 }) : /* @__PURE__ */ jsxs(Fragment, { children: [
-          /* @__PURE__ */ jsx(InviteStep, { room, busy, act, api, done: s.done[1], now: s.next === 1, ksReady: v.ks_ready }),
-          /* @__PURE__ */ jsx(BotsStep, { room, bots, busy, act, api, done: s.done[2], now: s.next === 2, n: 3 })
-        ] }),
-        local && showSetup && /* @__PURE__ */ jsx(InviteStep, { room, busy, act, api, done: false, now: false, ksReady: v.ks_ready }),
-        s.all && /* @__PURE__ */ jsx(Btn, { onClick: () => setShowSetup(false), children: "Done" })
-      ] }),
+      waiting && /* @__PURE__ */ jsx(ShareStep, { room }),
+      menu && /* @__PURE__ */ jsx(RoomMenu, { room, v, act, api, busy, onClose: () => setMenu(false) }),
       /* @__PURE__ */ jsx(
         Messages,
         {
@@ -4496,12 +4095,11 @@ function RoomView({ room, v, state, leads, bots, api, act, busy, poll }) {
           room,
           leads,
           people: v.people,
-          serverNow: v.now,
           web: v.ks_web,
-          pending: shown
+          pending: shown.filter((p) => !p.thread || p.thread === "main"),
+          onThread: setThread
         }
       ),
-      /* @__PURE__ */ jsx(LiveLines, { room }),
       /* @__PURE__ */ jsx(
         Composer,
         {
@@ -4509,11 +4107,178 @@ function RoomView({ room, v, state, leads, bots, api, act, busy, poll }) {
           leads,
           disabled: room.state === "removed" || room.state === "joining",
           onSend: send,
-          landed: (id) => folded.messages.some((m) => m.client_id === id)
+          landed
         }
-      )
+      ),
+      /* @__PURE__ */ jsx(Progress, { folded, room, leads, people: v.people, onOpen: setThread })
     ] }),
-    /* @__PURE__ */ jsx(Members, { room, act, api, busy, onSetup: () => setShowSetup(true) })
+    thread && /* @__PURE__ */ jsx(
+      ThreadPanel,
+      {
+        thread,
+        folded,
+        room,
+        leads,
+        people: v.people,
+        web: v.ks_web,
+        onSend: send,
+        landed,
+        pending: shown.filter((p) => p.thread === threadOf(folded, thread)?.thread_id),
+        onClose: () => setThread(null)
+      }
+    )
+  ] });
+}
+function ShareStep({ room }) {
+  return /* @__PURE__ */ jsxs("div", { className: "tms-share", "data-testid": "tms-share", children: [
+    /* @__PURE__ */ jsx("b", { children: "One step left:" }),
+    " share this room with ",
+    /* @__PURE__ */ jsx("b", { children: room.friend }),
+    " as ",
+    /* @__PURE__ */ jsx("b", { children: "Editor" }),
+    " in Kiro Files, then send them the code ",
+    /* @__PURE__ */ jsx("b", { children: room.code }),
+    ".",
+    /* @__PURE__ */ jsx("div", { className: "tms-row", children: room.doc_url && /* @__PURE__ */ jsxs("a", { className: "tm-btn is-primary", href: room.doc_url, target: "_blank", rel: "noreferrer", "data-testid": "tms-share-link", children: [
+      "Open in Kiro Files to share ",
+      /* @__PURE__ */ jsx(ExternalLink, { size: 12 })
+    ] }) }),
+    room.share_command && /* @__PURE__ */ jsxs("div", { className: "tms-hint", children: [
+      "Or in a terminal: ",
+      /* @__PURE__ */ jsx("code", { children: room.share_command })
+    ] })
+  ] });
+}
+function RoomMenu({ room, v, act, api, busy, onClose }) {
+  const remove = (who, label) => act(() => api.post(`${BASE}/simple/rooms/${room.id}/remove`, { who }), `${label} is out`);
+  const b = room.budget || {};
+  useEffect(() => {
+    const onKey = (e) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+  return /* @__PURE__ */ jsxs("div", { className: "tms-menu", role: "dialog", "aria-label": "Room settings", "data-testid": "tms-menu", children: [
+    /* @__PURE__ */ jsxs("div", { className: "tms-row", children: [
+      /* @__PURE__ */ jsx("b", { children: room.title }),
+      /* @__PURE__ */ jsx("span", { className: "tm-spacer" }),
+      /* @__PURE__ */ jsx("button", { className: "tms-x", "aria-label": "Close", onClick: onClose, children: /* @__PURE__ */ jsx(X, { size: 14 }) })
+    ] }),
+    /* @__PURE__ */ jsx("div", { className: "tms-sec", children: "In this room" }),
+    room.people.map((p) => /* @__PURE__ */ jsxs("div", { className: "tms-member", "data-testid": "tms-person", children: [
+      /* @__PURE__ */ jsx(Avatar, { who: { kind: "person", you: p.you } }),
+      /* @__PURE__ */ jsx(Name, { who: { kind: "person", name: p.name, you: p.you } }),
+      /* @__PURE__ */ jsx("span", { className: "tm-spacer" }),
+      room.host && !p.you && /* @__PURE__ */ jsx("button", { className: "tms-x", "aria-label": `Remove ${p.name}`, disabled: busy, onClick: () => remove(p.id, p.name), children: /* @__PURE__ */ jsx(X, { size: 14 }) })
+    ] }, p.id)),
+    room.bots.map((bt) => /* @__PURE__ */ jsxs("div", { className: "tms-member", "data-testid": "tms-bot", children: [
+      /* @__PURE__ */ jsx(Avatar, { who: { kind: "bot" }, now: bt.now || null }),
+      /* @__PURE__ */ jsx(Name, { who: { kind: "bot", name: bt.name, owner: bt.owner } })
+    ] }, bt.lead_id)),
+    /* @__PURE__ */ jsx(RoomRules, { room, act, api, busy }),
+    /* @__PURE__ */ jsxs("div", { className: "tms-row", "data-testid": "tms-budget", children: [
+      /* @__PURE__ */ jsxs("span", { children: [
+        "Budget: ",
+        Math.round((b.used || 0) / 1e3),
+        "k of ",
+        Math.round((b.cap || 0) / 1e3),
+        "k tokens"
+      ] }),
+      /* @__PURE__ */ jsx("span", { className: "tm-spacer" }),
+      /* @__PURE__ */ jsxs(Btn, { disabled: busy, onClick: () => act(() => api.post(`${BASE}/simple/rooms/${room.id}/budget`, {}), "Budget added"), "data-testid": "tms-add-budget", children: [
+        /* @__PURE__ */ jsx(Plus, { size: 12 }),
+        "Add budget"
+      ] })
+    ] }),
+    /* @__PURE__ */ jsxs("label", { className: "tms-row tms-soon", title: "Coming soon", "data-testid": "tms-wake-filter", children: [
+      /* @__PURE__ */ jsx("input", { type: "checkbox", disabled: true, checked: false, readOnly: true }),
+      " Check each message before waking a Bot ",
+      /* @__PURE__ */ jsx("span", { className: "tms-pill", children: "Coming soon" })
+    ] }),
+    /* @__PURE__ */ jsxs("div", { className: "tms-row", children: [
+      v.stopped ? /* @__PURE__ */ jsx(Btn, { onClick: () => act(() => api.post(`${BASE}/resume`, {}), "Bots can talk again"), "data-testid": "tms-resume", children: "Resume all Bots" }) : /* @__PURE__ */ jsxs(Btn, { onClick: () => act(() => api.post(`${BASE}/stop`, {}), "All Bots stopped"), "data-testid": "tms-stop", children: [
+        /* @__PURE__ */ jsx(Square, { size: 12 }),
+        "Stop all Bots"
+      ] }),
+      /* @__PURE__ */ jsx("span", { className: "tm-spacer" }),
+      !room.host && room.state === "joined" && /* @__PURE__ */ jsxs(Btn, { onClick: () => act(() => api.post(`${BASE}/simple/rooms/${room.id}/leave`, {}), "You left"), children: [
+        /* @__PURE__ */ jsx(LogOut, { size: 14 }),
+        "Leave room"
+      ] })
+    ] })
+  ] });
+}
+function Progress({ folded, room, leads, people, onOpen }) {
+  const rows = useMemo(() => progressRows(folded, (id) => speaker(id, room, leads, people).name), [folded, room, leads, people]);
+  const live = liveLines(room.bots);
+  if (!rows.length && !live.length) return null;
+  return /* @__PURE__ */ jsxs("div", { className: "tms-progress", "aria-label": "Progress", "data-testid": "tms-progress", children: [
+    live.map((l) => /* @__PURE__ */ jsxs("div", { className: "tms-live-line", children: [
+      /* @__PURE__ */ jsxs("span", { className: "tms-typing", "aria-hidden": "true", children: [
+        /* @__PURE__ */ jsx("i", {}),
+        /* @__PURE__ */ jsx("i", {}),
+        /* @__PURE__ */ jsx("i", {})
+      ] }),
+      l.text
+    ] }, l.id)),
+    rows.map((r) => /* @__PURE__ */ jsxs("button", { type: "button", className: "tms-prog-row", "data-state": r.state, onClick: () => onOpen(r.root), "data-testid": "tms-prog-row", children: [
+      /* @__PURE__ */ jsxs("span", { children: [
+        /* @__PURE__ */ jsx("b", { children: cap(r.from) }),
+        " → ",
+        /* @__PURE__ */ jsx("b", { children: r.to }),
+        ": ",
+        r.ask
+      ] }),
+      /* @__PURE__ */ jsx("span", { className: "tm-spacer" }),
+      /* @__PURE__ */ jsx("span", { className: `tms-state ${r.tone}`, children: r.label }),
+      /* @__PURE__ */ jsx("span", { className: "tms-time", children: fmtClock(r.updated) }),
+      r.result && /* @__PURE__ */ jsx("span", { className: "tms-pill is-ok", children: "Result" })
+    ] }, r.id))
+  ] });
+}
+function ThreadPanel({ thread, folded, room, leads, people, web, onSend, landed, pending, onClose }) {
+  const root = folded.bySeq.get(thread);
+  const th = threadOf(folded, thread);
+  const names = useMemo(() => roomNames(room, leads), [room, leads]);
+  const { cards } = useMemo(() => taskCards(folded), [folded]);
+  const nowOf = (id) => room.bots.find((b) => b.lead_id === id)?.now;
+  useEffect(() => {
+    const onKey = (e) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+  if (!root) return null;
+  return /* @__PURE__ */ jsxs("aside", { className: "tms-thread", "aria-label": "Thread", "data-testid": "tms-thread", children: [
+    /* @__PURE__ */ jsxs("div", { className: "tms-row", children: [
+      /* @__PURE__ */ jsx("b", { children: "Thread" }),
+      /* @__PURE__ */ jsx("span", { className: "tm-spacer" }),
+      /* @__PURE__ */ jsx("button", { className: "tms-x", "aria-label": "Close thread", onClick: onClose, children: /* @__PURE__ */ jsx(X, { size: 14 }) })
+    ] }),
+    /* @__PURE__ */ jsxs("div", { className: "tms-scroll", children: [
+      /* @__PURE__ */ jsx(MessageRow, { m: root, room, leads, people, names, cards, nowOf, web }),
+      /* @__PURE__ */ jsxs("div", { className: "tms-sec", children: [
+        th?.count || 0,
+        " ",
+        (th?.count || 0) === 1 ? "reply" : "replies"
+      ] }),
+      (th?.replies || []).map((m) => /* @__PURE__ */ jsx(MessageRow, { m, room, leads, people, names, cards: /* @__PURE__ */ new Map(), nowOf, web }, m.seq)),
+      pending.map((p) => /* @__PURE__ */ jsx("div", { className: "tms-msg is-person is-pending", children: /* @__PURE__ */ jsx("div", { className: "tms-bubble", children: p.text }) }, p.client_id))
+    ] }),
+    /* @__PURE__ */ jsx(
+      Composer,
+      {
+        room,
+        leads,
+        onSend,
+        landed,
+        thread: th ? th.thread_id : "new",
+        rootSeq: th ? void 0 : thread,
+        placeholder: "Reply in this thread"
+      }
+    )
   ] });
 }
 function roomNames(room, leads) {
@@ -4542,30 +4307,16 @@ function Text({ text, names }) {
     ] }) })
   ] });
 }
-function LiveLines({ room }) {
-  const lines = liveLines(room.bots);
-  if (!lines.length) return null;
-  return /* @__PURE__ */ jsx("div", { className: "tms-live", "aria-live": "polite", "data-testid": "tms-live", children: lines.map((l) => /* @__PURE__ */ jsxs("div", { className: "tms-live-line", children: [
-    /* @__PURE__ */ jsxs("span", { className: "tms-typing", "aria-hidden": "true", children: [
-      /* @__PURE__ */ jsx("i", {}),
-      /* @__PURE__ */ jsx("i", {}),
-      /* @__PURE__ */ jsx("i", {})
-    ] }),
-    l.text
-  ] }, l.id)) });
-}
 function TaskCard({ m, rows, room, leads, people, names, nowOf, web }) {
-  const from = speaker(m.by, room, leads, people);
   return /* @__PURE__ */ jsxs("div", { className: "tms-task", "data-testid": "tms-task", children: [
     /* @__PURE__ */ jsx("div", { className: "tms-task-ask", children: /* @__PURE__ */ jsx(Text, { text: m.text, names }) }),
     rows.map((r) => {
       const to = speaker(r.to, room, leads, people);
+      const live = r.state === "open" && dotState(nowOf(r.to)) === "working";
       return /* @__PURE__ */ jsxs("div", { className: "tms-task-row", "data-testid": "tms-task-row", "data-state": r.state, children: [
         /* @__PURE__ */ jsxs("div", { className: "tms-task-head", children: [
           /* @__PURE__ */ jsxs("span", { className: "tms-task-who", children: [
-            /* @__PURE__ */ jsx("b", { children: from.kind === "bot" ? from.name : cap(from.name) }),
-            /* @__PURE__ */ jsx(ArrowRight, { size: 13, "aria-label": "to" }),
-            /* @__PURE__ */ jsx(Avatar, { who: to, now: nowOf(r.to) }),
+            "to ",
             /* @__PURE__ */ jsx("b", { children: to.name }),
             to.kind === "bot" && /* @__PURE__ */ jsxs("span", { className: "tms-owner", children: [
               "· ",
@@ -4573,17 +4324,8 @@ function TaskCard({ m, rows, room, leads, people, names, nowOf, web }) {
             ] })
           ] }),
           /* @__PURE__ */ jsx("span", { className: "tm-spacer" }),
-          (() => {
-            const live = r.state === "open" && dotState(nowOf(r.to)) === "working";
-            return /* @__PURE__ */ jsx("span", { className: `tms-state ${live ? "is-work" : r.tone}`, "data-testid": "tms-task-state", children: live ? "In progress" : r.label });
-          })()
+          /* @__PURE__ */ jsx("span", { className: `tms-state ${live ? "is-work" : r.tone}`, "data-testid": "tms-task-state", children: live ? "In progress" : r.label })
         ] }),
-        r.take && r.state !== "closed" && r.take.text && /* @__PURE__ */ jsxs("div", { className: "tms-task-take", children: [
-          to.name,
-          ": ",
-          summary(r.take.text, 140).text
-        ] }),
-        r.reason && (r.state === "declined" || r.state === "unanswered") && /* @__PURE__ */ jsx("div", { className: "tms-task-take", children: r.reason }),
         r.result && /* @__PURE__ */ jsx(TaskResult, { m: r.result, names, web, mine: to.mine !== false })
       ] }, r.assignment_id);
     })
@@ -4609,14 +4351,8 @@ function TaskResult({ m, names, web, mine }) {
     m.files?.length > 0 && /* @__PURE__ */ jsx(FileCard, { files: m.files, web, mine })
   ] });
 }
-const SEEN_KEY = "kirocrew.team-mode.seen.";
-function Messages({ folded, room, leads, people, serverNow, web, pending }) {
+function Messages({ folded, room, leads, people, web, pending, onThread }) {
   const ref = useRef(null);
-  const [lastSeen] = useState(() => {
-    const n = Number(localStorage.getItem(SEEN_KEY + room.id));
-    return Number.isFinite(n) && n > 0 ? n : null;
-  });
-  const divider = useMemo(() => dividerSeq(folded.main, lastSeen, (m) => m.by === "owner"), [folded, lastSeen]);
   const bottom = useRef(true);
   const [unseen, setUnseen] = useState(0);
   const toBottom = () => {
@@ -4628,23 +4364,14 @@ function Messages({ folded, room, leads, people, serverNow, web, pending }) {
   const names = useMemo(() => roomNames(room, leads), [room, leads]);
   const { cards, hidden } = useMemo(() => taskCards(folded), [folded]);
   const nowOf = (id) => room.bots.find((b) => b.lead_id === id)?.now;
-  const items = useMemo(() => {
-    const out = folded.main.filter((m) => !hidden.has(m.seq)).map((m) => ({ ts: m.ts, m }));
-    for (const s of sleepLines(room.bots, serverNow)) out.push({ ts: s.ts, s });
-    return out.sort((a, b) => a.ts - b.ts);
-  }, [folded, hidden, room.bots, serverNow]);
+  const items = useMemo(() => folded.main.filter((m) => !hidden.has(m.seq)), [folded, hidden]);
   const count = items.length + pending.length;
   const prev = useRef(null);
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
-    if (prev.current === null) {
-      const line = el.querySelector('[data-testid="tms-new-line"]');
-      if (line) {
-        line.scrollIntoView({ block: "center" });
-        bottom.current = atBottom(el);
-      } else toBottom();
-    } else {
+    if (prev.current === null) toBottom();
+    else {
       const mine = pending.length > prev.current.pending;
       const d = onNewRows(unseen, count - prev.current.count, { bottom: bottom.current, mine });
       if (d.follow) toBottom();
@@ -4652,30 +4379,29 @@ function Messages({ folded, room, leads, people, serverNow, web, pending }) {
     }
     prev.current = { count, pending: pending.length };
   }, [count]);
-  const newest = folded.main.at(-1)?.seq || 0;
-  useEffect(() => {
-    if (bottom.current && newest) try {
-      localStorage.setItem(SEEN_KEY + room.id, String(newest));
-    } catch {
-    }
-  }, [newest, unseen, room.id]);
   const onScroll = () => {
     bottom.current = atBottom(ref.current);
     if (bottom.current && unseen) setUnseen(0);
   };
   return /* @__PURE__ */ jsxs("div", { className: "tms-scroll-wrap", children: [
     /* @__PURE__ */ jsxs("div", { className: "tms-scroll", ref, "data-testid": "tms-messages", onScroll, children: [
-      count === 0 && /* @__PURE__ */ jsx("div", { className: "tm-empty", children: "No messages yet. Say hi, and type @ to call a Bot." }),
-      items.map(({ m, s }) => {
-        if (s) return /* @__PURE__ */ jsxs("div", { className: "tms-sleep", role: "note", "data-testid": "tms-sleep", children: [
-          s.text,
-          " · ",
-          fmtClock(s.ts)
-        ] }, s.key);
-        const line = m.seq === divider && /* @__PURE__ */ jsx("div", { className: "tms-new-line", "data-testid": "tms-new-line", role: "separator", children: /* @__PURE__ */ jsx("span", { children: "New messages" }) }, `new-${m.seq}`);
-        if (line) return [line, /* @__PURE__ */ jsx(MessageRow, { m, room, leads, people, names, cards, nowOf, web }, m.seq)];
-        return /* @__PURE__ */ jsx(MessageRow, { m, room, leads, people, names, cards, nowOf, web }, m.seq);
-      }),
+      count === 0 && /* @__PURE__ */ jsx("div", { className: "tm-empty", children: "No messages yet. Type @ to call a Bot." }),
+      items.map((m) => /* @__PURE__ */ jsx(
+        MessageRow,
+        {
+          m,
+          room,
+          leads,
+          people,
+          names,
+          cards,
+          nowOf,
+          web,
+          replies: threadOf(folded, m.seq),
+          onThread
+        },
+        m.seq
+      )),
       pending.map((p) => /* @__PURE__ */ jsxs("div", { className: "tms-msg is-person is-pending", "data-testid": "tms-pending", "data-client-id": p.client_id, children: [
         /* @__PURE__ */ jsx(Avatar, { who: { kind: "person", you: true } }),
         /* @__PURE__ */ jsxs("div", { className: "tms-msg-body", children: [
@@ -4695,7 +4421,7 @@ function Messages({ folded, room, leads, people, serverNow, web, pending }) {
     ] })
   ] });
 }
-function MessageRow({ m, room, leads, people, names, cards, nowOf, web }) {
+function MessageRow({ m, room, leads, people, names, cards, nowOf, web, replies, onThread }) {
   const who = speaker(m.by, room, leads, people);
   if (who.kind === "app" || m.kind === "system" || m.kind === "pause") {
     return /* @__PURE__ */ jsx(
@@ -4718,11 +4444,20 @@ function MessageRow({ m, room, leads, people, names, cards, nowOf, web }) {
         rows && /* @__PURE__ */ jsx("span", { className: "tms-pill", children: "Task" })
       ] }),
       rows ? /* @__PURE__ */ jsx(TaskCard, { m, rows, room, leads, people, names, nowOf, web }) : /* @__PURE__ */ jsx("div", { className: "tms-bubble", children: /* @__PURE__ */ jsx(Text, { text: m.text, names }) }),
-      !rows && m.files?.length > 0 && /* @__PURE__ */ jsx(FileCard, { files: m.files, web, mine: who.mine !== false })
+      !rows && m.files?.length > 0 && /* @__PURE__ */ jsx(FileCard, { files: m.files, web, mine: who.mine !== false }),
+      onThread && (replies?.count ? /* @__PURE__ */ jsxs("button", { type: "button", className: "tms-replies", onClick: () => onThread(m.seq), "data-testid": "tms-replies", children: [
+        /* @__PURE__ */ jsx(MessageSquare, { size: 12 }),
+        replies.count,
+        " ",
+        replies.count === 1 ? "reply" : "replies"
+      ] }) : /* @__PURE__ */ jsxs("button", { type: "button", className: "tms-replies is-quiet", onClick: () => onThread(m.seq), "aria-label": "Reply in thread", children: [
+        /* @__PURE__ */ jsx(MessageSquare, { size: 12 }),
+        "Reply"
+      ] }))
     ] })
   ] });
 }
-function Composer({ room, leads, disabled, onSend, landed }) {
+function Composer({ room, leads, disabled, onSend, landed, thread = "main", rootSeq, placeholder }) {
   const [text, setText] = useState("");
   const [shut, setShut] = useState(false);
   const [hi, setHi] = useState(0);
@@ -4747,7 +4482,7 @@ function Composer({ room, leads, disabled, onSend, landed }) {
     if (!body || disabled) return;
     const mentions = roomMentions(body, room.bots, leads);
     setText("");
-    const r = await onSend({ channel_id: room.id, thread: "main", text: body, mentions, cc: [], everyone: false }, failed);
+    const r = await onSend({ channel_id: room.id, thread, ...rootSeq ? { root_seq: rootSeq } : {}, text: body, mentions, cc: [], everyone: false }, failed);
     if (r.ok) {
       setFailed(null);
       return;
@@ -4815,7 +4550,7 @@ function Composer({ room, leads, disabled, onSend, landed }) {
           value: text,
           disabled,
           "aria-label": "Message",
-          placeholder: "Say something. Type @ to mention someone.",
+          placeholder: placeholder || "Say something. Type @ to mention someone.",
           onChange: (e) => {
             setText(e.target.value);
             setShut(false);
@@ -4826,38 +4561,6 @@ function Composer({ room, leads, disabled, onSend, landed }) {
       ),
       /* @__PURE__ */ jsx("button", { className: "tm-send", onClick: send, disabled: disabled || !text.trim(), "aria-label": "Send", children: /* @__PURE__ */ jsx(ArrowUp, { size: 16 }) })
     ] })
-  ] });
-}
-function Members({ room, act, api, busy, onSetup }) {
-  const remove = (who, label) => act(() => api.post(`${BASE}/simple/rooms/${room.id}/remove`, { who }), `${label} is out`);
-  const removeBot = (b) => act(() => api.post(`${BASE}/simple/rooms/${room.id}/bots`, { remove: [b.lead_id] }), `${b.name} is out`);
-  return /* @__PURE__ */ jsxs("aside", { className: "tms-members", "aria-label": "Who is here", "data-testid": "tms-members", children: [
-    /* @__PURE__ */ jsx("div", { className: "tms-sec", children: "People" }),
-    room.people.map((p) => /* @__PURE__ */ jsxs("div", { className: "tms-member", "data-testid": "tms-person", children: [
-      /* @__PURE__ */ jsx(Avatar, { who: { kind: "person", you: p.you } }),
-      /* @__PURE__ */ jsx(Name, { who: { kind: "person", name: p.name, you: p.you } }),
-      /* @__PURE__ */ jsx("span", { className: "tm-spacer" }),
-      room.host && !p.you && /* @__PURE__ */ jsx("button", { className: "tms-x", "aria-label": `Remove ${p.name}`, disabled: busy, onClick: () => remove(p.id, p.name), children: /* @__PURE__ */ jsx(X, { size: 14 }) })
-    ] }, p.id)),
-    /* @__PURE__ */ jsx("div", { className: "tms-sec", children: "Bots" }),
-    room.bots.length === 0 && /* @__PURE__ */ jsx("div", { className: "tms-hint", children: "No Bots yet." }),
-    room.bots.map((b) => /* @__PURE__ */ jsxs("div", { className: "tms-member-wrap", children: [
-      /* @__PURE__ */ jsxs("div", { className: "tms-member", "data-testid": "tms-bot", children: [
-        /* @__PURE__ */ jsx(Avatar, { who: { kind: "bot" }, now: b.now || null }),
-        /* @__PURE__ */ jsx(Name, { who: { kind: "bot", name: b.name, owner: b.owner } }),
-        /* @__PURE__ */ jsx("span", { className: "tm-spacer" }),
-        room.host && /* @__PURE__ */ jsx("button", { className: "tms-x", "aria-label": `Remove ${b.name}`, disabled: busy, onClick: () => removeBot(b), children: /* @__PURE__ */ jsx(X, { size: 14 }) })
-      ] }),
-      (b.not_woken || []).slice(0, 1).map((n) => /* @__PURE__ */ jsx("div", { className: "tms-not-woken", "data-testid": "tms-not-woken", title: "Its secretary saw nothing worth a wake.", children: notWokenLine(n, fmtClock(n.ts)) }, n.ts))
-    ] }, b.lead_id)),
-    /* @__PURE__ */ jsx(RoomRules, { room, act, api, busy }),
-    /* @__PURE__ */ jsx("div", { className: "tms-member-actions", children: room.host ? /* @__PURE__ */ jsxs(Btn, { onClick: onSetup, "data-testid": "tms-more-people", children: [
-      /* @__PURE__ */ jsx(UserPlus, { size: 14 }),
-      "Invite or add Bots"
-    ] }) : room.state === "joined" && /* @__PURE__ */ jsxs(Btn, { onClick: () => act(() => api.post(`${BASE}/simple/rooms/${room.id}/leave`, {}), "You left"), children: [
-      /* @__PURE__ */ jsx(LogOut, { size: 14 }),
-      "Leave room"
-    ] }) })
   ] });
 }
 function RoomRules({ room, act, api, busy }) {
@@ -4880,7 +4583,7 @@ function RoomRules({ room, act, api, busy }) {
         "textarea",
         {
           className: "tm-textarea tms-rules-box",
-          rows: 9,
+          rows: 7,
           value: text,
           maxLength: r.max,
           "aria-label": "Room rules",
