@@ -252,16 +252,20 @@ async def _models(request, ctx, root):
 
 @_owner("stop")
 async def _stop(request, ctx, root):
-    limits.stop(root, "owner")
-    return web.json_response({"status": "accepted", "stopped": True})
+    from . import croom
+    # my Bots stop now, and every remote room gets a stop message the other side reads
+    told = await asyncio.to_thread(croom.stop_all, root)
+    return web.json_response({"status": "accepted", "stopped": True, "rooms_told": told})
 
 
 @_owner("resume")
 async def _resume(request, ctx, root):
     body = await _body(request)
     _only(body, {"reset_budget"})
+    from . import croom
     limits.resume(root, reset_budget=bool(body.get("reset_budget")))
-    return web.json_response({"status": "accepted", "stopped": limits.stopped(root)})
+    told = await asyncio.to_thread(croom.stop_all, root, True)
+    return web.json_response({"status": "accepted", "stopped": limits.stopped(root), "rooms_told": told})
 
 
 # --------------------------------------------------------------------------- cross-owner groups
@@ -631,23 +635,42 @@ async def _r_join(request, ctx, root):
     return await asyncio.to_thread(croom.join, root, body.get("code"), _slug(body.get("bot")))
 
 
+def _seq(request, name: str) -> int | None:
+    v = request.query.get(name)
+    if v is None or v == "":
+        return None
+    if not (v.isascii() and v.isdigit()) or len(v) > 12:
+        raise web.HTTPBadRequest(text=f"{name} must be a number")
+    return int(v)
+
+
 @_croom("rooms.messages")
 async def _r_messages(request, ctx, root):
+    """One page of the main room (API.md "Paging"): ``limit``, then ``before`` or ``after``."""
     from . import croom
     code = croom.clean_code(request.match_info["code"])
-    since = request.query.get("since", "")
+    kw = {"before": _seq(request, "before"), "after": _seq(request, "after"), "limit": _seq(request, "limit")}
+    return await asyncio.to_thread(croom.page, root, code, **kw)
 
-    def build():
-        g, msgs = croom.messages(root, code)
-        me = g["host_alias"] if g["host"] else g["friend"]
-        page = croom.page_messages(msgs, croom.members(g, msgs, me))
-        cursor = f"{len(msgs)}:{msgs[-1]['id'] if msgs else ''}"
-        if since and since == cursor:
-            return {"messages": [], "cursor": cursor, "more": False}
-        if not since:
-            croom.mark_seen(root, code)
-        return {"messages": page[-croom.HISTORY:], "cursor": cursor, "more": len(page) > croom.HISTORY}
-    return await asyncio.to_thread(build)
+
+@_croom("rooms.thread")
+async def _r_thread(request, ctx, root):
+    """One page of one thread: its first message and every message naming it."""
+    from . import croom
+    code = croom.clean_code(request.match_info["code"])
+    tid = request.match_info["thread"]
+    if not tid.startswith("cmt_") or len(tid) > 120:
+        raise web.HTTPBadRequest(text="not a message id")
+    kw = {"before": _seq(request, "before"), "after": _seq(request, "after"), "limit": _seq(request, "limit")}
+    return await asyncio.to_thread(croom.page, root, code, thread=tid, **kw)
+
+
+@_croom("rooms.read")
+async def _r_read(request, ctx, root):
+    from . import croom
+    code = croom.clean_code(request.match_info["code"])
+    await asyncio.to_thread(croom.mark_seen, root, code)
+    return {"status": "accepted"}
 
 
 @_croom("rooms.send")
@@ -704,6 +727,8 @@ def register_routes(ctx: Any) -> list[Route]:
         Route("POST", "/rooms", _r_new),
         Route("POST", "/rooms/join", _r_join),
         Route("GET", "/rooms/{code}/messages", _r_messages),
+        Route("GET", "/rooms/{code}/threads/{thread}", _r_thread),
+        Route("POST", "/rooms/{code}/read", _r_read),
         Route("POST", "/rooms/{code}/messages", _r_send),
         Route("GET", "/rooms/{code}/board", _r_board),
         Route("PUT", "/rooms/{code}/settings", _r_settings),
