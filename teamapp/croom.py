@@ -289,7 +289,14 @@ def new(root: Path, friend: object, title: object = "", bot: str | None = None) 
     ledger.append(root, FILE, "croom/opened", "owner",
                   {"code": code, "doc": doc, "folder": folder, "title": title, "host": True,
                    "host_alias": me, "friend": friend, "bots": [bot] if bot else []})
-    return {**view(root, code), "next": share_step(folder, friend, code)}
+    return {**view(root, code), "next": share_step(folder, friend, code), "subscribe": subscribe_hint(code)}
+
+
+def subscribe_hint(code: str) -> str:
+    """How a Bot hears this room: the ``room.message`` event of this same Team Mode server."""
+    return (f"To hear this room, subscribe once with your events tool to the Team Mode server's "
+            f"room.message event, arguments {{\"room\": \"{code}\"}}. If you have no events tool, "
+            "your owner's Kiro Crew wakes you for it instead (README, MCP events).")
 
 
 def share_step(folder: str, friend: str, code: str) -> str:
@@ -315,7 +322,7 @@ def join(root: Path, code: object, bot: str) -> dict:
     if have:
         if bot not in have["bots"]:
             add_bots(root, code, [bot])
-        return view(root, code)
+        return {**view(root, code), "subscribe": subscribe_hint(code)}
     try:
         found = next((r for r in kf.ls("/.shared") if r.get("type") == "folder"
                       and _FIND_CODE.search(str(r.get("name") or "")) and code in str(r.get("name"))), None)
@@ -339,7 +346,7 @@ def join(root: Path, code: object, bot: str) -> dict:
                   {"code": code, "doc": doc, "folder": folder, "folder_id": found["id"], "title": title,
                    "host": False, "host_alias": head["host"] or str(found.get("owner") or ""),
                    "friend": me, "bots": [bot]})
-    return view(root, code)
+    return {**view(root, code), "subscribe": subscribe_hint(code)}
 
 
 def add_bots(root: Path, code: str, add: list[str], remove: list[str] = ()) -> dict:

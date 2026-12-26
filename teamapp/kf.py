@@ -59,16 +59,20 @@ def run(args: list[str], stdin: str = "", timeout: int = TIMEOUT) -> subprocess.
         raise KfError("kiro_files_timeout", " ".join(args[:1])) from exc
 
 
+def _refuse(p: subprocess.CompletedProcess) -> None:
+    err = (p.stderr or p.stdout).strip()[:300]
+    low = err.lower()
+    if "no such file" in low or "not found" in low:
+        raise KfError("not_found", err)
+    if "sign in" in low or "login" in low or "unauthor" in low:
+        raise KfError("not_signed_in", "run `kiro-cli login` in a terminal")
+    raise KfError("kiro_files_failed", err)
+
+
 def ok(args: list[str], stdin: str = "", timeout: int = TIMEOUT) -> str:
     p = run(args, stdin, timeout)
     if p.returncode != 0:
-        err = (p.stderr or p.stdout).strip()[:300]
-        low = err.lower()
-        if "no such file" in low or "not found" in low:
-            raise KfError("not_found", err)
-        if "sign in" in low or "login" in low or "unauthor" in low:
-            raise KfError("not_signed_in", "run `kiro-cli login` in a terminal")
-        raise KfError("kiro_files_failed", err)
+        _refuse(p)
     return p.stdout
 
 
@@ -125,7 +129,10 @@ def comments(doc: str) -> list[dict]:
 def comment(doc: str, body: str, reply_to: str | None = None) -> str:
     """Post one comment (``reply_to`` = a thread root's id); its ``cmt_`` id."""
     args = ["comment", doc, "-m", "-"] + (["--reply", reply_to] if reply_to else [])
-    out = ok(args, stdin=body)
+    p = run(args, stdin=body)
+    if p.returncode != 0:
+        _refuse(p)
+    out = f"{p.stdout}\n{p.stderr}"  # the real CLI names the new comment on stderr
     for word in out.split():
         if word.startswith("cmt_"):
             return word.rstrip(".,")
