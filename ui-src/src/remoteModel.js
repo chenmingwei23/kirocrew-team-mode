@@ -45,7 +45,8 @@ export function threadKey(m) {
 export function roots(messages) {
   const count = new Map()
   for (const m of messages || []) { const t = threadKey(m); if (t) count.set(t, (count.get(t) || 0) + 1) }
-  return (messages || []).filter((m) => !threadKey(m)).map((m) => ({ ...m, replies: count.get(m.id) || 0 }))
+  // the app's own count wins; the local count only covers a message it has not counted yet
+  return (messages || []).filter((m) => !threadKey(m)).map((m) => ({ ...m, replies: Math.max(m.replies ?? 0, count.get(m.id) || 0) }))
 }
 export function repliesOf(messages, rootId) {
   return (messages || []).filter((m) => threadKey(m) === rootId)

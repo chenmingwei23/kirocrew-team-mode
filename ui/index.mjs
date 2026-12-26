@@ -46,7 +46,7 @@ function roots(messages) {
     const t = threadKey(m);
     if (t) count.set(t, (count.get(t) || 0) + 1);
   }
-  return (messages || []).filter((m) => !threadKey(m)).map((m) => ({ ...m, replies: count.get(m.id) || 0 }));
+  return (messages || []).filter((m) => !threadKey(m)).map((m) => ({ ...m, replies: Math.max(m.replies ?? 0, count.get(m.id) || 0) }));
 }
 function repliesOf(messages, rootId) {
   return (messages || []).filter((m) => threadKey(m) === rootId);
