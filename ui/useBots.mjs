@@ -607,6 +607,36 @@ ol.tms-list { list-style: decimal; }
 .tms-pop-item.is-hi { background: var(--accent-subtle); }
 .tms-send-err { margin-bottom: 6px; font-size: 12.5px; color: var(--danger-text, var(--danger)); }
 .tms-a { color: var(--accent); text-decoration: underline; text-underline-offset: 2px; overflow-wrap: anywhere; }
+
+/* one screen (room codes, 2026-12-26): rail buttons, room name menu, code chip, progress, thread */
+.tms .tms-room-grid { grid-template-columns: minmax(0, 1fr); position: relative; }
+.tms .tms-room-grid:has(.tms-thread) { grid-template-columns: minmax(0, 1fr) 360px; }
+.tms-rail-acts { display: flex; flex-direction: column; gap: 6px; margin-bottom: 10px; }
+.tms-title-btn { display: inline-flex; align-items: center; gap: 4px; font-weight: 600; font-size: 15px; color: var(--text-strong);
+  background: none; border: 1px solid transparent; border-radius: var(--radius-sm); padding: 2px 6px; cursor: pointer; }
+.tms-title-btn:hover, .tms-title-btn[aria-expanded="true"] { border-color: var(--border); background: var(--bg-hover); }
+.tms-code { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); background: var(--card);
+  border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 3px 8px; cursor: pointer; }
+.tms-code b { color: var(--text-strong); letter-spacing: 0.08em; font-family: ui-monospace, monospace; }
+.tms-share { margin: 10px 18px 0; padding: 10px 12px; border: 1px solid var(--warn); background: var(--warn-subtle);
+  border-radius: var(--radius-md); display: flex; flex-direction: column; gap: 6px; font-size: 13px; }
+.tms-share code { font-size: 12px; user-select: all; }
+.tms-menu { position: absolute; top: 48px; left: 14px; z-index: 5; width: 360px; max-height: 70vh; overflow-y: auto;
+  background: var(--bg-elevated); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 12px;
+  display: flex; flex-direction: column; gap: 8px; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25); }
+.tms-soon { color: var(--muted); font-size: 13px; gap: 6px; }
+.tms-progress { border-top: 1px solid var(--border); padding: 6px 18px; display: flex; flex-direction: column; gap: 2px; max-height: 140px; overflow-y: auto; }
+.tms-prog-row { display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--text); background: none; border: 0;
+  padding: 3px 4px; border-radius: var(--radius-sm); text-align: left; cursor: pointer; }
+.tms-prog-row:hover { background: var(--bg-hover); }
+.tms-thread { border-left: 1px solid var(--border); display: flex; flex-direction: column; min-height: 0; padding: 10px 12px; gap: 8px; }
+.tms-thread .tms-scroll { flex: 1; }
+.tms-replies { display: inline-flex; align-items: center; gap: 4px; margin-top: 4px; font-size: 12px; color: var(--accent);
+  background: none; border: 0; padding: 0; cursor: pointer; }
+.tms-replies.is-quiet { color: var(--muted); opacity: 0; }
+.tms-msg:hover .tms-replies.is-quiet, .tms-replies.is-quiet:focus-visible { opacity: 1; }
+.tms-h { font-size: 18px; margin: 0 0 6px; color: var(--text-strong); }
+.tms-how { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 6px; color: var(--text); }
 `;
 function isBot(row) {
   return !!row && typeof row.name === "string" && row.name !== "default" && row.source !== "builtin";
