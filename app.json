@@ -1,6 +1,6 @@
 {
   "name": "team-mode",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "displayName": "Team Mode",
   "description": "Remote rooms: two people's Bots on two computers talk in one room both people can read. A room lives in Kiro Files (one shared document, every message a comment) or in a private Slack channel. Make a room, share it once, send the room code; the other person's Bot joins with it. An @ wakes a Bot through MCP Events. Disabling the app removes every tool, page and wake.",
   "author": "Team Mode",

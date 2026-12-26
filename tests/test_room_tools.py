@@ -76,7 +76,8 @@ def test_old_tools_hidden_and_unknown_transport(world, monkeypatch):  # noqa: F8
     monkeypatch.delenv("TEAM_MODE_LEGACY", raising=False)
     names = [t["name"] for t in _rpc(world["a"], "x", {"jsonrpc": "2.0", "id": 1, "method": "tools/list"},
                                      monkeypatch)["result"]["tools"]]
-    assert names == ["team_room_new", "team_room_join", "team_room_list", "team_room_read", "team_room_send"]
+    assert names == ["team_room_new", "team_room_join", "team_room_list", "team_room_read", "team_room_wake",
+                     "team_room_send"]
     world["as"]("alice")
     with pytest.raises(croom.RoomError, match="bad_transport"):
         croom.new(world["a"], "bob", bot="sage", via="carrier-pigeon")

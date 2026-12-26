@@ -58,6 +58,10 @@ TOOLS = [
                        "members, the @s you owe, and its latest messages (or one thread's). Call it before you "
                        "answer in a room.",
      _schema({"room": _STR, "thread": _STR, "limit": _INT}, ("room",))),
+    ("team_room_wake", "Team Mode: the messages a wake from this app stands for. ref: the ref the wake "
+                       "named (<room>:<message_id>). Each message: room, message_id, thread (null in the "
+                       "main room), from, speaker, mentions_me, text.",
+     _schema({"ref": _STR}, ("ref",))),
     ("team_room_send", "Team Mode: post in a room (room = its code). thread: the id of a message in the room; "
                        "the post goes into that message's thread (a main-room message's id starts its thread). "
                        "Without thread the post goes to the main room. @name names a Bot. result=true marks "
@@ -491,6 +495,8 @@ def _room_call(name: str, a: dict, root: Path) -> dict:
                 if bot in g["bots"]:
                     out.append({"room": code, "title": g["title"], "made_by": g["host_alias"], "friend": g["friend"]})
             return {"rooms": out}
+        if name == "team_room_wake":
+            return croom_events.wake_read(root, bot, str(a["ref"]))
         if name == "team_room_read":
             g, msgs = croom.messages(root, a["room"])
             me = g["host_alias"] if g["host"] else g["friend"]

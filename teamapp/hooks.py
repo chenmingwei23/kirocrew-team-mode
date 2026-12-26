@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import subprocess
 import time
 from dataclasses import dataclass
@@ -803,6 +804,32 @@ def _dev_pipe(ctx: Any, channel: str):
     return mod.FilePipe(Path(marker.read_text().strip()), channel)
 
 
+ROOM_WAKE_EVERY = 3.0
+
+
+async def _room_wakes(ctx: Any, root: Path, stop: asyncio.Event) -> None:
+    """Every few seconds: the wakes ``croom_events.wake_due`` says are owed (same checks as
+    the room.message event), sent through the host's Bot wake with the app's ``wake`` scope.
+    A refused wake is undone, so its messages go out with the next one."""
+    from . import bot_wake, croom_events
+    log = logging.getLogger("kirocrew.app.team-mode")
+    while not stop.is_set():
+        try:
+            for w in await asyncio.to_thread(croom_events.wake_due, root):
+                outcome = await bot_wake.wake_bot(ctx, w["bot"], w["ref"])
+                if outcome.startswith("refused"):
+                    log.info("team-mode: wake of %s refused: %s", w["bot"], outcome)
+                    await asyncio.to_thread(croom_events.wake_failed, root, w["bot"], w["ref"])
+        except asyncio.CancelledError:
+            raise
+        except Exception:  # noqa: BLE001 - one bad tick must not end the loop
+            log.warning("team-mode: room wake tick failed", exc_info=True)
+        try:
+            await asyncio.wait_for(stop.wait(), ROOM_WAKE_EVERY)
+        except asyncio.TimeoutError:
+            pass
+
+
 async def on_startup(ctx: Any) -> None:
     root = ledger_root(ctx)
     ledger.append(root, limits.CONTROL, "app/started", "app", {})
@@ -824,6 +851,10 @@ async def on_startup(ctx: Any) -> None:
                 stop = asyncio.Event()
                 task = asyncio.create_task(streams.run(stop), name=f"team-mode-{name}-streams")
                 _tasks[f"{root}#streams-{name}"] = (task, stop)
+        # the wake fallback for a Bot whose harness does not poll room.message itself
+        stop = asyncio.Event()
+        task = asyncio.create_task(_room_wakes(ctx, root, stop), name="team-mode-room-wakes")
+        _tasks[f"{root}#streams-wakes"] = (task, stop)
         return
     stop = asyncio.Event()
     task = asyncio.create_task(wake.run_loop(ctx, root, stop), name="team-mode-wake-loop")

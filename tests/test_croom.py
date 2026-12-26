@@ -175,6 +175,77 @@ def test_resume_clears_my_stop_line_before_the_read_back(world, monkeypatch):
     assert croom.view(a, code)["stopped_by"] == ""
 
 
+def _wake_room(world):
+    world["as"]("alice")
+    a = world["a"]
+    code = croom.new(a, "bob", bot="sage")["code"]
+    croom.add_bots(a, code, ["iris"])
+    return a, code
+
+
+def test_wake_fallback_hands_the_same_facts_once(world):
+    a, code = _wake_room(world)
+    assert croom_events.wake_due(a) == []  # first look: from now on
+    sent = croom.send(a, code, "@iris price list", bot="sage")
+    due = croom_events.wake_due(a)
+    assert due == [{"bot": "iris", "ref": f"{code}:{sent['id']}"}]
+    # sage wrote it: sage is not woken by its own words
+    got = croom_events.wake_read(a, "iris", due[0]["ref"])["messages"]
+    assert got == [{"room": code, "message_id": sent["id"], "thread": None, "from": "alice/sage",
+                    "speaker": "own_crew_bot", "mentions_me": True, "text": "@iris price list"}]
+    assert croom_events.wake_read(a, "sage", due[0]["ref"]) == {"messages": []}  # not sage's ref
+    assert croom_events.wake_due(a) == []  # once
+    # the Bot's own subscription is live: no wake, and the event path skips what a wake handed out
+    croom_events.wake_due(a)
+    croom._posted.clear()
+    croom.send(a, code, "@iris second", bot="sage")
+    first = croom_events.poll(a, "iris", {}, croom_events._cursor({code: 0}))
+    assert [e["data"]["text"] for e in first["events"]] == ["@iris second"]
+    croom._posted.clear()
+    croom.send(a, code, "@iris third", bot="sage")
+    assert croom_events.wake_due(a) == []  # its subscription will hand this one over
+
+
+def test_wake_fallback_keeps_the_checks(world, monkeypatch):
+    a, code = _wake_room(world)
+    croom_events.wake_due(a)
+    real = limits.charge_wake
+    monkeypatch.setattr(croom_events.limits, "charge_wake", lambda *x, **k: False)
+    croom.send(a, code, "@iris one", bot="sage")
+    assert croom_events.wake_due(a) == []  # not paid for: not sent, kept
+    monkeypatch.setattr(croom_events.limits, "charge_wake", real)
+
+    def broken(*_a, **_k):
+        raise croom.RoomError("kiro_files_unreachable")
+    real_sync = croom.sync
+    monkeypatch.setattr(croom_events.croom, "sync", broken)
+    assert croom_events.wake_due(a) == []  # cannot be read: nobody is woken
+    monkeypatch.setattr(croom_events.croom, "sync", real_sync)
+    due = croom_events.wake_due(a)
+    assert [m["text"] for m in croom_events.wake_read(a, "iris", due[0]["ref"])["messages"]] == ["@iris one"]
+    croom_events.wake_failed(a, "iris", due[0]["ref"])  # the host refused it: it goes out again
+    assert croom_events.wake_due(a)[0]["ref"] == due[0]["ref"]
+    limits.stop(a, "owner")
+    croom._posted.clear()
+    croom.send(a, code, "@iris stopped")  # a person's message while every Bot is stopped
+    assert croom_events.wake_due(a) == []
+
+
+def test_wake_fallback_holds_past_the_limit_and_drops_nothing(world):
+    import time as t
+    a, code = _wake_room(world)
+    now = t.time()
+    croom_events.wake_due(a, now)
+    for i in range(croom_events.WAKES_PER_WINDOW + 2):
+        croom._posted.clear()
+        croom.send(a, code, f"@iris {i}", bot="sage")
+        due = croom_events.wake_due(a, now)
+        assert len(due) == (1 if i < croom_events.WAKES_PER_WINDOW else 0)
+    later = croom_events.wake_due(a, now + croom_events.WINDOW_SECS + 1)
+    msgs = croom_events.wake_read(a, "iris", later[0]["ref"])["messages"]
+    assert [m["text"] for m in msgs] == ["@iris 20", "@iris 21"]
+
+
 def test_a_thread_must_be_a_message_of_the_room(world):
     as_user = world["as"]
     as_user("alice")
