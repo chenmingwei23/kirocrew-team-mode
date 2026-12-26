@@ -312,6 +312,8 @@ def next_wake(lead_id: str, member: dict, items: list[dict], channels: dict[str,
             continue  # already pointed at, or a notice: neither wakes nor starts a batch
         ch = channels[cid]
         why = _immediate(item, ch, lead_id, names) or ("" if in_flight else _waited_for(item, ch, lead_id, names))
+        if not why and not features.helpers() and _batch_worthy(item):
+            why = "new"  # no batching: each new message from someone else reaches the Bot now
         who = fold.actor(item["by"])
         if why and not why.startswith(("assign:", "answer:", "waited:")) and who != fold.OWNER \
                 and who != "app" and who not in senders:
@@ -751,7 +753,7 @@ async def tick(ctx: Any, root: Path, now: float | None = None, wait: bool = True
     full = features.full()  # the first version runs no meeting; the secretary and bar raiser run
     mt = _optional("meeting") if full else None
     _meetings(mt, root, now)
-    br = _optional("bar_raiser")
+    br = _optional("bar_raiser") if features.helpers() else None
     if br is not None:
         try:
             spent = limits.spent_rooms(root)
@@ -773,7 +775,7 @@ async def tick(ctx: Any, root: Path, now: float | None = None, wait: bool = True
         except Exception:  # noqa: BLE001 - one bad pass must not kill the loop
             log.exception("team-mode: bar raiser pass failed")
         _meetings(mt, root, now)  # act on a bar raiser answer in the same tick
-    sec = _optional("secretary")
+    sec = _optional("secretary") if features.helpers() else None
     away = _batch_pause(root, now)
     tasks: list[asyncio.Task] = []
     for lead_id, lead in identity.active_leads(root).items():

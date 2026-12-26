@@ -15,6 +15,7 @@ import * as lucide from 'lucide-react'
 import quotaFixture from '../fixtures/state-13-quota.json'
 // state-meeting.json comes from the real backend (teamapp.meeting) running two scripted meetings.
 import meetingFixture from '../fixtures/state-meeting.json'
+import remoteFixture from '../fixtures/remote.json'
 
 const q = new URLSearchParams(location.search)
 const fixture = q.get('fixture') === 'meeting' ? meetingFixture : quotaFixture
@@ -84,8 +85,102 @@ const api = {
   del: async (path) => { const id = decodeURIComponent(path.split('/').pop()); state.leads = state.leads.filter((l) => l.lead_id !== id); return {} },
 }
 
+// ?fixture=remote: the one-screen remote room page's routes (the app's API notes), answered
+// from fixtures/remote.json; writes change the in-memory copy. ?stopped=1 starts stopped.
+const remote = structuredClone(remoteFixture)
+remote.calls = []
+window.__remote = remote
+if (q.get('stopped') === '1') remote.rooms.stopped = true
+// ?big=N: room K7Q-29M gets N more messages before the fixture's own, and the newest of them
+// opens a thread with N/4 replies, to measure what the page keeps in the DOM.
+if (+q.get('big') > 0) {
+  const n = +q.get('big')
+  const who = ['mingweic', 'mingweic/sage', 'zejiangg', 'zejiangg/pike']
+  const t0 = 1798240000000
+  const main = Array.from({ length: n }, (_, i) => ({ id: `big${i}`, thread: null, by: who[i % 4], ts: t0 + i * 1000,
+    text: `Message ${i + 1} of ${n}.${i % 7 === 0 ? ' A longer one, to show rows of different heights in the list while it scrolls.' : ''}`, mentions: [], replies: 0 }))
+  const root = main[n - 1]
+  const reps = Array.from({ length: Math.floor(n / 4) }, (_, i) => ({ id: `rep${i}`, thread: root.id, by: who[(i + 1) % 4],
+    ts: t0 + n * 1000 + i * 10, text: `Reply ${i + 1} in this thread.`, mentions: [], replies: 0 }))
+  root.replies = reps.length
+  remote.messages['K7Q-29M'] = [...main, ...reps, ...remote.messages['K7Q-29M']]
+}
+// The paging wire of the API notes: limit, before=<seq> | after=<seq>;
+// answer {messages, older, newer, more_newer}. seq = place in this room's log (1-based).
+function remotePage(all, thread, path) {
+  all.forEach((x, i) => { x.seq = i + 1 })
+  const p = new URLSearchParams(path.split('?')[1] || '')
+  const limit = Math.min(+p.get('limit') || 50, 200)
+  const tail = all.length
+  let rows = all.filter((x) => (thread ? x.id === thread || x.thread === thread : !x.thread))
+  if (p.has('after')) {
+    rows = rows.filter((x) => x.seq > +p.get('after'))
+    const page = rows.slice(0, limit)
+    return { messages: page, older: null, newer: page.length ? page.at(-1).seq : Math.max(tail, +p.get('after')), more_newer: rows.length > limit }
+  }
+  remote.calls.push(path)
+  if (p.has('before')) rows = rows.filter((x) => x.seq < +p.get('before'))
+  const page = rows.slice(-limit)
+  return { messages: page, older: rows.length > page.length ? page[0].seq : null, newer: tail, more_newer: false }
+}
+const remoteApi = {
+  get: async (path) => {
+    if (path === '/api/members') return remote.members
+    if (path === '/api/workspaces' || path === '/api/teams') return null
+    if (path.endsWith('/rooms')) return structuredClone(remote.rooms)
+    const m = /\/rooms\/([^/]+)\/(messages|board)/.exec(path)
+    if (m) {
+      const code = decodeURIComponent(m[1])
+      if (m[2] === 'board') return remote.board[code]
+      return remotePage(remote.messages[code] || [], null, path)
+    }
+    const th = /\/rooms\/([^/]+)\/threads\/([^/?]+)/.exec(path)
+    if (th) return remotePage(remote.messages[decodeURIComponent(th[1])] || [], decodeURIComponent(th[2]), path)
+    throw Object.assign(new Error(`API 404: ${path}`), { status: 404 })
+  },
+  post: async (path, body) => {
+    const r = remote.rooms
+    if (path.endsWith('/stop')) { r.stopped = true; return { status: 'accepted', stopped: true } }
+    if (path.endsWith('/resume')) { r.stopped = false; return { status: 'accepted', stopped: false } }
+    if (path.endsWith('/rooms/join')) throw Object.assign(new Error('409'), { status: 409, body: '{"status":"refused","reason":"no_such_room"}' })
+    const m = /\/rooms\/([^/]+)\/messages$/.exec(path)
+    if (m) {
+      const all = remote.messages[decodeURIComponent(m[1])]
+      const hit = body.thread && all.find((x) => x.id === body.thread)
+      const thread = hit ? hit.thread || hit.id : null // any id of the topic -> its first id
+      const msg = { id: `n${Date.now()}`, thread, by: r.me, ts: Date.now(), text: body.text, mentions: [], replies: 0 }
+      all.push(msg)
+      if (thread) all.find((x) => x.id === thread).replies += 1
+      return { status: 'accepted', id: msg.id, thread }
+    }
+    const rd = /\/rooms\/([^/]+)\/read$/.exec(path)
+    if (rd) { const room = r.rooms.find((x) => x.code === decodeURIComponent(rd[1])); if (room) room.unread = 0; return { status: 'accepted' } }
+    return {}
+  },
+  put: async (path, body) => {
+    const room = remote.rooms.rooms.find((x) => path.includes(`/rooms/${x.code}/`))
+    if (room && typeof body.rules === 'string') room.rules.text = body.rules
+    if (room && body.add_budget) room.budget.cap += 1000000
+    return room
+  },
+}
+// ?fixture=live: the app's own routes go to the real backend that dev/live_server.py serves on
+// this same origin (real teamapp code, real Kiro Files); the host's Bot list stays the fixture's.
+async function live(method, path, body) {
+  const r = await fetch(path, { method, headers: { 'Content-Type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) })
+  const text = await r.text()
+  if (!r.ok) throw Object.assign(new Error(`API ${r.status}: ${text.slice(0, 200)}`), { status: r.status, body: text })
+  return text ? JSON.parse(text) : undefined
+}
+const liveApi = {
+  get: (path) => (path.startsWith('/api/apps/team-mode/') ? live('GET', path) : remoteApi.get(path)),
+  post: (path, body) => live('POST', path, body ?? {}),
+  put: (path, body) => live('PUT', path, body ?? {}),
+}
+const pageApi = q.get('fixture') === 'remote' ? remoteApi : q.get('fixture') === 'live' ? liveApi : api
+
 const sdk = {
-  useAppApi: () => api,
+  useAppApi: () => pageApi,
   useNotify: () => (msg) => console.log('[notify]', msg),
   useChatLauncher: () => ({ openChat: () => console.log('[openChat]') }),
   useNavigate: () => (path) => console.log('[navigate]', path),

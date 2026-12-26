@@ -15,7 +15,7 @@ sys.path.insert(0, str(APP))
 
 import pytest  # noqa: E402
 
-from teamapp import (crossowner, features, fold, identity, ledger, peer, pipe_kirospace, room_rules,  # noqa: E402
+from teamapp import (crossowner, features, fold, identity, ledger, peer, pipe_kirofiles, room_rules,  # noqa: E402
                      send, simple, wake)
 
 
@@ -42,7 +42,7 @@ def _setup(tmp_path, monkeypatch):
         for _ in range(n):
             for c, r in ((ca, a), (cb, b)):
                 def pf(kind, key, r=r):
-                    return made.setdefault((str(r), key), pipe_kirospace.KiroSpacePipe(r.parent, key))
+                    return made.setdefault((str(r), key), pipe_kirofiles.KiroFilesPipe(r.parent, key))
                 asyncio.run(crossowner.tick(c, r, crossowner.pipes_for(peer.fold(r), pf)))
     return SimpleNamespace(a=a, b=b, sage=sage, pike=pike, run=run)
 
@@ -240,6 +240,10 @@ def test_inbox_read_carries_the_house_rules(tmp_path, monkeypatch):
 
 def test_first_version_switches_off(monkeypatch):
     monkeypatch.delenv("TEAM_MODE_FULL", raising=False)
+    monkeypatch.delenv("TEAM_MODE_LEGACY", raising=False)
+    # this version: a Bot sees only the remote-room tools; the old rooms' tools need TEAM_MODE_LEGACY
+    assert features.tool_on("team_room_send") and not features.tool_on("team_send")
+    monkeypatch.setenv("TEAM_MODE_LEGACY", "1")
     assert not features.tool_on("team_meeting_convene") and not features.tool_on("team_relay_note")
     assert features.tool_on("team_send") and features.tool_on("team_inbox_read")
     monkeypatch.setenv("TEAM_MODE_FULL", "1")

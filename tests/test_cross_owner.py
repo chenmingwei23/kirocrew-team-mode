@@ -202,10 +202,12 @@ def test_markers_limit_and_labels(tmp_path):
     assert "[" not in row["data"]["text"]
     assert send.post(s.a, s.iris, channel_id=s.g, text="me too")["reason"] == "waiting_for_person"
     send.post(s.a, "owner", channel_id=s.g, text="Go ahead")
-    # no post limit any more (red if a per-person or hourly Bot post cap comes back)
-    for i in range(20):
+    # no per-person or hourly cap; only the per-thread round cap stops two Bots going on
+    for i in range(shared_rules.ROUND_CAP):
         bot = (s.sage, s.iris)[i % 2]
         assert send.post(s.a, bot, channel_id=s.g, text=f"step {i}")["status"] == "accepted"
+    assert send.post(s.a, s.sage, channel_id=s.g, text="one more")["reason"] == "round_cap"
+    send.post(s.a, "owner", channel_id=s.g, text="carry on")  # a person speaks: the count starts again
     _pass((s.ca, s.cb), (s.a, s.b), s.pipe)
     assert send.post(s.b, s.rivet, channel_id=s.g, text="hi")["queued"] is True
     # B's owner is a person: written as peer:<B> on the hub, as the owner on B
@@ -237,7 +239,7 @@ def test_dev_file_pipe_has_the_slack_pipe_interface(tmp_path):
 
 def _ks_setup(tmp_path, monkeypatch):
     """Two gateways on the default Kiro Space pipe, over the fake `ks`."""
-    from teamapp import pipe_kirospace
+    from teamapp import pipe_kirofiles
 
     fake = APP / "tests" / "fake_ks.py"
     fake.chmod(0o755)
@@ -252,14 +254,14 @@ def _ks_setup(tmp_path, monkeypatch):
     iris = identity.register_bot(a, "iris", "member-iris")
     rivet = identity.register_bot(b, "rivet", "member-rivet")
     g = send.open_group(a, "owner", "Launch plan", [sage, iris])["channel_id"]
-    doc = pipe_kirospace.create_doc("Launch plan", g, {"team_mode": "group", "room": g})
+    doc = pipe_kirofiles.create_doc("Launch plan", g, {"team_mode": "group", "room": g})
     code = peer.make_invite(a, g, "Launch plan", doc=doc)
     crossowner.join(b, code, [rivet])
     made: dict = {}
 
     def pipe_for_root(root):
         def pf(kind, key):
-            return made.setdefault((str(root), key), pipe_kirospace.KiroSpacePipe(root.parent, key))
+            return made.setdefault((str(root), key), pipe_kirofiles.KiroFilesPipe(root.parent, key))
         return pf
 
     def run(n=3):

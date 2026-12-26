@@ -53,7 +53,7 @@
     "spawn": true,
     "cron": true,
     "mcpTools": [
-      "team_whoami", "team_directory", "team_channels", "team_send", "team_inbox_read",
+      "team_whoami", "team_room_new", "team_room_join", "team_room_list", "team_room_read", "team_room_send", "team_directory", "team_channels", "team_send", "team_inbox_read",
       "team_inbox_peek", "team_thread_read", "team_assignments", "team_group_open", "team_relay_note",
       "team_meeting_convene", "team_meeting_invite", "team_meeting_respond", "team_meeting_read",
       "team_meeting_speak", "team_meeting_progress", "team_meeting_vote", "team_meeting_action_propose",

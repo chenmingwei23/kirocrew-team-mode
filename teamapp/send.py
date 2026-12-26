@@ -350,7 +350,8 @@ def post(root: Path, sender: str, *, text: str, channel_id: str | None = None, t
                 return {"status": "accepted", "passed": True, "advice": "nothing was posted; end this turn"}
             if not is_owner:
                 # an answer to an @ (take / result) is not held back: the @ itself was counted
-                why = "" if answers is not None else shared_rules.refusal(rows, now)
+                tl = thread if isinstance(thread, str) and thread.startswith("T-") else None
+                why = "" if answers is not None else shared_rules.refusal(rows, now, tl)
                 if why:
                     return _refused(why, advice="a person must speak in this group first; end this turn")
             text = shared_rules.clean(text)

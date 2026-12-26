@@ -1,21 +1,20 @@
-"""A Kiro Space JSONL document as the chat room of one cross-owner group (default pipe).
+"""A Kiro Files JSONL document as the chat room of one cross-owner group (default pipe).
 
-One group = one private Kiro Space document, ``/Team Mode groups/<title>-<G-id>.room.txt``,
-holding JSONL (one JSON envelope per line).
-The owner who made the group owns it and shares it with the other owner as Editor
-(in Kiro Space's own Share dialog: a person decides who may write). Each line is one
-signed envelope (``peer.encode_line``). Lines are only ever appended.
+One group = one private Kiro Files document, ``/Team Mode groups/<title>-<G-id>.room.txt``
+(app.kiro.dev/files), holding JSONL (one JSON envelope per line). The owner who made the
+group owns it and shares it with the other owner as Editor (Kiro Files' own Share: a person
+decides who may write). Each line is one signed envelope (``peer.encode_line``). Lines are
+only ever appended.
 
-Everything goes through ``ks``, the Kiro Space command the Kiro Space app installs, so
-the app holds no Kiro Space credential of its own: ``ks`` uses the owner's own sign-in.
+Everything goes through ``kiro-files``, the Builder Toolbox command, so the app holds no
+credential of its own: it uses the owner's own ``kiro-cli`` sign-in. (Names below still say
+``ks``: the pipe was first written for Kiro Space's ``ks``, whose commands kiro-files keeps.)
 
-* write: ``ks tee -a`` (one line at the end; the collab tier appends it in one
-  transaction under the document's single lease). A refusal is retried after a
-  fresh read, up to ``POST_TRIES`` times.
-* live: ``ks watch --json`` is a y-websocket peer on the collab tier; any ``update``
-  marks the document dirty. Without it (or if it dies) a full read runs every
-  ``BACKSTOP_SECS`` anyway, so nothing depends on the socket staying up.
-* read / catch-up: ``ks cat`` returns the whole live text; lines are numbered by
+* write: ``kiro-files tee -a`` (one line at the end; concurrent appends all land, checked
+  2026-12-26 with four at once). A refusal is retried after a fresh read, up to ``POST_TRIES``.
+* live: ``kiro-files watch --json`` prints an ``update`` event per change; any update marks
+  the document dirty. Without it (or if it dies) a full read runs every ``BACKSTOP_SECS``.
+* read / catch-up: ``kiro-files cat`` returns the whole live text; lines are numbered by
   this gateway's own copy, so a reconnect simply reads again and nothing is missed.
 
 The local copy (``<data dir>/kirospace/<doc>.jsonl``, one ``{n, sha, line}`` per
@@ -57,10 +56,19 @@ GONE_CONFIRM = 5
 WARN_BYTES = 8 * 1024 * 1024
 
 
+INSTALL_HINT = ("install the Kiro Files command: toolbox registry add "
+                "s3://buildertoolbox-registry-ks-us-west-2/tools.json && toolbox install kiro-files, "
+                "then kiro-cli login")
+WEB = "https://app.kiro.dev/files"
+
+
 def find_ks() -> str | None:
-    """The Kiro Space app's ``ks`` launcher: on PATH, else ``~/.local/bin/ks`` of this user."""
-    for cand in (os.environ.get("TEAM_MODE_KS"), shutil.which("ks"),
-                 str(Path(pwd.getpwuid(os.getuid()).pw_dir) / ".local" / "bin" / "ks")):
+    """The ``kiro-files`` command (Builder Toolbox): ``TEAM_MODE_KS`` (tests), PATH, else
+    ``~/.toolbox/bin/kiro-files`` of this user. Its commands and JSON match the ``ks`` this
+    pipe was first written for (tee -a, cat, ls --json, watch --json, put --json, config)."""
+    home = Path(pwd.getpwuid(os.getuid()).pw_dir)
+    for cand in (os.environ.get("TEAM_MODE_KS"), shutil.which("kiro-files"),
+                 str(home / ".toolbox" / "bin" / "kiro-files")):
         if cand and Path(cand).is_file() and os.access(cand, os.X_OK):
             return cand
     return None
@@ -69,8 +77,15 @@ def find_ks() -> str | None:
 def _ks(args: list[str], stdin: str | None = None, timeout: int = KS_TIMEOUT) -> subprocess.CompletedProcess:
     ks = find_ks()
     if ks is None:
-        raise RuntimeError("ks not installed (Kiro Space app's command-line tool)")
-    return subprocess.run([ks, *args], input=stdin, capture_output=True, text=True, timeout=timeout)
+        raise RuntimeError(f"kiro-files not installed ({INSTALL_HINT})")
+    # stdin is always given (a read gets an empty one): kiro-files must never wait on a terminal
+    return subprocess.run([ks, *args], input=stdin if stdin is not None else "", capture_output=True,
+                          text=True, timeout=timeout)
+
+
+def doc_url(doc: str) -> str:
+    """The room document in the Kiro Files web app (where its owner presses Share)."""
+    return f"{WEB}/artifact/{doc}" if doc.startswith("art_") else ""
 
 
 def web_url(doc: str) -> str:
@@ -134,7 +149,8 @@ def whoami() -> str:
     except Exception:  # noqa: BLE001 - not signed in or no ks: the page asks for a name
         return ""
     out = p.stdout.strip().splitlines()
-    return out[0].strip() if p.returncode == 0 and out else ""
+    # kiro-files: "mingweic (borrowed from kiro-cli, identity store d-...)": the alias is the first word
+    return out[0].strip().split(" (")[0].strip() if p.returncode == 0 and out else ""
 
 
 def room_docs() -> list[dict]:
@@ -177,7 +193,7 @@ def read_text(doc: str) -> str:
     return p.stdout
 
 
-class KiroSpacePipe:
+class KiroFilesPipe:
     """``ready`` / ``post`` / ``read`` like ``SlackPipe``, on one group document."""
 
     def __init__(self, data_dir: Path, doc: str):

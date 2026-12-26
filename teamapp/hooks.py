@@ -25,7 +25,7 @@ from . import bot_wake, identity, ledger, lifecycle, limits, models, send, state
 
 MAX_BODY = 64 * 1024
 #: Where the page links a group's Kiro Space document (``<base><art_id>``).
-DOC_BASE = "https://space.kiro.aws.dev/artifact/"
+DOC_BASE = "https://app.kiro.dev/files/artifact/"
 
 
 @dataclass(frozen=True)
@@ -252,16 +252,20 @@ async def _models(request, ctx, root):
 
 @_owner("stop")
 async def _stop(request, ctx, root):
-    limits.stop(root, "owner")
-    return web.json_response({"status": "accepted", "stopped": True})
+    from . import croom
+    # my Bots stop now, and every remote room gets a stop message the other side reads
+    told = await asyncio.to_thread(croom.stop_all, root)
+    return web.json_response({"status": "accepted", "stopped": True, "rooms_told": told})
 
 
 @_owner("resume")
 async def _resume(request, ctx, root):
     body = await _body(request)
     _only(body, {"reset_budget"})
+    from . import croom
     limits.resume(root, reset_budget=bool(body.get("reset_budget")))
-    return web.json_response({"status": "accepted", "stopped": limits.stopped(root)})
+    told = await asyncio.to_thread(croom.stop_all, root, True)
+    return web.json_response({"status": "accepted", "stopped": limits.stopped(root), "rooms_told": told})
 
 
 # --------------------------------------------------------------------------- cross-owner groups
@@ -301,9 +305,9 @@ def _cross_view(ctx: Any, root: Path) -> dict:
         me = peer.self_id(root) if st["name"] else ""
     except peer.PeerError:
         me = ""
-    from . import pipe_kirospace
+    from . import pipe_kirofiles
     return {"self": me, "name": st["name"], "channel": st["channel"], "pipe": st["pipe"],
-            "ks_ready": pipe_kirospace.find_ks() is not None, "doc_base": DOC_BASE,
+            "ks_ready": pipe_kirofiles.find_ks() is not None, "doc_base": DOC_BASE,
             "token_set": pipe_slack.token_path(Path(ctx.data_dir)).exists(),
             "hosted": hosted, "joined": joined, "pending": pending, "outbox": outbox,
             "dropped": [{k: d.get(k) for k in ("peer", "room", "reason", "sample", "ts")}
@@ -362,9 +366,9 @@ async def _cross_invite(request, ctx, root):
     st = peer.fold(root)
     doc = st["docs"].get(room, "")
     if st["pipe"] == peer.PIPE_KIROSPACE and not doc:
-        from . import pipe_kirospace
+        from . import pipe_kirofiles
         try:
-            doc = await asyncio.to_thread(pipe_kirospace.create_doc, ch["title"], room,
+            doc = await asyncio.to_thread(pipe_kirofiles.create_doc, ch["title"], room,
                                           {"team_mode": "group", "room": room, "title": ch["title"],
                                            "hub": peer.self_id(root), "hub_name": st["name"]})
         except (RuntimeError, OSError, subprocess.SubprocessError) as exc:
@@ -535,16 +539,206 @@ async def _simple_budget(request, ctx, root):
     return await asyncio.to_thread(simple.add_budget, root, request.match_info["id"])
 
 
+def _code_refusal(exc) -> web.Response:
+    return web.json_response({"status": "refused", "reason": exc.code, **exc.extra}, status=409)
+
+
+@_simple("simple.code_new")
+async def _code_new(request, ctx, root):
+    """New room: a room for one friend (alias) with my picked Bot, and its room code."""
+    from . import roomcode, simple
+    body = await _body(request)
+    _only(body, {"friend", "title", "bots"})
+    bots = await asyncio.to_thread(simple.register_bots, root, body.get("bots"))
+    try:
+        return await asyncio.to_thread(roomcode.new, root, body.get("friend"), body.get("title") or "",
+                                       bots[0] if bots else None)
+    except roomcode.CodeError as exc:
+        return _code_refusal(exc)
+
+
+@_simple("simple.code_join")
+async def _code_join(request, ctx, root):
+    """Join room: my picked Bot joins the room a friend made for me, by its code."""
+    from . import roomcode, simple
+    body = await _body(request)
+    _only(body, {"code", "bots"})
+    bots = await asyncio.to_thread(simple.register_bots, root, body.get("bots"))
+    if not bots:
+        return web.json_response({"status": "refused", "reason": "pick_a_bot"}, status=409)
+    try:
+        return await asyncio.to_thread(roomcode.join, root, body.get("code"), bots[0])
+    except roomcode.CodeError as exc:
+        return _code_refusal(exc)
+
+
 @_simple("simple.leave")
 async def _simple_leave(request, ctx, root):
     from . import simple
     return await asyncio.to_thread(simple.leave, root, request.match_info["id"])
 
 
+# --------------------------------------------------------------------------- remote rooms (croom.py, API.md)
+
+
+def _croom(op: str):
+    def wrap(fn):
+        @_owner(op)
+        async def handler(request, ctx, root):
+            from . import croom
+            try:
+                res = await fn(request, ctx, root)
+            except croom.RoomError as exc:
+                return web.json_response(exc.body(), status=409)
+            return res if isinstance(res, web.Response) else web.json_response(res)
+        return handler
+    return wrap
+
+
+def _slug(v: object) -> str:
+    from . import croom
+    s = str(v or "").strip().lower()
+    if not croom.SLUG_RE.match(s):
+        raise croom.RoomError("pick_a_bot")
+    return s
+
+
+@_croom("rooms.list")
+async def _r_list(request, ctx, root):
+    from . import croom, kf
+
+    def build():
+        out = []
+        for code in croom.rooms(root):
+            try:
+                out.append(croom.view(root, code))
+            except croom.RoomError:
+                continue
+        out.sort(key=lambda r: r["last_ts"], reverse=True)
+        return {"me": kf.whoami(), "stopped": limits.stopped(root), "rooms": out}
+    return await asyncio.to_thread(build)
+
+
+@_croom("rooms.new")
+async def _r_new(request, ctx, root):
+    from . import croom
+    body = await _body(request)
+    _only(body, {"friend", "title", "bot", "transport"})
+    return await asyncio.to_thread(croom.new, root, body.get("friend"), body.get("title") or "", _slug(body.get("bot")),
+                                   str(body.get("transport") or "kiro-files"))
+
+
+@_croom("rooms.join")
+async def _r_join(request, ctx, root):
+    from . import croom
+    body = await _body(request)
+    _only(body, {"code", "bot"})
+    return await asyncio.to_thread(croom.join, root, body.get("code"), _slug(body.get("bot")))
+
+
+def _seq(request, name: str) -> int | None:
+    v = request.query.get(name)
+    if v is None or v == "":
+        return None
+    if not (v.isascii() and v.isdigit()) or len(v) > 12:
+        raise web.HTTPBadRequest(text=f"{name} must be a number")
+    return int(v)
+
+
+@_croom("rooms.messages")
+async def _r_messages(request, ctx, root):
+    """One page of the main room (API.md "Paging"): ``limit``, then ``before`` or ``after``."""
+    from . import croom
+    code = croom.clean_code(request.match_info["code"])
+    kw = {"before": _seq(request, "before"), "after": _seq(request, "after"), "limit": _seq(request, "limit")}
+    return await asyncio.to_thread(croom.page, root, code, **kw)
+
+
+@_croom("rooms.thread")
+async def _r_thread(request, ctx, root):
+    """One page of one thread: its first message and every message naming it."""
+    from . import croom
+    code = croom.clean_code(request.match_info["code"])
+    tid = request.match_info["thread"]
+    if not tid.startswith("cmt_") or len(tid) > 120:
+        raise web.HTTPBadRequest(text="not a message id")
+    kw = {"before": _seq(request, "before"), "after": _seq(request, "after"), "limit": _seq(request, "limit")}
+    return await asyncio.to_thread(croom.page, root, code, thread=tid, **kw)
+
+
+@_croom("rooms.read")
+async def _r_read(request, ctx, root):
+    from . import croom
+    code = croom.clean_code(request.match_info["code"])
+    await asyncio.to_thread(croom.mark_seen, root, code)
+    return {"status": "accepted"}
+
+
+@_croom("rooms.send")
+async def _r_send(request, ctx, root):
+    from . import croom
+    body = await _body(request)
+    _only(body, {"text", "thread"})
+    code = croom.clean_code(request.match_info["code"])
+    res = await asyncio.to_thread(croom.send, root, code, body.get("text"), thread=body.get("thread") or None,
+                                  data_dir=Path(ctx.data_dir))
+    return res
+
+
+@_croom("rooms.board")
+async def _r_board(request, ctx, root):
+    from . import croom
+    return await asyncio.to_thread(croom.board, root, croom.clean_code(request.match_info["code"]))
+
+
+@_croom("rooms.settings")
+async def _r_settings(request, ctx, root):
+    from . import croom
+    body = await _body(request)
+    _only(body, {"rules", "add_budget"})
+    code = croom.clean_code(request.match_info["code"])
+    if "rules" in body:
+        await asyncio.to_thread(croom.set_rules, root, code, body["rules"])
+    if body.get("add_budget") is True:
+        await asyncio.to_thread(limits.add_room_budget, root, code)
+    return await asyncio.to_thread(croom.view, root, code)
+
+
+@_croom("rooms.bots")
+async def _r_bots(request, ctx, root):
+    from . import croom
+    body = await _body(request)
+    _only(body, {"add", "remove"})
+    code = croom.clean_code(request.match_info["code"])
+    add = [_slug(b) for b in body.get("add") or []]
+    remove = [_slug(b) for b in body.get("remove") or []]
+    return await asyncio.to_thread(croom.add_bots, root, code, add, remove)
+
+
+@_croom("rooms.leave")
+async def _r_leave(request, ctx, root):
+    from . import croom
+    await asyncio.to_thread(croom.leave, root, request.match_info["code"])
+    return {"status": "accepted"}
+
+
 def register_routes(ctx: Any) -> list[Route]:
     return [
+        Route("GET", "/rooms", _r_list),
+        Route("POST", "/rooms", _r_new),
+        Route("POST", "/rooms/join", _r_join),
+        Route("GET", "/rooms/{code}/messages", _r_messages),
+        Route("GET", "/rooms/{code}/threads/{thread}", _r_thread),
+        Route("POST", "/rooms/{code}/read", _r_read),
+        Route("POST", "/rooms/{code}/messages", _r_send),
+        Route("GET", "/rooms/{code}/board", _r_board),
+        Route("PUT", "/rooms/{code}/settings", _r_settings),
+        Route("POST", "/rooms/{code}/bots", _r_bots),
+        Route("POST", "/rooms/{code}/leave", _r_leave),
         Route("GET", "/simple", _simple_get),
         Route("POST", "/simple/rooms", _simple_room),
+        Route("POST", "/simple/code/new", _code_new),
+        Route("POST", "/simple/code/join", _code_join),
         Route("POST", "/simple/rooms/{id}/invite", _simple_invite),
         Route("POST", "/simple/rooms/{id}/join", _simple_join),
         Route("POST", "/simple/rooms/{id}/bots", _simple_bots),
@@ -609,6 +803,25 @@ def _dev_pipe(ctx: Any, channel: str):
 async def on_startup(ctx: Any) -> None:
     root = ledger_root(ctx)
     ledger.append(root, limits.CONTROL, "app/started", "app", {})
+    import os
+    if os.environ.get("TEAM_MODE_LEGACY") != "1":
+        # Remote rooms on Kiro Files comments: one Kiro Files stream per room keeps each room's
+        # local log fresh (kfstream.py); a Bot is woken by the MCP Events its own harness polls
+        # on the Team Mode server (croom_events.py). No wake loop here. The old wake loop and the
+        # JSONL pipe run only for the old rooms, with TEAM_MODE_LEGACY=1.
+        from . import transport
+        if os.environ.get("TEAM_MODE_NO_STREAM") != "1":
+            for name in transport.NAMES:  # each transport keeps its rooms' logs fresh
+                try:
+                    streams = transport.get(name).streams(root, Path(ctx.data_dir))
+                except Exception:  # noqa: BLE001 - a transport this machine lacks (no Slack set up)
+                    streams = None
+                if streams is None:
+                    continue
+                stop = asyncio.Event()
+                task = asyncio.create_task(streams.run(stop), name=f"team-mode-{name}-streams")
+                _tasks[f"{root}#streams-{name}"] = (task, stop)
+        return
     stop = asyncio.Event()
     task = asyncio.create_task(wake.run_loop(ctx, root, stop), name="team-mode-wake-loop")
     _tasks[str(root)] = (task, stop)
@@ -621,8 +834,8 @@ async def on_startup(ctx: Any) -> None:
             if kind == "slack":
                 pipes[(kind, key)] = _dev_pipe(ctx, key) or pipe_slack.SlackPipe(Path(ctx.data_dir), key)
             else:
-                from . import pipe_kirospace
-                pipes[(kind, key)] = pipe_kirospace.KiroSpacePipe(Path(ctx.data_dir), key)
+                from . import pipe_kirofiles
+                pipes[(kind, key)] = pipe_kirofiles.KiroFilesPipe(Path(ctx.data_dir), key)
         return pipes[(kind, key)]
     _pipes[str(root)] = pipes
     cross = asyncio.create_task(crossowner.run_loop(ctx, root, pipe_for, stop), name="team-mode-cross-owner")
@@ -634,7 +847,7 @@ async def on_shutdown(ctx: Any) -> None:
     for p in (_pipes.pop(str(root), {}) or {}).values():
         if hasattr(p, "close"):
             p.close()  # stops a Kiro Space pipe's `ks watch` peer
-    for key in (str(root), str(root) + "#cross"):
+    for key in (str(root), str(root) + "#cross", *(k for k in list(_tasks) if k.startswith(f"{root}#streams-"))):
         entry = _tasks.pop(key, None)
         if entry is None:
             continue

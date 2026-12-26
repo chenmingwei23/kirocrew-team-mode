@@ -5,7 +5,7 @@ only real copy, and ``send.post`` there decides every message, hop and limit as 
 always has. Another owner's gateway keeps a mirror (the same ``channels/G-*.jsonl``,
 row for row) written only from rows the hub signed. The two talk through a pipe by
 envelopes this module signs and checks: by default one private Kiro Space JSONL
-document per group (``pipe_kirospace.py``), or a Slack channel (``pipe_slack.py``).
+document per group (``pipe_kirofiles.py``), or a Slack channel (``pipe_slack.py``).
 
 Rules this module holds (DESIGN.md section 6):
 

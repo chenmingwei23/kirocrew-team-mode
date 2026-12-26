@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """A stand-in for the Kiro Space `ks` command, for tests only: documents are files under
-$FAKE_KS_DIR. Supports what pipe_kirospace calls: mkdir -p, tee [-a] [--type T],
+$FAKE_KS_DIR. Supports what pipe_kirofiles calls: mkdir -p, tee [-a] [--type T],
 cat, ls --json, config, watch --json (prints one sync event and exits), and put --folder
 --json (files.py)."""
 import hashlib

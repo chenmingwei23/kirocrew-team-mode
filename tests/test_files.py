@@ -14,7 +14,7 @@ sys.path.insert(0, str(APP))
 
 import pytest  # noqa: E402
 
-from teamapp import crossowner, files, fold, identity, ledger, peer, pipe_kirospace, room_rules, send, simple  # noqa: E402
+from teamapp import crossowner, files, fold, identity, ledger, peer, pipe_kirofiles, room_rules, send, simple  # noqa: E402
 
 from test_simple_v1 import _joined  # noqa: E402
 
@@ -168,8 +168,8 @@ def _no_ks(monkeypatch):
     def boom(*a, **k):
         raise AssertionError("ks was called")
     monkeypatch.delenv("TEAM_MODE_KS", raising=False)
-    monkeypatch.setattr(pipe_kirospace, "_ks", boom)
-    monkeypatch.setattr(pipe_kirospace, "find_ks", lambda: None)
+    monkeypatch.setattr(pipe_kirofiles, "_ks", boom)
+    monkeypatch.setattr(pipe_kirofiles, "find_ks", lambda: None)
 
 
 def test_a_local_room_keeps_a_result_file_on_this_computer_without_ks(tmp_path, monkeypatch):

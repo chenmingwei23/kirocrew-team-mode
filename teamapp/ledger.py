@@ -34,9 +34,10 @@ VERSION = 1
 
 # Files a caller may name. Everything is relative to root; no "..", no absolute path.
 _FILE_RE = re.compile(
-    r"^(directory|cases|control|decisions|peers)\.jsonl$"
+    r"^(directory|cases|control|decisions|peers|crooms)\.jsonl$"
     r"|^channels/[GD]-[0-9a-f]{8}\.jsonl$"
     r"|^members/L-[0-9a-f]{8}\.jsonl$"
+    r"|^stream/[2-9A-HJKMNP-Z]{3}-[2-9A-HJKMNP-Z]{3}\.jsonl$"  # a remote room's log (rstore.py)
 )
 # ``peer:P-x`` is another owner's gateway (cross-owner groups, ``peer.py``): on a mirror
 # it stands where the hub's own ``owner`` stood, so the two owners never read as one.

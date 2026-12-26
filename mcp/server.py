@@ -14,6 +14,7 @@ argv[1] is the ledger root (``{APP_DATA}/ledger``); without it the server uses
 from __future__ import annotations
 
 import json
+import re
 import os
 import sys
 import time
@@ -22,9 +23,10 @@ from pathlib import Path
 APP_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(APP_ROOT))
 
-from teamapp import activity, conclusions, features, files, fold, identity, ledger, limits, meeting, memo, offswitch, peer, send, wake  # noqa: E402
+from teamapp import activity, conclusions, croom, croom_events, features, files, fold, identity, ledger, limits, meeting, memo, offswitch, peer, send, wake  # noqa: E402
 
 PROTOCOL_VERSION = "2024-11-05"
+MODERN_PROTOCOL = "2026-07-28"
 ROOT = Path(sys.argv[1]) if len(sys.argv) > 1 and __name__ == "__main__" else APP_ROOT / "data" / "ledger"
 
 _STR = {"type": "string"}
@@ -42,6 +44,27 @@ def _schema(props: dict, required: tuple = ()) -> dict:
 TOOLS = [
     ("team_whoami", "Team Mode: which session this server serves and whether it is a registered lead. "
                     "Only the owner adds a lead, on the Team Mode page.", _schema({})),
+    ("team_room_new", "Team Mode: make a room for you and one other person's Bots, on Kiro Files. friend is "
+                      "that person's alias (like zejiangg). You go in at once. The answer gives a room code to "
+                      "send them, and a share step your owner must do once (a share always waits for a "
+                      "person: never run a share yourself).",
+     _schema({"friend": _STR, "title": _STR}, ("friend",))),
+    ("team_room_join", "Team Mode: join a room another person made for your owner, with the room code they sent "
+                       "(like K7Q-29M). Only works once they shared the room with your owner in Kiro Files.",
+     _schema({"code": _STR}, ("code",))),
+    ("team_room_list", "Team Mode: the rooms you are in, with their codes, who is in each, and what you owe.",
+     _schema({})),
+    ("team_room_read", "Team Mode: one room's rules (follow them; your owner's floor rules come first), its "
+                       "members, the @s you owe, and its latest messages (or one thread's). Call it before you "
+                       "answer in a room.",
+     _schema({"room": _STR, "thread": _STR, "limit": _INT}, ("room",))),
+    ("team_room_send", "Team Mode: post in a room (room = its code). thread = the id of the message you answer, "
+                       "to reply in its thread; leave it out to post in the main room. @name a Bot to give it "
+                       "work. When you hand back the work someone @-ed you for, set result=true and give files "
+                       "(1-5 absolute paths) if you made any. A last line [PASS] posts nothing. End with "
+                       "[ASK HUMAN] when a person must decide. Never post secrets or local paths.",
+     _schema({"room": _STR, "text": _STR, "thread": _STR, "result": {"type": "boolean"}, "files": _IDS},
+             ("room", "text"))),
     ("team_directory", "Team Mode: registered leads (lead_id, handle, kind).", _schema({})),
     ("team_channels", "Team Mode: groups and DMs I am in, unread counts and my rights.", _schema({})),
     ("team_send", "Team Mode: post a message. Give channel_id, or to=<lead_id|owner> for a DM. "
@@ -331,6 +354,8 @@ def call(name: str, args: dict, root: Path = None) -> dict:
             out["advice"] = "Not a lead. Ask the owner to add this Bot on the Team Mode page."
         out["ids_rule"] = NO_IDS_RULE
         return out
+    if name.startswith("team_room_"):
+        return _room_call(name, args, root)
     me = _caller(root)
     activity.note_tool(root, me, name)  # the room shows "Sage is using team_send…"
     if name == "team_directory":
@@ -436,6 +461,61 @@ def call(name: str, args: dict, root: Path = None) -> dict:
     raise ToolError(f"unknown tool: {name}")
 
 
+_SLOT = re.compile(r"^(?:dashboard:)?member-([a-z0-9][a-z0-9_-]{0,63}?)(?:-[0-9]+)?$")
+
+
+def bot_slug(label: str) -> str | None:
+    """The Bot a session label names (``dashboard:member-<slug>``), else a registered lead's Bot."""
+    m = _SLOT.match(label or "")
+    if m:
+        return m.group(1)
+    lead, _why = identity.resolve_lead(ROOT, label)
+    return (identity.active_leads(ROOT).get(lead) or {}).get("bot") if lead else None
+
+
+def _room_call(name: str, a: dict, root: Path) -> dict:
+    """Remote rooms on Kiro Files comments (teamapp/croom.py)."""
+    bot = bot_slug(os.environ.get("KIROCREW_SESSION_LABEL", ""))
+    if not bot:
+        raise ToolError("not a Bot's chat: these tools work from a Bot's own chat")
+    try:
+        if name == "team_room_new":
+            return croom.new(root, a["friend"], a.get("title", ""), bot=bot)
+        if name == "team_room_join":
+            return croom.join(root, a["code"], bot)
+        if name == "team_room_list":
+            out = []
+            for code, g in croom.rooms(root).items():
+                if bot in g["bots"]:
+                    out.append({"room": code, "title": g["title"], "made_by": g["host_alias"], "friend": g["friend"]})
+            return {"rooms": out}
+        if name == "team_room_read":
+            g, msgs = croom.messages(root, a["room"])
+            me = g["host_alias"] if g["host"] else g["friend"]
+            mem = croom.members(g, msgs, me)
+            want = [m for m in msgs if not m["system"]]
+            if a.get("thread"):
+                want = [m for m in want if (m["parent"] or m["id"]) == a["thread"]]
+            limit = max(1, min(int(a.get("limit") or 30), 100))
+            fence = lambda t: str(t).replace("</room-message", "<\\/room-message")  # noqa: E731
+            return {"room": g["code"], "title": g["title"], "you": f"{me}/{bot}",
+                    "rules": croom.for_bot(root, g["code"], bot),
+                    "members": [{"id": x["id"], "kind": x["kind"], **({"other_crew": True} if not x["mine"] else {})}
+                                for x in mem],
+                    "owed": croom.owed(msgs, mem, f"{me}/{bot}"),
+                    "messages": [{"id": m["id"], "thread": m["parent"] or "", "from": m["by"],
+                                  "text": f'<room-message from="{m["by"]}">{fence(m["text"][:3000])}</room-message>',
+                                  **({"files": m["files"]} if m["files"] else {})} for m in want[-limit:]]}
+        paths = files.check_paths(a["files"]) if a.get("files") else []
+        ptrs = croom.upload(root, a["room"], paths) if paths else []
+        return croom.send(root, a["room"], a["text"], bot=bot, thread=a.get("thread") or None,
+                          result=bool(a.get("result")), files=ptrs, data_dir=root.parent)
+    except croom.RoomError as exc:
+        return {**exc.body(), "advice": exc.advice or limits.ADVICE_STOP}
+    except files.FileError as exc:
+        return {"status": "refused", "reason": exc.code, "advice": "fix the files and call again"}
+
+
 def _meeting_call(name: str, a: dict, root: Path, me: str) -> dict:
     mid = a.get("meeting_id", "")
     if name == "team_meeting_convene":
@@ -482,13 +562,32 @@ def _handle(msg: dict) -> dict | None:
     method = msg.get("method")
     if "id" not in msg:  # a notification gets no answer
         return None
+    caps = {"tools": {}, "extensions": {croom_events.EXTENSION: {}}}
     if method == "initialize":
         result = {
             "protocolVersion": msg.get("params", {}).get("protocolVersion", PROTOCOL_VERSION),
-            "capabilities": {"tools": {}},
-            "serverInfo": {"name": "team-mode", "version": "0.1.0"},
+            "capabilities": caps,
+            "serverInfo": {"name": "team-mode", "version": "0.2.0"},
             "instructions": NO_IDS_RULE,
         }
+    elif method == "server/discover":
+        # the 2026-07-28 handshake, where SEP-3415 Events is advertised
+        result = {"supportedVersions": [MODERN_PROTOCOL], "capabilities": caps,
+                  "serverInfo": {"name": "team-mode", "version": "0.2.0"}, "instructions": NO_IDS_RULE}
+    elif method == "events/list":
+        result = croom_events.listing()
+    elif method == "events/poll":
+        params = msg.get("params") or {}
+        if params.get("name") != croom_events.NAME:
+            return {"jsonrpc": "2.0", "id": msg["id"], "error": {"code": -32602, "message": "unknown event"}}
+        args = params.get("arguments") or {}
+        label = os.environ.get("KIROCREW_SESSION_LABEL", "")
+        # no label: core's auto events shim, from the owner's own config, names the Bot
+        bot = bot_slug(label) if label else (args.get("bot") if isinstance(args.get("bot"), str) else None)
+        if not bot or offswitch.app_off(ROOT, APP_ROOT):
+            return {"jsonrpc": "2.0", "id": msg["id"],
+                    "error": {"code": -32003, "message": "not a Bot's chat, or Team Mode is off"}}
+        result = croom_events.poll(ROOT, bot, args, params.get("cursor"))
     elif method == "ping":
         result = {}
     elif method == "tools/list":

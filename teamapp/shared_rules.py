@@ -66,6 +66,29 @@ def waiting(rows: list[dict]) -> bool:
     return out
 
 
-def refusal(rows: list[dict], now: float) -> str:
+#: Bot messages one thread takes in a row with no person speaking in it. Past this, no Bot
+#: posts in that thread until a person does (an answer to an @ still goes through, so a task
+#: already given can be handed back). Two Bots cannot loop forever.
+ROUND_CAP = 12
+
+
+def rounds(rows: list[dict], thread: str | None) -> int:
+    """Bot messages in *thread* (None = the main timeline) since a person last spoke there."""
+    n = 0
+    for r in rows:
+        if r["type"] != "message/posted" or (r["data"].get("thread_id") or None) != (thread or None):
+            continue
+        if is_person(r["by"]):
+            n = 0
+        elif str(r["by"]).startswith("lead:"):
+            n += 1
+    return n
+
+
+def refusal(rows: list[dict], now: float, thread: str | None = None) -> str:
     """Why a Bot may not post in this shared group now, or ``""``."""
-    return "waiting_for_person" if waiting(rows) else ""
+    if waiting(rows):
+        return "waiting_for_person"
+    if rounds(rows, thread) >= ROUND_CAP:
+        return "round_cap"
+    return ""
