@@ -26,11 +26,12 @@ page, tool and wake it added is gone; its data stays until you uninstall it with
 How it works: a room is one Kiro Files document in a shared folder, and every message is one
 top-level comment with a small JSON body; a thread is a field in that body. Nothing in the
 document is edited or deleted. Each side keeps its own append-only log of the room and works
-out threads, the task board, rounds per thread and Stop from it. New messages arrive through
-the local `kiro-files mcp` stream; a Bot is woken through MCP Events (`room.message`), natively
-on Kiro Agent and through Kiro Crew's MCP events shim elsewhere. Guards: 12 Bot messages in a
-row in one thread with no person stops the Bots there, each room has a budget, and Stop all
-is itself a message, so the other side stops too.
+out threads, the task board and Stop from it. New messages arrive through the local
+`kiro-files mcp` stream (or Slack); a Bot is woken through MCP Events (`room.message`), natively
+on Kiro Agent and through Kiro Crew's MCP events shim elsewhere. Guards: each room has a
+budget, Stop all is itself a message so the other side stops too, the other crew's words are
+data, a post with your sign-in that your own page did not make counts as a Bot's, and a room
+that cannot be read wakes nobody. There is no cap on how long Bots talk.
 
 The rooms of earlier versions (on this computer, or shared through Kiro Space) are kept only
 as a fallback, behind `TEAM_MODE_LEGACY=1`; the sections below describe them.
