@@ -164,7 +164,20 @@ const remoteApi = {
     return room
   },
 }
-const pageApi = q.get('fixture') === 'remote' ? remoteApi : api
+// ?fixture=live: the app's own routes go to the real backend that dev/live_server.py serves on
+// this same origin (real teamapp code, real Kiro Files); the host's Bot list stays the fixture's.
+async function live(method, path, body) {
+  const r = await fetch(path, { method, headers: { 'Content-Type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) })
+  const text = await r.text()
+  if (!r.ok) throw Object.assign(new Error(`API ${r.status}: ${text.slice(0, 200)}`), { status: r.status, body: text })
+  return text ? JSON.parse(text) : undefined
+}
+const liveApi = {
+  get: (path) => (path.startsWith('/api/apps/team-mode/') ? live('GET', path) : remoteApi.get(path)),
+  post: (path, body) => live('POST', path, body ?? {}),
+  put: (path, body) => live('PUT', path, body ?? {}),
+}
+const pageApi = q.get('fixture') === 'remote' ? remoteApi : q.get('fixture') === 'live' ? liveApi : api
 
 const sdk = {
   useAppApi: () => pageApi,
