@@ -280,6 +280,18 @@ def test_owner_decisions_are_the_sealed_files_only(world, tmp_path):
     assert json.load(open(APP / "app.json"))["agentReadOnlyDirs"] == [limits.OWNER_DIR]
 
 
+def test_owner_file_stays_with_its_ledger(tmp_path):
+    # the app's own layout: <app data>/ledger -> <app data>/owner (sealed by app.json)
+    assert limits.owner_root(tmp_path / "data" / "ledger") == tmp_path / "data" / "owner"
+    # any other ledger keeps it inside itself, so two ledgers never share one Stop
+    one, two = tmp_path / "one", tmp_path / "two"
+    limits.stop(one, "owner")
+    assert limits.stopped(one) and not limits.stopped(two)
+    # the old readers of control.jsonl see the owner's Stop too
+    from teamapp import ledger
+    assert [r["type"] for r in ledger.read(one, limits.CONTROL)] == ["control/stopped"]
+
+
 def test_poll_fails_closed(world, monkeypatch):
     as_user = world["as"]
     as_user("alice")

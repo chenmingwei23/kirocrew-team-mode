@@ -95,8 +95,11 @@ def hard_caps() -> dict[str, int]:
 
 
 def owner_root(root: Path) -> Path:
-    """The sealed ledger root beside ``root`` (``<app data>/ledger`` -> ``<app data>/owner``)."""
-    return Path(root).parent / OWNER_DIR
+    """The sealed ledger root beside ``root`` (``<app data>/ledger`` -> ``<app data>/owner``,
+    which ``app.json`` seals). A ledger kept anywhere else (``TEAM_MODE_LEDGER``, a test's
+    directory) keeps its owner file inside itself, never in a directory it does not own."""
+    root = Path(root)
+    return root.parent / OWNER_DIR if root.name == "ledger" else root / OWNER_DIR
 
 
 def owner_rows(root: Path) -> list[dict]:
@@ -107,6 +110,15 @@ def owner_rows(root: Path) -> list[dict]:
 def owner_append(root: Path, rows: list[tuple[str, str, dict]]) -> list[int]:
     """Write the owner's rows. Raises ``OSError`` inside an agent sandbox (sealed)."""
     return ledger.append_many(owner_root(root), [(OWNER_FILE, t, by, d) for t, by, d in rows])
+
+
+def owner_decide(root: Path, rows: list[tuple[str, str, dict]]) -> list[int]:
+    """An owner's decision: into the sealed owner file first (what :func:`_control` believes),
+    then the same rows into ``control.jsonl`` as before, for the readers that read that file
+    themselves (the old rooms' modules and ``crons/inbox_probe.py``). Inside a sandbox the
+    first write fails, so nothing is written at all."""
+    owner_append(root, rows)
+    return ledger.append_many(root, [(CONTROL, t, by, d) for t, by, d in rows])
 
 
 def _control(root: Path) -> list[dict]:
@@ -146,7 +158,7 @@ def set_limits(root: Path, values: object, by: str = "owner") -> dict:
         if not isinstance(v, int) or isinstance(v, bool) or v < MIN_CAPS.get(k, 1) or v > 10 ** 9:
             return {"status": "refused", "reason": "bad_limit", "key": k}
         clean[k] = v
-    owner_append(root, [("budget/limits_set", by, {"limits": clean})])
+    owner_decide(root, [("budget/limits_set", by, {"limits": clean})])
     return {"status": "accepted", **effective_caps(_control(root))}
 
 
@@ -319,7 +331,7 @@ def add_room_budget(root: Path, room: str, by: str = "owner") -> dict:
     out = [("room/budget_added", by, {"channel_id": room})]
     if stopped(root, rows) and stop_reason(root) == "budget":
         out = [("budget/reset", by, {}), ("control/resumed", by, {})]
-    owner_append(root, out)
+    owner_decide(root, out)
     return {"status": "accepted", **room_budget(root, room)}
 
 
@@ -395,14 +407,14 @@ def charge_wake(root: Path, lead_id: str, now: float | None = None, rooms: list[
 
 
 def stop(root: Path, reason: str, by: str = "owner") -> int:
-    return owner_append(root, [("control/stopped", by, {"reason": reason})])[0]
+    return owner_decide(root, [("control/stopped", by, {"reason": reason})])[0]
 
 
 def resume(root: Path, *, reset_budget: bool = False, by: str = "owner") -> list[int]:
     rows = [("control/resumed", by, {})]
     if reset_budget:
         rows.insert(0, ("budget/reset", by, {}))
-    return owner_append(root, rows)
+    return owner_decide(root, rows)
 
 
 # --------------------------------------------------------------------------- chain segments

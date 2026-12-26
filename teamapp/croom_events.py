@@ -125,7 +125,7 @@ WAKES_PER_WINDOW, WINDOW_SECS = 20, 300  # the host's own limit for one app and 
 
 
 def _polled_mark(root: Path, bot: str) -> Path:
-    return Path(root).parent / "events-polled" / bot
+    return Path(root) / "events-polled" / bot
 
 
 def note_polled(root: Path, bot: str) -> None:
