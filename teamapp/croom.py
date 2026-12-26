@@ -185,21 +185,79 @@ def encode(code: str, sender: str, kind: str, text: str = "", thread: str | None
     return json.dumps(body, ensure_ascii=False, separators=(",", ":"))
 
 
-def message(c: dict) -> dict | None:
+UNVERIFIED = "unverified"
+
+
+def _sha(body: str) -> str:
+    import hashlib
+    return hashlib.sha256(body.encode("utf-8")).hexdigest()
+
+
+def owner_proof(root: Path, code: str) -> Any:
+    """``proven(id, body)``: whether this gateway posted *body* as *id* in room *code* for its
+    owner. Like core's ``bot_messaging.expect_owner_post`` / ``is_owner_post``: a post is
+    announced before it is sent (``post/expected``) and bound to its id once it returns
+    (``post/bound``), so a message read before the bind is still known by its text. Both
+    rows are in the sealed owner file (``limits.owner_append``), which no agent can write."""
+    bound: dict[str, str] = {}
+    pending: dict[str, int] = {}
+    for r in limits.owner_rows(root):
+        d = r["data"]
+        if d.get("code") != code:
+            continue
+        if r["type"] == "post/expected":
+            pending[d["sha"]] = pending.get(d["sha"], 0) + 1
+        elif r["type"] == "post/bound":
+            bound[d["id"]] = d["sha"]
+            pending[d["sha"]] = pending.get(d["sha"], 0) - 1
+
+    def proven(mid: str, body: str) -> bool:
+        sha = _sha(body)
+        if mid in bound:
+            return bound[mid] == sha  # same id, and the words are still the ones posted
+        return pending.get(sha, 0) > 0
+    return proven
+
+
+def _post_as_owner(root: Path, g: dict, body: str) -> str:
+    """Post *body* for my owner, announced and bound in the sealed owner file. Inside an
+    agent sandbox the announce cannot be written, so nothing is posted."""
+    sha = _sha(body)
+    try:
+        limits.owner_append(root, [("post/expected", "owner", {"code": g["code"], "sha": sha})])
+    except OSError as exc:
+        raise RoomError("not_owner", "only your owner's page or terminal can post as your owner") from exc
+    cid = transport.of(g).post(g, body)
+    limits.owner_append(root, [("post/bound", "owner", {"code": g["code"], "sha": sha, "id": cid})])
+    return cid
+
+
+def message(c: dict, mine: str = "", proven: Any = None) -> dict | None:
     """One comment as a message. The JSON body says who and which thread; the Kiro Files author
     says which crew. A ``from`` naming another crew than the author is not believed: the text
     is shown as the author's own. A comment that is not our JSON (a person typing in the Kiro
-    Files page) is that person's message in the main room."""
+    Files page) is that person's message in the main room.
+
+    My own crew's Bots post with my own sign-in, so the author cannot tell me from my Bots.
+    With *proven* (``proven(id, body) -> bool``, :func:`owner_proof`), a person's message
+    (a stop and a resume included) by my own alias *mine* counts only when this gateway
+    recorded posting it for me; any other is a Bot's (``<alias>/unverified``) and can neither
+    stop, resume nor reset a thread's round count. The other crew's person is still believed
+    (version 1 has no signatures)."""
     import json
     raw = str(c.get("body") or "")
     who = str((c.get("author") or {}).get("displayName") or c.get("authorId") or "").split("@")[0]
     base = {"id": str(c.get("commentId") or ""), "owner": who, "ts": _ms(c.get("createdAt") or ""),
             "status": c.get("status") or "open"}
+    doubt = proven is not None and mine and who.lower() == mine.lower() and not proven(base["id"], raw)
     try:
         d = json.loads(raw) if raw.lstrip().startswith("{") else None
     except ValueError:
         d = None
     if not isinstance(d, dict) or d.get("tm") != 1:
+        if doubt:
+            return {**base, "parent": None, "by": f"{who}/{UNVERIFIED}", "kind": "bot", "text": raw.strip(),
+                    "result": False, "files": [], "system": False, "type": ""}
         return {**base, "parent": None, "by": who, "kind": "person", "text": raw.strip(), "result": False,
                 "files": [], "system": False, "type": ""}
     sender = str(d.get("from") or "")
@@ -208,6 +266,8 @@ def message(c: dict) -> dict | None:
         sender, kind = who, "person"  # not this author's to claim
     if kind == "bot" and not SLUG_RE.match(sender.split("/", 1)[1] if "/" in sender else ""):
         sender, kind = who, "person"
+    if kind == "person" and doubt:
+        sender, kind = f"{who}/{UNVERIFIED}", "bot"  # not posted by this gateway for me
     # a thread names a message of this same room, so it carries the transport prefix this id does
     own = transport.prefix_of(base["id"])
     thread = d.get("thread") if own and isinstance(d.get("thread"), str) and d["thread"].startswith(own) else None
@@ -430,12 +490,16 @@ def sync(root: Path, code: object, max_age: float = 1.5) -> dict:
         rows = raw_comments(g, max_age)
     except kf.KfError as exc:
         raise RoomError(exc.code, exc.detail) from exc
-    new = [m for m in (message(c) for c in rows) if m and m["id"]]
-    new.sort(key=lambda m: (m["ts"], m["id"]))
     d = rstore.derived(root, g["code"])
-    fresh = [m for m in new if m["id"] not in d.ids]
+    me = g["host_alias"] if g["host"] else g["friend"]
+    rows = [c for c in rows if str(c.get("commentId") or "") not in d.ids]
+    # shortcut: two test crews on one Kiro Files user cannot tell each other's person apart,
+    # so the same-account test switch believes every person; never set it for real use
+    proven = None if kf.settings(Path(root).parent)["same_account_test"] else owner_proof(root, g["code"])
+    new = [m for m in (message(c, me, proven) for c in rows) if m and m["id"]]
+    new.sort(key=lambda m: (m["ts"], m["id"]))
+    fresh = new
     if fresh:
-        me = g["host_alias"] if g["host"] else g["friend"]
         mem = members(g, fresh, me, d)
         for m in fresh:
             m["mentions"] = resolve_mentions(m["text"], mem, other=g["friend"] if g["host"] else g["host_alias"])
@@ -572,11 +636,11 @@ def stop_all(root: Path, resume: bool = False) -> int:
     for code, g in rooms(root).items():
         me = g["host_alias"] if g["host"] else g["friend"]
         try:
-            transport.of(g).post(g, encode(code, me, "person", "Resumed all Bots." if resume else "Stopped all Bots.",
-                                        type_="resume" if resume else "stop"))
+            _post_as_owner(root, g, encode(code, me, "person", "Resumed all Bots." if resume else "Stopped all Bots.",
+                                           type_="resume" if resume else "stop"))
             _list_cache.pop(g["doc"], None)
             told += 1
-        except kf.KfError:
+        except (kf.KfError, RoomError):
             continue  # this room is not told; the local stop holds either way
     return told
 
@@ -616,9 +680,11 @@ def send(root: Path, code: object, text: object, *, bot: str | None = None, thre
     if thread:
         # a thread is named by its first message; answering a later one keeps that topic
         seq = d.ids.get(thread)
-        if seq:
-            first = ledger.read(root, rstore.log_file(g["code"]), since_seq=seq - 1)[0]["data"]
-            thread = first.get("parent") or first["id"]
+        if not seq:
+            # an id this room never had would start a fresh round count: refuse it
+            raise RoomError("no_such_thread", "thread is the id of a message in this room; read the room first")
+        first = ledger.read(root, rstore.log_file(g["code"]), since_seq=seq - 1)[0]["data"]
+        thread = first.get("parent") or first["id"]
     if bot is not None and d.stopped_by:
         raise RoomError("stopped", f"{d.stopped_by} stopped every Bot in this room; end this turn")
     if bot is not None and d.rounds.get(thread or "", 0) >= ROUND_CAP:
@@ -633,7 +699,7 @@ def send(root: Path, code: object, text: object, *, bot: str | None = None, thre
     if len(body) > 4000:
         raise RoomError("text_too_long", "the message and its file list must fit 4000 characters")
     try:
-        cid = transport.of(g).post(g, body)
+        cid = _post_as_owner(root, g, body) if bot is None else transport.of(g).post(g, body)
     except kf.KfError as exc:
         raise RoomError(exc.code, exc.detail) from exc
     _posted[g["code"]] = recent + [now]

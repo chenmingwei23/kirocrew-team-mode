@@ -461,7 +461,9 @@ def call(name: str, args: dict, root: Path = None) -> dict:
     raise ToolError(f"unknown tool: {name}")
 
 
-_SLOT = re.compile(r"^(?:dashboard:)?member-([a-z0-9][a-z0-9_-]{0,63}?)(?:-[0-9]+)?$")
+# a Bot's slot, as core names it: ``member-<slug>``, maybe ``-<n>``, and since core
+# memory-bound slots ``.memory-member-<slug>-<hex>`` after it
+_SLOT = re.compile(r"^(?:dashboard:)?member-([a-z0-9][a-z0-9_-]{0,63}?)(?:-[0-9]+)?(?:\.memory-[a-z0-9_-]+)?$")
 
 
 def bot_slug(label: str) -> str | None:

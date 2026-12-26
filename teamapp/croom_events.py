@@ -25,6 +25,10 @@ someone else (never this Bot's own); and, with ``mentions_only``, it @s this Bot
 message that passes goes out, and the Bot's floor rules and room rules (``team_room_read``)
 decide whether it answers. The round cap is also held where a Bot posts (``croom.send``).
 
+Fails closed: when a room's transport cannot be read, or the wake cannot be charged
+(``limits.charge_wake`` says no), the poll sends nothing and keeps the cursor, and asks again
+after :data:`RETRY_MS`.
+
 Cursor: ``<code>@<log seq>`` pairs joined by ``,``, opaque to the client. ``null`` starts
 from now; a room joined later also starts from now.
 """
@@ -41,6 +45,8 @@ NAME = "room.message"
 EXTENSION = "io.modelcontextprotocol/events"
 SOURCE = "comment_list"  # "files.comment.changed" once the stream subscriber is in
 PAGE = 20
+#: How soon to ask again when the room could not be read or the wake not paid for.
+RETRY_MS = 15000
 TEXT_MAX = 2000
 _PAIR = re.compile(r"^([2-9A-HJKMNP-Z]{3}-[2-9A-HJKMNP-Z]{3})@(\d{1,12})$")
 
@@ -97,12 +103,14 @@ def poll(root: Path, bot: str, arguments: dict | None, cursor: object, now: floa
     from . import kfstream, transport_slack
     # the gateway's streams (Kiro Files) and poller (Slack) keep each room's log fresh
     streamed = {"kiro-files": kfstream.alive(Path(root).parent), "slack": transport_slack.alive(Path(root).parent)}
+    later = {"events": [], "cursor": cursor if isinstance(cursor, str) else None, "hasMore": False,
+             "nextPollMs": RETRY_MS}
     for g in mine:
         if not streamed.get(g.get("transport") or "kiro-files"):
             try:
                 croom.sync(root, g["code"])
             except croom.RoomError:
-                pass  # Kiro Files cannot be read now: what is in the log still goes out
+                return later  # the room cannot be read now: wake nobody, try again later
         code = g["code"]
         tail = ledger.tail_seq(root, rstore.log_file(code))
         if fresh or code not in marks:
@@ -142,6 +150,6 @@ def poll(root: Path, bot: str, arguments: dict | None, cursor: object, now: floa
             })
         if more:
             break
-    if out:
-        limits.charge_wake(root, bot, now, rooms=sorted({e["data"]["room"] for e in out}))
+    if out and not limits.charge_wake(root, bot, now, rooms=sorted({e["data"]["room"] for e in out})):
+        return later  # the wake could not be paid for (budget, stop): nothing goes out, the cursor stays
     return {"events": out, "cursor": _cursor(marks), "hasMore": more, "nextPollMs": 3000}

@@ -74,11 +74,10 @@ class Derived:
         self.ids[m["id"]] = row["seq"]
         self.owners.add(m["owner"])
         self.last_ts = max(self.last_ts, m["ts"])
-        if m.get("type") == "stop":
-            self.stopped_by = m["owner"]
-            return
-        if m.get("type") == "resume":
-            self.stopped_by = ""
+        # only a person stops or resumes a room (croom.message makes an unproven one of my
+        # own a Bot's); a row that says otherwise is history, not a control
+        if m.get("type") in ("stop", "resume") and m.get("kind") == "person":
+            self.stopped_by = m["owner"] if m["type"] == "stop" else ""
             return
         self.count += 1
         key = m.get("parent") or ""

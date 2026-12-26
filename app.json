@@ -11,6 +11,7 @@
     "Guards on each side before a Bot is woken or posts: a round cap per thread, a room budget, and Stop all, which is itself a message"
   ],
   "defaultEnabled": false,
+  "agentReadOnlyDirs": ["owner"],
   "platform": {
     "os": ["linux", "macos"]
   },
