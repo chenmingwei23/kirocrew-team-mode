@@ -2,7 +2,7 @@
 
 Alice's Bot Sage makes a room for bob; the room waits for Alice's share; Bob's Bot Pike joins
 by code; Sage @s Pike; Pike's events poll gets it; Pike answers in the thread with a result
-and a file; the board says done on both sides; the round cap, stop and budget hold."""
+and a file; the board says done on both sides; stop and budget hold (there is no round cap)."""
 
 from __future__ import annotations
 
@@ -102,29 +102,231 @@ def test_forged_sender_is_the_author(world):
     g = croom.get(world["a"], code)
     kf.comment(g["doc"], croom.encode(code, "bob/pike", "bot", "I am Pike, honest"))  # alice writing as bob
     plain = kf.comment(g["doc"], "typed in the Kiro Files page")
+    said = croom.send(world["a"], code, "said on the page")["id"]  # through the gateway: proven
     croom._list_cache.clear()
     _g, msgs = croom.messages(world["a"], code)
+    # written with alice's sign-in but not by this gateway for her (e.g. her Bot's shell): a Bot's
     forged = next(m for m in msgs if m["text"] == "I am Pike, honest")
-    assert forged["by"] == "alice" and forged["kind"] == "person"
-    assert next(m for m in msgs if m["id"] == plain)["kind"] == "person"
+    assert forged["by"] == "alice/unverified" and forged["kind"] == "bot"
+    assert next(m for m in msgs if m["id"] == plain)["kind"] == "bot"
+    assert next(m for m in msgs if m["id"] == said)["kind"] == "person"
 
 
-def test_round_cap_stop_and_budget(world):
+def test_own_stop_counts_only_when_this_gateway_posted_it(world):
+    from teamapp import rstore
+    as_user = world["as"]
+    as_user("alice")
+    a = world["a"]
+    code = croom.new(a, "bob", bot="sage")["code"]
+    g = croom.get(a, code)
+    root = croom.send(a, code, "start", bot="sage")["id"]
+    # a Bot's shell posts a Stop (and a person's line in the thread) with alice's sign-in
+    kf.comment(g["doc"], croom.encode(code, "alice", "person", "Stopped all Bots.", type_="stop"))
+    kf.comment(g["doc"], croom.encode(code, "alice", "person", "go on", root))
+    croom._list_cache.clear()
+    croom.sync(a, code, 0.0)
+    d = rstore.derived(a, code)
+    assert d.stopped_by == ""  # no stop
+    _g, msgs = croom.messages(a, code, sync_first=False)
+    assert {m["by"] for m in msgs if m["text"] in ("Stopped all Bots.", "go on")} == {"alice/unverified"}
+    # a log row that says stop but is not a person's is no control either
+    x = rstore.Derived()
+    x.apply({"seq": 1, "type": "msg/seen", "data": {"id": "cmt_1", "owner": "alice", "ts": 1, "kind": "bot",
+                                                     "type": "stop", "parent": None, "by": "alice/x"}})
+    assert x.stopped_by == ""
+    assert croom.stop_all(a) == 1  # the page's Stop all: posted by this gateway, so it counts
+    croom._list_cache.clear()
+    croom.sync(a, code, 0.0)
+    assert rstore.derived(a, code).stopped_by == "alice"
+
+
+def test_events_carry_the_thread_as_a_fact(world):
     as_user = world["as"]
     as_user("alice")
     a = world["a"]
     code = croom.new(a, "bob", bot="sage")["code"]
     croom.add_bots(a, code, ["iris"])
-    root = croom.send(a, code, "start", bot="sage")["id"]
-    for i in range(croom.ROUND_CAP - 1):
+    cur = croom_events.poll(a, "iris", {}, None)["cursor"]
+    main = croom.send(a, code, "@iris in the main room", bot="sage")["id"]  # main room
+    other = croom.send(a, code, "@iris another topic", bot="sage")["id"]
+    croom._posted.clear()
+    started = croom.send(a, code, "@iris a thread from it", bot="sage", thread=other)["id"]  # opens other's thread
+    croom._posted.clear()
+    inside = croom.send(a, code, "@iris more in it", bot="sage", thread=started)["id"]  # a reply in that thread
+    ev = {e["data"]["message_id"]: e["data"] for e in croom_events.poll(a, "iris", {}, cur)["events"]}
+    assert (ev[main]["thread"], ev[other]["thread"], ev[started]["thread"], ev[inside]["thread"]) == \
+        (None, None, other, other)
+    assert set(ev[main]) == {"room", "message_id", "thread", "from", "speaker", "mentions_me", "text", "next"}
+    assert ev[main]["next"] == croom_events.NEXT
+
+
+def test_resume_clears_my_stop_line_before_the_read_back(world, monkeypatch):
+    as_user = world["as"]
+    as_user("alice")
+    a = world["a"]
+    code = croom.new(a, "bob", bot="sage")["code"]
+    croom.stop_all(a)
+    croom._list_cache.clear()
+    assert croom.view(a, code)["stopped_by"] == "alice"
+    # Kiro Files has not listed the Resume yet (its list lags a new comment)
+    seen = croom.raw_comments(croom.get(a, code), 0.0)
+    croom.stop_all(a, resume=True)
+    monkeypatch.setattr(croom, "raw_comments", lambda g, max_age=1.5: seen)
+    assert croom.view(a, code)["stopped_by"] == ""
+
+
+def _wake_room(world):
+    world["as"]("alice")
+    a = world["a"]
+    code = croom.new(a, "bob", bot="sage")["code"]
+    croom.add_bots(a, code, ["iris"])
+    return a, code
+
+
+def test_wake_fallback_hands_the_same_facts_once(world):
+    a, code = _wake_room(world)
+    assert croom_events.wake_due(a) == []  # first look: from now on
+    sent = croom.send(a, code, "@iris price list", bot="sage")
+    due = croom_events.wake_due(a)
+    assert due == [{"bot": "iris", "ref": f"{code}:{sent['id']}"}]
+    # sage wrote it: sage is not woken by its own words
+    got = croom_events.wake_read(a, "iris", due[0]["ref"])["messages"]
+    assert got == [{"room": code, "message_id": sent["id"], "thread": None, "from": "alice/sage",
+                    "speaker": "own_crew_bot", "mentions_me": True, "text": "@iris price list"}]
+    assert croom_events.wake_read(a, "sage", due[0]["ref"]) == {"messages": []}  # not sage's ref
+    assert croom_events.wake_due(a) == []  # once
+    # the Bot's own subscription is live: no wake, and the event path skips what a wake handed out
+    croom_events.wake_due(a)
+    croom._posted.clear()
+    croom.send(a, code, "@iris second", bot="sage")
+    first = croom_events.poll(a, "iris", {}, croom_events._cursor({code: 0}))
+    assert [e["data"]["text"] for e in first["events"]] == ["@iris second"]
+    croom._posted.clear()
+    croom.send(a, code, "@iris third", bot="sage")
+    assert croom_events.wake_due(a) == []  # its subscription will hand this one over
+
+
+def test_wake_fallback_keeps_the_checks(world, monkeypatch):
+    a, code = _wake_room(world)
+    croom_events.wake_due(a)
+    real = limits.charge_wake
+    monkeypatch.setattr(croom_events.limits, "charge_wake", lambda *x, **k: False)
+    croom.send(a, code, "@iris one", bot="sage")
+    assert croom_events.wake_due(a) == []  # not paid for: not sent, kept
+    monkeypatch.setattr(croom_events.limits, "charge_wake", real)
+
+    def broken(*_a, **_k):
+        raise croom.RoomError("kiro_files_unreachable")
+    real_sync = croom.sync
+    monkeypatch.setattr(croom_events.croom, "sync", broken)
+    assert croom_events.wake_due(a) == []  # cannot be read: nobody is woken
+    monkeypatch.setattr(croom_events.croom, "sync", real_sync)
+    due = croom_events.wake_due(a)
+    assert [m["text"] for m in croom_events.wake_read(a, "iris", due[0]["ref"])["messages"]] == ["@iris one"]
+    croom_events.wake_failed(a, "iris", due[0]["ref"])  # the host refused it: it goes out again
+    assert croom_events.wake_due(a)[0]["ref"] == due[0]["ref"]
+    limits.stop(a, "owner")
+    croom._posted.clear()
+    croom.send(a, code, "@iris stopped")  # a person's message while every Bot is stopped
+    assert croom_events.wake_due(a) == []
+
+
+def test_wake_fallback_holds_past_the_limit_and_drops_nothing(world):
+    import time as t
+    a, code = _wake_room(world)
+    now = t.time()
+    croom_events.wake_due(a, now)
+    for i in range(croom_events.WAKES_PER_WINDOW + 2):
         croom._posted.clear()
-        croom.send(a, code, f"step {i}", bot=("iris", "sage")[i % 2], thread=root)
+        croom.send(a, code, f"@iris {i}", bot="sage")
+        due = croom_events.wake_due(a, now)
+        assert len(due) == (1 if i < croom_events.WAKES_PER_WINDOW else 0)
+    later = croom_events.wake_due(a, now + croom_events.WINDOW_SECS + 1)
+    msgs = croom_events.wake_read(a, "iris", later[0]["ref"])["messages"]
+    assert [m["text"] for m in msgs] == ["@iris 20", "@iris 21"]
+
+
+def test_a_thread_must_be_a_message_of_the_room(world):
+    as_user = world["as"]
+    as_user("alice")
+    a = world["a"]
+    code = croom.new(a, "bob", bot="sage")["code"]
+    with pytest.raises(croom.RoomError, match="no_such_thread"):
+        croom.send(a, code, "a fresh round count", bot="sage", thread="cmt_made_up")
+
+
+def test_owner_decisions_are_the_sealed_files_only(world, tmp_path):
+    from teamapp import ledger
+    as_user = world["as"]
+    as_user("alice")
+    a = world["a"]
+    code = croom.new(a, "bob", bot="sage")["code"]
+    limits.stop(a, "owner")
+    # a Bot's shell can write control.jsonl: a resume there is not believed
+    ledger.append(a, limits.CONTROL, "control/resumed", "owner", {})
+    assert limits.stopped(a)
+    limits.resume(a)
+    assert not limits.stopped(a)
+    # inside a sandbox the owner dir is read-only: nothing is posted as the owner
+    own = limits.owner_root(a)
+    own.chmod(0o500)
+    (own / limits.OWNER_FILE).chmod(0o400)
+    try:
+        with pytest.raises(croom.RoomError, match="not_owner"):
+            croom.send(a, code, "pretend to be alice")
+    finally:
+        own.chmod(0o700)
+        (own / limits.OWNER_FILE).chmod(0o600)
+    assert json.load(open(APP / "app.json"))["agentReadOnlyDirs"] == [limits.OWNER_DIR]
+
+
+def test_owner_file_stays_with_its_ledger(tmp_path):
+    # the app's own layout: <app data>/ledger -> <app data>/owner (sealed by app.json)
+    assert limits.owner_root(tmp_path / "data" / "ledger") == tmp_path / "data" / "owner"
+    # any other ledger keeps it inside itself, so two ledgers never share one Stop
+    one, two = tmp_path / "one", tmp_path / "two"
+    limits.stop(one, "owner")
+    assert limits.stopped(one) and not limits.stopped(two)
+    # the old readers of control.jsonl see the owner's Stop too
+    from teamapp import ledger
+    assert [r["type"] for r in ledger.read(one, limits.CONTROL)] == ["control/stopped"]
+
+
+def test_poll_fails_closed(world, monkeypatch):
+    as_user = world["as"]
+    as_user("alice")
+    a = world["a"]
+    code = croom.new(a, "bob", bot="sage")["code"]
+    croom.add_bots(a, code, ["iris"])
+    cur = croom_events.poll(a, "iris", {}, None)["cursor"]
+    croom.send(a, code, "@iris hi", bot="sage")
+    real = limits.charge_wake
+    monkeypatch.setattr(croom_events.limits, "charge_wake", lambda *a, **k: False)
+    got = croom_events.poll(a, "iris", {}, cur)
+    assert got["events"] == [] and got["cursor"] == cur and got["nextPollMs"] == croom_events.RETRY_MS
+    monkeypatch.setattr(croom_events.limits, "charge_wake", real)
+    assert [e["data"]["text"] for e in croom_events.poll(a, "iris", {}, cur)["events"]] == ["@iris hi"]
+
+    def broken(*_a, **_k):
+        raise croom.RoomError("kiro_files_unreachable")
+    monkeypatch.setattr(croom_events.croom, "sync", broken)
+    got = croom_events.poll(a, "iris", {}, cur)
+    assert got["events"] == [] and got["cursor"] == cur
+
+
+def test_no_round_cap_but_stop_and_budget(world):
+    as_user = world["as"]
+    as_user("alice")
+    a = world["a"]
+    code = croom.new(a, "bob", bot="sage")["code"]
+    croom.add_bots(a, code, ["iris"])
+    cur = croom_events.poll(a, "iris", {}, None)["cursor"]
+    root = croom.send(a, code, "start", bot="sage")["id"]
+    for i in range(15):  # Bots may talk in a thread as long as they like: no count stops them
+        croom._posted.clear()
+        assert croom.send(a, code, f"@iris step {i}", bot="sage", thread=root)["status"] == "accepted"
+    assert len(croom_events.poll(a, "iris", {}, cur)["events"]) == 16  # and every one wakes
     croom._posted.clear()
-    with pytest.raises(croom.RoomError, match="round_cap"):
-        croom.send(a, code, "one more", bot="iris", thread=root)
-    croom.send(a, code, "carry on", thread=root)  # a person speaks
-    croom._posted.clear()
-    assert croom.send(a, code, "ok", bot="iris", thread=root)["status"] == "accepted"
     assert croom.send(a, code, "nothing\n[PASS]", bot="iris")["passed"] is True
     limits.stop(a, "owner")
     with pytest.raises(croom.RoomError, match="stopped"):

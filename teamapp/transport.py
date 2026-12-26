@@ -30,6 +30,9 @@ from . import kf
 KIRO_FILES = "kiro-files"
 SLACK = "slack"
 NAMES = (KIRO_FILES, SLACK)
+#: What a message id looks like on each transport: a Kiro Files comment id, a Slack ``ts``.
+#: A ``thread`` field must be an id of the room's own transport.
+ID_PREFIX = {KIRO_FILES: "cmt_", SLACK: "slk_"}
 ROOT_FOLDER = "/Team Mode rooms"
 DOC_NAME = "room.md"
 _CODE = re.compile(r"\b([2-9A-HJKMNP-Z]{3}-[2-9A-HJKMNP-Z]{3})\b")
@@ -112,3 +115,13 @@ def get(name: str | None) -> Any:
 
 def of(g: dict) -> Any:
     return get(g.get("transport"))
+
+
+def id_prefix(g: dict) -> str:
+    """The message id prefix of room *g*'s transport."""
+    return ID_PREFIX.get(g.get("transport") or KIRO_FILES, ID_PREFIX[KIRO_FILES])
+
+
+def prefix_of(mid: object) -> str:
+    """The transport prefix *mid* carries, or "" when it is no message id we know."""
+    return next((p for p in ID_PREFIX.values() if str(mid or "").startswith(p)), "")

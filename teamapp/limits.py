@@ -42,6 +42,16 @@ from pathlib import Path
 from . import ledger
 
 CONTROL = "control.jsonl"
+#: The owner's own decisions live apart, in ``<app data>/owner/`` (``OWNER_DIR``), which
+#: ``app.json`` declares in ``agentReadOnlyDirs``: every agent sandbox (a Bot's shell, the
+#: Bot's own Team Mode tool server) can read it and never write it, while the in-gateway
+#: page routes and the owner's own terminal can. ``control.jsonl`` stays writable by the
+#: tool server (it charges wakes), so a row of these types found there is not believed,
+#: except a stop, which only tightens.
+OWNER_DIR = "owner"
+OWNER_FILE = "owner.jsonl"
+AUTHORITY = frozenset({"control/stopped", "control/resumed", "budget/reset", "room/budget_added",
+                       "budget/limits_set"})
 
 # --- token budgets: one per room, one gateway total as the backstop
 TOTAL_TOKENS_EST = 2_000_000
@@ -84,8 +94,39 @@ def hard_caps() -> dict[str, int]:
             "owner_away_secs": OWNER_AWAY_SECS}
 
 
+def owner_root(root: Path) -> Path:
+    """The sealed ledger root beside ``root`` (``<app data>/ledger`` -> ``<app data>/owner``,
+    which ``app.json`` seals). A ledger kept anywhere else (``TEAM_MODE_LEDGER``, a test's
+    directory) keeps its owner file inside itself, never in a directory it does not own."""
+    root = Path(root)
+    return root.parent / OWNER_DIR if root.name == "ledger" else root / OWNER_DIR
+
+
+def owner_rows(root: Path) -> list[dict]:
+    r = owner_root(root)
+    return ledger.read(r, OWNER_FILE) if (r / OWNER_FILE).exists() else []
+
+
+def owner_append(root: Path, rows: list[tuple[str, str, dict]]) -> list[int]:
+    """Write the owner's rows. Raises ``OSError`` inside an agent sandbox (sealed)."""
+    return ledger.append_many(owner_root(root), [(OWNER_FILE, t, by, d) for t, by, d in rows])
+
+
+def owner_decide(root: Path, rows: list[tuple[str, str, dict]]) -> list[int]:
+    """An owner's decision: into the sealed owner file first (what :func:`_control` believes),
+    then the same rows into ``control.jsonl`` as before, for the readers that read that file
+    themselves (the old rooms' modules and ``crons/inbox_probe.py``). Inside a sandbox the
+    first write fails, so nothing is written at all."""
+    owner_append(root, rows)
+    return ledger.append_many(root, [(CONTROL, t, by, d) for t, by, d in rows])
+
+
 def _control(root: Path) -> list[dict]:
-    return ledger.read(root, CONTROL)
+    """``control.jsonl`` with the owner's decisions taken only from the sealed file, in time order."""
+    rows = [r for r in ledger.read(root, CONTROL)
+            if r["type"] not in AUTHORITY or (r["type"] == "control/stopped")]
+    rows += owner_rows(root)
+    return sorted(rows, key=lambda r: r["ts"])
 
 
 def effective_caps(rows: list[dict]) -> dict:
@@ -117,9 +158,8 @@ def set_limits(root: Path, values: object, by: str = "owner") -> dict:
         if not isinstance(v, int) or isinstance(v, bool) or v < MIN_CAPS.get(k, 1) or v > 10 ** 9:
             return {"status": "refused", "reason": "bad_limit", "key": k}
         clean[k] = v
-    with ledger.transaction(root):
-        ledger.append(root, CONTROL, "budget/limits_set", by, {"limits": clean})
-        return {"status": "accepted", **effective_caps(_control(root))}
+    owner_decide(root, [("budget/limits_set", by, {"limits": clean})])
+    return {"status": "accepted", **effective_caps(_control(root))}
 
 
 def owner_seen_ts(rows: list[dict]) -> float | None:
@@ -287,13 +327,12 @@ def add_room_budget(root: Path, room: str, by: str = "owner") -> dict:
     """One more room budget for ``room`` (the owner's button in the room). If the gateway
     total had stopped everything, that is started again too (``budget/reset``), since
     one room's button cannot help while the backstop holds every room."""
-    with ledger.transaction(root):
-        rows = _control(root)
-        out = [(CONTROL, "room/budget_added", by, {"channel_id": room})]
-        if stopped(root, rows) and stop_reason(root) == "budget":
-            out = [(CONTROL, "budget/reset", by, {}), (CONTROL, "control/resumed", by, {})]
-        ledger.append_many(root, out)
-        return {"status": "accepted", **room_budget(root, room)}
+    rows = _control(root)
+    out = [("room/budget_added", by, {"channel_id": room})]
+    if stopped(root, rows) and stop_reason(root) == "budget":
+        out = [("budget/reset", by, {}), ("control/resumed", by, {})]
+    owner_decide(root, out)
+    return {"status": "accepted", **room_budget(root, room)}
 
 
 def _split(tokens: int, rooms: list[str]) -> dict[str, int]:
@@ -368,14 +407,14 @@ def charge_wake(root: Path, lead_id: str, now: float | None = None, rooms: list[
 
 
 def stop(root: Path, reason: str, by: str = "owner") -> int:
-    return ledger.append(root, CONTROL, "control/stopped", by, {"reason": reason})
+    return owner_decide(root, [("control/stopped", by, {"reason": reason})])[0]
 
 
 def resume(root: Path, *, reset_budget: bool = False, by: str = "owner") -> list[int]:
-    rows = [(CONTROL, "control/resumed", by, {})]
+    rows = [("control/resumed", by, {})]
     if reset_budget:
-        rows.insert(0, (CONTROL, "budget/reset", by, {}))
-    return ledger.append_many(root, rows)
+        rows.insert(0, ("budget/reset", by, {}))
+    return owner_decide(root, rows)
 
 
 # --------------------------------------------------------------------------- chain segments

@@ -58,11 +58,15 @@ TOOLS = [
                        "members, the @s you owe, and its latest messages (or one thread's). Call it before you "
                        "answer in a room.",
      _schema({"room": _STR, "thread": _STR, "limit": _INT}, ("room",))),
-    ("team_room_send", "Team Mode: post in a room (room = its code). thread = the id of the message you answer, "
-                       "to reply in its thread; leave it out to post in the main room. @name a Bot to give it "
-                       "work. When you hand back the work someone @-ed you for, set result=true and give files "
-                       "(1-5 absolute paths) if you made any. A last line [PASS] posts nothing. End with "
-                       "[ASK HUMAN] when a person must decide. Never post secrets or local paths.",
+    ("team_room_wake", "Team Mode: the messages a wake from this app stands for. ref: the ref the wake "
+                       "named (<room>:<message_id>). Each message: room, message_id, thread (null in the "
+                       "main room), from, speaker, mentions_me, text.",
+     _schema({"ref": _STR}, ("ref",))),
+    ("team_room_send", "Team Mode: post in a room (room = its code). thread: the id of a message in the room; "
+                       "the post goes into that message's thread (a main-room message's id starts its thread). "
+                       "Without thread the post goes to the main room. @name names a Bot. result=true marks "
+                       "a handed-back result; files: 1-5 absolute paths to attach. A last line [PASS] posts "
+                       "nothing; a last line [ASK HUMAN] marks a question for a person.",
      _schema({"room": _STR, "text": _STR, "thread": _STR, "result": {"type": "boolean"}, "files": _IDS},
              ("room", "text"))),
     ("team_directory", "Team Mode: registered leads (lead_id, handle, kind).", _schema({})),
@@ -461,7 +465,9 @@ def call(name: str, args: dict, root: Path = None) -> dict:
     raise ToolError(f"unknown tool: {name}")
 
 
-_SLOT = re.compile(r"^(?:dashboard:)?member-([a-z0-9][a-z0-9_-]{0,63}?)(?:-[0-9]+)?$")
+# a Bot's slot, as core names it: ``member-<slug>``, maybe ``-<n>``, and since core
+# memory-bound slots ``.memory-member-<slug>-<hex>`` after it
+_SLOT = re.compile(r"^(?:dashboard:)?member-([a-z0-9][a-z0-9_-]{0,63}?)(?:-[0-9]+)?(?:\.memory-[a-z0-9_-]+)?$")
 
 
 def bot_slug(label: str) -> str | None:
@@ -489,6 +495,8 @@ def _room_call(name: str, a: dict, root: Path) -> dict:
                 if bot in g["bots"]:
                     out.append({"room": code, "title": g["title"], "made_by": g["host_alias"], "friend": g["friend"]})
             return {"rooms": out}
+        if name == "team_room_wake":
+            return croom_events.wake_read(root, bot, str(a["ref"]))
         if name == "team_room_read":
             g, msgs = croom.messages(root, a["room"])
             me = g["host_alias"] if g["host"] else g["friend"]

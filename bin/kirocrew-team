@@ -1,7 +1,10 @@
 #!/usr/bin/env python3
 """kirocrew-team: Team Mode remote rooms from a terminal, the same code the Bot tools use.
 
-  kirocrew-team room new <friend-alias> --bot <bot> [--title T]   make a room, print its code
+  kirocrew-team room new <friend-alias> --bot <bot> [--title T] [--via slack]
+                                                                  make a room, print its code
+  kirocrew-team slack token                                       store a Slack token read from
+                                                                  stdin: xoxb- (bot) or xapp- (push)
   kirocrew-team room join <CODE> --bot <bot>                      a Bot of mine joins with a code
   kirocrew-team room add-bot <CODE> <bot>                         put one more Bot of mine in
   kirocrew-team room ls                                           my rooms, codes and members
@@ -35,6 +38,23 @@ def _root() -> Path:
     return home / "apps" / "team-mode" / "data" / "ledger"
 
 
+def _slack_token(data_dir: Path) -> int:
+    """One token from stdin (never an argument: it would sit in the shell history)."""
+    from teamapp import pipe_slack, slack_socket
+    tok = sys.stdin.readline().strip()
+    try:
+        if tok.startswith("xapp-"):
+            slack_socket.save_app_token(data_dir, tok)
+            print("Slack app-level token stored: new messages are pushed (Socket Mode)")
+        else:
+            pipe_slack.save_token(data_dir, tok)
+            print("Slack bot token stored: New room can use Slack")
+    except ValueError:
+        print("not a Slack token: give the xoxb-... bot token or the xapp-... app-level token", file=sys.stderr)
+        return 2
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="kirocrew-team")
     sub = p.add_subparsers(dest="group", required=True)
@@ -43,6 +63,9 @@ def main(argv: list[str] | None = None) -> int:
     n.add_argument("friend")
     n.add_argument("--bot", required=True)
     n.add_argument("--title", default="")
+    n.add_argument("--via", choices=("kiro-files", "slack"), default="kiro-files")
+    sl = sub.add_parser("slack").add_subparsers(dest="cmd", required=True)
+    sl.add_parser("token")
     j = room.add_parser("join")
     j.add_argument("code")
     j.add_argument("--bot", required=True)
@@ -59,9 +82,11 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--thread")
     args = p.parse_args(argv)
     root = _root()
+    if args.group == "slack":
+        return _slack_token(root.parent)
     try:
         if args.cmd == "new":
-            out = croom.new(root, args.friend, args.title, bot=args.bot)
+            out = croom.new(root, args.friend, args.title, bot=args.bot, via=args.via)
             print(f"room code: {out['code']}")
             print(f"share it once with {out['friend']}: {out['share_command']}")
             print(f"  (or open {out['doc_url']} in Kiro Files and share its folder as Editor)")

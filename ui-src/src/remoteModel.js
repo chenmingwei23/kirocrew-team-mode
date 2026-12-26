@@ -13,7 +13,6 @@ export const REASON = {
   kiro_files_missing: 'Install the kiro-files command first.',
   not_your_room: 'Only the person who made the room can do that.',
   stopped: 'All Bots are stopped. Resume them first.',
-  round_cap: 'This thread hit its round limit.',
   budget_spent: 'This room\'s budget is used up. Add budget first.',
   text_too_long: 'That message is too long.',
   empty_text: 'Type something first.',

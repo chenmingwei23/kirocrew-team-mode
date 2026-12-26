@@ -28,7 +28,7 @@ from __future__ import annotations
 import re
 import secrets
 import time
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -44,9 +44,6 @@ ALIAS_RE = re.compile(r"^[a-z][a-z0-9._-]{1,63}$")
 SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
 _MENTION = re.compile(r"(?<![\w@])@([A-Za-z0-9][A-Za-z0-9._/-]{0,80})")
 PASS, ASK = "[PASS]", "[ASK HUMAN]"
-#: Bot comments one thread takes in a row with no person speaking there. Past it, no Bot is
-#: woken for that thread and no Bot may post in it until a person does.
-ROUND_CAP = 12
 HISTORY = 200
 
 
@@ -185,21 +182,95 @@ def encode(code: str, sender: str, kind: str, text: str = "", thread: str | None
     return json.dumps(body, ensure_ascii=False, separators=(",", ":"))
 
 
-def message(c: dict) -> dict | None:
+UNVERIFIED = "unverified"
+
+
+def _sha(body: str) -> str:
+    import hashlib
+    return hashlib.sha256(body.encode("utf-8")).hexdigest()
+
+
+def owner_proof(root: Path, code: str) -> Any:
+    """``proven(id, body)``: whether this gateway posted *body* as *id* in room *code* for its
+    owner. Like core's ``bot_messaging.expect_owner_post`` / ``is_owner_post``: a post is
+    announced before it is sent (``post/expected``) and bound to its id once it returns
+    (``post/bound``), so a message read before the bind is still known by its text. Both
+    rows are in the sealed owner file (``limits.owner_append``), which no agent can write."""
+    bound: dict[str, str] = {}
+    pending: dict[str, int] = {}
+    for r in limits.owner_rows(root):
+        d = r["data"]
+        if d.get("code") != code:
+            continue
+        if r["type"] == "post/expected":
+            pending[d["sha"]] = pending.get(d["sha"], 0) + 1
+        elif r["type"] == "post/bound":
+            bound[d["id"]] = d["sha"]
+            pending[d["sha"]] = pending.get(d["sha"], 0) - 1
+
+    def proven(mid: str, body: str) -> bool:
+        sha = _sha(body)
+        if mid in bound:
+            return bound[mid] == sha  # same id, and the words are still the ones posted
+        return pending.get(sha, 0) > 0
+    return proven
+
+
+def _post_as_owner(root: Path, g: dict, body: str) -> str:
+    """Post *body* for my owner, announced and bound in the sealed owner file. Inside an
+    agent sandbox the announce cannot be written, so nothing is posted."""
+    sha = _sha(body)
+    try:
+        limits.owner_append(root, [("post/expected", "owner", {"code": g["code"], "sha": sha})])
+    except OSError as exc:
+        raise RoomError("not_owner", "only your owner's page or terminal can post as your owner") from exc
+    cid = transport.of(g).post(g, body)
+    limits.owner_append(root, [("post/bound", "owner", {"code": g["code"], "sha": sha, "id": cid})])
+    _note_own(root, g, cid, body)
+    return cid
+
+
+def _note_own(root: Path, g: dict, cid: str, body: str) -> None:
+    """Put a post of mine into my log at once, so my own page shows it (a Resume clears the
+    Stop line) before the transport lists it back; the read-back skips it by id."""
+    from . import rstore
+    me = g["host_alias"] if g["host"] else g["friend"]
+    c = {"commentId": cid, "author": {"displayName": me}, "body": body,
+         "createdAt": datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")}
+    m = message(c)
+    d = rstore.derived(root, g["code"])
+    if m and cid and cid not in d.ids:
+        m["mentions"] = resolve_mentions(m["text"], members(g, [m], me, d),
+                                         other=g["friend"] if g["host"] else g["host_alias"])
+        rstore.append(root, g["code"], [m], d)
+
+
+def message(c: dict, mine: str = "", proven: Any = None) -> dict | None:
     """One comment as a message. The JSON body says who and which thread; the Kiro Files author
     says which crew. A ``from`` naming another crew than the author is not believed: the text
     is shown as the author's own. A comment that is not our JSON (a person typing in the Kiro
-    Files page) is that person's message in the main room."""
+    Files page) is that person's message in the main room.
+
+    My own crew's Bots post with my own sign-in, so the author cannot tell me from my Bots.
+    With *proven* (``proven(id, body) -> bool``, :func:`owner_proof`), a person's message
+    (a stop and a resume included) by my own alias *mine* counts only when this gateway
+    recorded posting it for me; any other is a Bot's (``<alias>/unverified``) and can neither
+    stop, resume nor reset a thread's round count. The other crew's person is still believed
+    (version 1 has no signatures)."""
     import json
     raw = str(c.get("body") or "")
     who = str((c.get("author") or {}).get("displayName") or c.get("authorId") or "").split("@")[0]
     base = {"id": str(c.get("commentId") or ""), "owner": who, "ts": _ms(c.get("createdAt") or ""),
             "status": c.get("status") or "open"}
+    doubt = proven is not None and mine and who.lower() == mine.lower() and not proven(base["id"], raw)
     try:
         d = json.loads(raw) if raw.lstrip().startswith("{") else None
     except ValueError:
         d = None
     if not isinstance(d, dict) or d.get("tm") != 1:
+        if doubt:
+            return {**base, "parent": None, "by": f"{who}/{UNVERIFIED}", "kind": "bot", "text": raw.strip(),
+                    "result": False, "files": [], "system": False, "type": ""}
         return {**base, "parent": None, "by": who, "kind": "person", "text": raw.strip(), "result": False,
                 "files": [], "system": False, "type": ""}
     sender = str(d.get("from") or "")
@@ -208,7 +279,11 @@ def message(c: dict) -> dict | None:
         sender, kind = who, "person"  # not this author's to claim
     if kind == "bot" and not SLUG_RE.match(sender.split("/", 1)[1] if "/" in sender else ""):
         sender, kind = who, "person"
-    thread = d.get("thread") if isinstance(d.get("thread"), str) and d["thread"].startswith("cmt_") else None
+    if kind == "person" and doubt:
+        sender, kind = f"{who}/{UNVERIFIED}", "bot"  # not posted by this gateway for me
+    # a thread names a message of this same room, so it carries the transport prefix this id does
+    own = transport.prefix_of(base["id"])
+    thread = d.get("thread") if own and isinstance(d.get("thread"), str) and d["thread"].startswith(own) else None
     files = [f for f in d.get("files") or [] if isinstance(f, dict) and isinstance(f.get("name"), str)
              and str(f.get("url", "")).startswith("https://")]
     type_ = d.get("type") if d.get("type") in TYPES and kind == "person" else ""
@@ -271,18 +346,6 @@ def resolve_mentions(text: str, mem: list[dict], other: str = "") -> list[str]:
     return out
 
 
-def thread_rounds(msgs: list[dict], root_id: str | None) -> int:
-    """Bot messages in a row in this thread (root and its replies) since a person spoke there."""
-    n = 0
-    for m in msgs:
-        if m["system"]:
-            continue
-        in_it = m["parent"] is None if root_id is None else (m["parent"] == root_id or m["id"] == root_id)
-        if in_it:
-            n = n + 1 if m["kind"] == "bot" else 0
-    return n
-
-
 # --------------------------------------------------------------------------- make and join
 
 
@@ -332,7 +395,8 @@ def subscribe_hint(code: str) -> str:
 
 def share_step(g: dict) -> str:
     cmd = share_command(g)
-    how = (f"Your owner must let {g['friend']} in once: run in a terminal: {cmd} . " if cmd else
+    where = "do this in Slack" if g.get("transport") == transport.SLACK else "run in a terminal"
+    how = (f"Your owner must let {g['friend']} in once: {where}: {cmd} . " if cmd else
            f"Your owner must let {g['friend']} into the room once (see the Team Mode page). ")
     return (how + f"Then send {g['friend']} the code {g['code']}; they tell their Bot: join {g['code']}. "
             "Never do this step yourself: it waits for a person.")
@@ -427,12 +491,16 @@ def sync(root: Path, code: object, max_age: float = 1.5) -> dict:
         rows = raw_comments(g, max_age)
     except kf.KfError as exc:
         raise RoomError(exc.code, exc.detail) from exc
-    new = [m for m in (message(c) for c in rows) if m and m["id"]]
-    new.sort(key=lambda m: (m["ts"], m["id"]))
     d = rstore.derived(root, g["code"])
-    fresh = [m for m in new if m["id"] not in d.ids]
+    me = g["host_alias"] if g["host"] else g["friend"]
+    rows = [c for c in rows if str(c.get("commentId") or "") not in d.ids]
+    # shortcut: two test crews on one Kiro Files user cannot tell each other's person apart,
+    # so the same-account test switch believes every person; never set it for real use
+    proven = None if kf.settings(Path(root).parent)["same_account_test"] else owner_proof(root, g["code"])
+    new = [m for m in (message(c, me, proven) for c in rows) if m and m["id"]]
+    new.sort(key=lambda m: (m["ts"], m["id"]))
+    fresh = new
     if fresh:
-        me = g["host_alias"] if g["host"] else g["friend"]
         mem = members(g, fresh, me, d)
         for m in fresh:
             m["mentions"] = resolve_mentions(m["text"], mem, other=g["friend"] if g["host"] else g["host_alias"])
@@ -513,7 +581,6 @@ def view(root: Path, code: object, msgs: list[dict] | None = None) -> dict:
             "last_ts": max(d.last_ts, int(g["opened_ts"] * 1000)),
             "budget": {"used": b["used"], "cap": b["cap"], "spent": b["spent"]},
             "rules": {"text": rules, "editable": g["host"], "max": room_rules.MAX_CHARS},
-            "rounds": {"cap": ROUND_CAP, "editable": False},
             "stopped_by": d.stopped_by,
             "wake_filter": {"on": False, "ready": False}}
 
@@ -569,11 +636,11 @@ def stop_all(root: Path, resume: bool = False) -> int:
     for code, g in rooms(root).items():
         me = g["host_alias"] if g["host"] else g["friend"]
         try:
-            transport.of(g).post(g, encode(code, me, "person", "Resumed all Bots." if resume else "Stopped all Bots.",
-                                        type_="resume" if resume else "stop"))
+            _post_as_owner(root, g, encode(code, me, "person", "Resumed all Bots." if resume else "Stopped all Bots.",
+                                           type_="resume" if resume else "stop"))
             _list_cache.pop(g["doc"], None)
             told += 1
-        except kf.KfError:
+        except (kf.KfError, RoomError):
             continue  # this room is not told; the local stop holds either way
     return told
 
@@ -586,7 +653,7 @@ _posted: dict[str, list[float]] = {}
 
 def send(root: Path, code: object, text: object, *, bot: str | None = None, thread: str | None = None,
          result: bool = False, files: list[dict] | None = None, data_dir: Path | None = None) -> dict:
-    """Post one message: a person's (``bot`` None) or my Bot's. Checks stop, budget, round cap,
+    """Post one message: a person's (``bot`` None) or my Bot's. Checks stop, budget,
     length and our own rate before anything is written."""
     g = get(root, code)
     cfg = kf.settings(data_dir)
@@ -605,7 +672,7 @@ def send(root: Path, code: object, text: object, *, bot: str | None = None, thre
         raise RoomError("empty_text")
     if len(text) > cfg["comment_max_chars"]:
         raise RoomError("text_too_long", f"at most {cfg['comment_max_chars']} characters")
-    if thread is not None and not str(thread).startswith("cmt_"):
+    if thread is not None and not str(thread).startswith(transport.id_prefix(g)):
         raise RoomError("bad_thread", "thread is the id of the message you answer")
     from . import rstore
     sync(root, g["code"])
@@ -613,13 +680,13 @@ def send(root: Path, code: object, text: object, *, bot: str | None = None, thre
     if thread:
         # a thread is named by its first message; answering a later one keeps that topic
         seq = d.ids.get(thread)
-        if seq:
-            first = ledger.read(root, rstore.log_file(g["code"]), since_seq=seq - 1)[0]["data"]
-            thread = first.get("parent") or first["id"]
+        if not seq:
+            # an id this room never had would start a fresh round count: refuse it
+            raise RoomError("no_such_thread", "thread is the id of a message in this room; read the room first")
+        first = ledger.read(root, rstore.log_file(g["code"]), since_seq=seq - 1)[0]["data"]
+        thread = first.get("parent") or first["id"]
     if bot is not None and d.stopped_by:
         raise RoomError("stopped", f"{d.stopped_by} stopped every Bot in this room; end this turn")
-    if bot is not None and d.rounds.get(thread or "", 0) >= ROUND_CAP:
-        raise RoomError("round_cap", "Bots have talked enough in this thread; a person must speak first. End this turn.")
     now = time.time()
     recent = [t for t in _posted.get(g["code"], []) if now - t < 60]
     if len(recent) >= cfg["posts_per_minute"]:
@@ -630,7 +697,7 @@ def send(root: Path, code: object, text: object, *, bot: str | None = None, thre
     if len(body) > 4000:
         raise RoomError("text_too_long", "the message and its file list must fit 4000 characters")
     try:
-        cid = transport.of(g).post(g, body)
+        cid = _post_as_owner(root, g, body) if bot is None else transport.of(g).post(g, body)
     except kf.KfError as exc:
         raise RoomError(exc.code, exc.detail) from exc
     _posted[g["code"]] = recent + [now]

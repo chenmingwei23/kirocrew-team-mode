@@ -64,12 +64,20 @@ def test_bot_makes_joins_talks_and_is_woken(world, monkeypatch):  # noqa: F811
         _call(b, "", "team_room_list", {}, monkeypatch)
 
 
+def test_bot_slug_reads_memory_bound_slots():
+    # core names a Bot's slot member-<slug>.memory-member-<slug>-<hex> now
+    assert srv.bot_slug("dashboard:member-pike.memory-member-pike-966c8934c92f404b") == "pike"
+    assert srv.bot_slug("dashboard:member-sage") == "sage"
+    assert srv.bot_slug("dashboard:member-sage-2") == "sage"
+
+
 def test_old_tools_hidden_and_unknown_transport(world, monkeypatch):  # noqa: F811
     monkeypatch.delenv("TEAM_MODE_FULL", raising=False)
     monkeypatch.delenv("TEAM_MODE_LEGACY", raising=False)
     names = [t["name"] for t in _rpc(world["a"], "x", {"jsonrpc": "2.0", "id": 1, "method": "tools/list"},
                                      monkeypatch)["result"]["tools"]]
-    assert names == ["team_room_new", "team_room_join", "team_room_list", "team_room_read", "team_room_send"]
+    assert names == ["team_room_new", "team_room_join", "team_room_list", "team_room_read", "team_room_wake",
+                     "team_room_send"]
     world["as"]("alice")
     with pytest.raises(croom.RoomError, match="bad_transport"):
         croom.new(world["a"], "bob", bot="sage", via="carrier-pigeon")

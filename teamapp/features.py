@@ -47,7 +47,8 @@ def legacy() -> bool:
 
 
 #: What a Bot sees in this version: rooms on Kiro Files comments (croom.py).
-ROOM_TOOLS = frozenset({"team_room_new", "team_room_join", "team_room_list", "team_room_read", "team_room_send"})
+ROOM_TOOLS = frozenset({"team_room_new", "team_room_join", "team_room_list", "team_room_read", "team_room_send",
+                        "team_room_wake"})
 
 
 def tool_on(name: str) -> bool:
