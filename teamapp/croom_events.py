@@ -88,11 +88,14 @@ def poll(root: Path, bot: str, arguments: dict | None, cursor: object, now: floa
     mine = [g for c, g in croom.rooms(root).items() if bot in g["bots"] and (not only or c == only)]
     stopped = limits.stopped(root)
     out, more = [], False
+    from . import kfstream
+    streamed = kfstream.alive(Path(root).parent)  # the gateway's streams keep the log fresh
     for g in mine:
-        try:
-            croom.sync(root, g["code"])
-        except croom.RoomError:
-            pass  # Kiro Files cannot be read now: what is in the log still goes out
+        if not streamed:
+            try:
+                croom.sync(root, g["code"])
+            except croom.RoomError:
+                pass  # Kiro Files cannot be read now: what is in the log still goes out
         code = g["code"]
         tail = ledger.tail_seq(root, rstore.log_file(code))
         if fresh or code not in marks:

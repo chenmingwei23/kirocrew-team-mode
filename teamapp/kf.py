@@ -21,8 +21,8 @@ from .pipe_kirofiles import INSTALL_HINT, find_ks as find_cli
 
 #: Unconfirmed by Kiro Files (2026-12-26): each one is a setting.
 SETTINGS: dict[str, Any] = {
-    "comment_max_chars": 3900,       # Kiro Files: 4000 UTF-16 units a comment (relayed contract); our prefix fits under it
-    "posts_per_minute": 30,          # our own cap on comments this gateway posts per room
+    "comment_max_chars": 1400,       # probe: an event carries ~1500 chars of body; 4000 is the hard cap
+    "posts_per_minute": 60,          # probe: 50 in 1.5 s were not limited; room for many rooms and Bots
     "own_echo": True,                # a comment we posted comes back in the listing / events
     "share_needs_person": True,      # a share always waits for a person (never run by the app)
     "poll_ms": 3000,                 # how often a Bot's events poll may come back

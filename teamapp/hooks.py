@@ -779,9 +779,16 @@ async def on_startup(ctx: Any) -> None:
     ledger.append(root, limits.CONTROL, "app/started", "app", {})
     import os
     if os.environ.get("TEAM_MODE_LEGACY") != "1":
-        # Remote rooms on Kiro Files comments need no loop here: a Bot is woken by the MCP
-        # Events its own harness polls on the Team Mode server (croom_events.py). The old
-        # wake loop and the JSONL pipe run only for the old rooms, with TEAM_MODE_LEGACY=1.
+        # Remote rooms on Kiro Files comments: one Kiro Files stream per room keeps each room's
+        # local log fresh (kfstream.py); a Bot is woken by the MCP Events its own harness polls
+        # on the Team Mode server (croom_events.py). No wake loop here. The old wake loop and the
+        # JSONL pipe run only for the old rooms, with TEAM_MODE_LEGACY=1.
+        from . import kf, kfstream
+        if kf.available() and os.environ.get("TEAM_MODE_NO_STREAM") != "1":
+            stop = asyncio.Event()
+            streams = kfstream.Streams(root, Path(ctx.data_dir))
+            task = asyncio.create_task(streams.run(stop), name="team-mode-kiro-files-streams")
+            _tasks[str(root) + "#streams"] = (task, stop)
         return
     stop = asyncio.Event()
     task = asyncio.create_task(wake.run_loop(ctx, root, stop), name="team-mode-wake-loop")
@@ -808,7 +815,7 @@ async def on_shutdown(ctx: Any) -> None:
     for p in (_pipes.pop(str(root), {}) or {}).values():
         if hasattr(p, "close"):
             p.close()  # stops a Kiro Space pipe's `ks watch` peer
-    for key in (str(root), str(root) + "#cross"):
+    for key in (str(root), str(root) + "#cross", str(root) + "#streams"):
         entry = _tasks.pop(key, None)
         if entry is None:
             continue
