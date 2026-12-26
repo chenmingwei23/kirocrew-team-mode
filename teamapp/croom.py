@@ -28,7 +28,7 @@ from __future__ import annotations
 import re
 import secrets
 import time
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -226,7 +226,23 @@ def _post_as_owner(root: Path, g: dict, body: str) -> str:
         raise RoomError("not_owner", "only your owner's page or terminal can post as your owner") from exc
     cid = transport.of(g).post(g, body)
     limits.owner_append(root, [("post/bound", "owner", {"code": g["code"], "sha": sha, "id": cid})])
+    _note_own(root, g, cid, body)
     return cid
+
+
+def _note_own(root: Path, g: dict, cid: str, body: str) -> None:
+    """Put a post of mine into my log at once, so my own page shows it (a Resume clears the
+    Stop line) before the transport lists it back; the read-back skips it by id."""
+    from . import rstore
+    me = g["host_alias"] if g["host"] else g["friend"]
+    c = {"commentId": cid, "author": {"displayName": me}, "body": body,
+         "createdAt": datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")}
+    m = message(c)
+    d = rstore.derived(root, g["code"])
+    if m and cid and cid not in d.ids:
+        m["mentions"] = resolve_mentions(m["text"], members(g, [m], me, d),
+                                         other=g["friend"] if g["host"] else g["host_alias"])
+        rstore.append(root, g["code"], [m], d)
 
 
 def message(c: dict, mine: str = "", proven: Any = None) -> dict | None:

@@ -160,6 +160,21 @@ def test_events_carry_the_thread_as_a_fact(world):
     assert ev[main]["next"] == croom_events.NEXT
 
 
+def test_resume_clears_my_stop_line_before_the_read_back(world, monkeypatch):
+    as_user = world["as"]
+    as_user("alice")
+    a = world["a"]
+    code = croom.new(a, "bob", bot="sage")["code"]
+    croom.stop_all(a)
+    croom._list_cache.clear()
+    assert croom.view(a, code)["stopped_by"] == "alice"
+    # Kiro Files has not listed the Resume yet (its list lags a new comment)
+    seen = croom.raw_comments(croom.get(a, code), 0.0)
+    croom.stop_all(a, resume=True)
+    monkeypatch.setattr(croom, "raw_comments", lambda g, max_age=1.5: seen)
+    assert croom.view(a, code)["stopped_by"] == ""
+
+
 def test_a_thread_must_be_a_message_of_the_room(world):
     as_user = world["as"]
     as_user("alice")
