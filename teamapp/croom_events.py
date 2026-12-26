@@ -1,22 +1,26 @@
 """``room.message`` MCP Events for rooms on Kiro Files comments (``croom.py``).
 
 The Bot's harness subscribes on the Team Mode server (KAS natively; any other harness through
-Kiro Crew's auto events shim, core #54547). Each poll reads the comments of every room this
-Bot is in (``kiro-files comment --json``) and returns the ones after the cursor.
+Kiro Crew's auto events shim, core #54547). An event is one row of the room's local log
+(``rstore``): the server first brings the log up to date from Kiro Files (``croom.sync``),
+then returns the rows after the cursor.
 
-Why the server polls the comment list and does not subscribe to Kiro Files'
-``files.comment.changed``: Kiro Files' production MCP server has no Events yet (relayed
-contract, section 0). ``SOURCE`` names the source so the subscription can replace the poll
-once production has it; the checks below stay where they are either way.
+Where new comments come from (``SOURCE``): the local ``kiro-files mcp`` server's
+``files.comment.changed`` stream is the main path (measured on prod 2026-12-26, p50 0.66 s;
+an old cursor replays; a bad cursor answers ``truncated``); the comment list read is the
+fallback and also the source of every body (an event's ``data.text`` is cut at 1500
+characters). This version reads the comment list on each poll; the stream subscriber is
+the next step (REPORT.md), and the checks below stay where they are either way.
 
-Before an event goes out, in order: the app is not stopped; the room has budget left; the
-thread is under its round cap; the message is from someone else (never this Bot's own); and,
-with ``mentions_only``, it @s this Bot. The room's "check before waking" switch is the seam
-for a decision model and is not built: every message that passes goes out, and the Bot's
-floor rules and room rules (``team_room_read``) decide whether it answers.
+Before an event goes out, in order: the app is not stopped here; no person stopped the room
+(a ``type: stop`` message in the stream); the room has budget left; the message is from
+someone else (never this Bot's own); and, with ``mentions_only``, it @s this Bot. The room's
+"check before waking" switch is the seam for a decision model and is not built: every
+message that passes goes out, and the Bot's floor rules and room rules (``team_room_read``)
+decide whether it answers. The round cap is held where a Bot posts (``croom.send``).
 
-Cursor: ``<code>@<ms>~<comment id>`` pairs joined by ``,``, opaque to the client. ``null``
-starts from now; a room joined later also starts from now.
+Cursor: ``<code>@<log seq>`` pairs joined by ``,``, opaque to the client. ``null`` starts
+from now; a room joined later also starts from now.
 """
 
 from __future__ import annotations
@@ -25,14 +29,14 @@ import re
 import time
 from pathlib import Path
 
-from . import croom, limits
+from . import croom, ledger, limits, rstore
 
 NAME = "room.message"
 EXTENSION = "io.modelcontextprotocol/events"
-SOURCE = "kiro-files comment --json (poll)"
+SOURCE = "comment_list"  # "files.comment.changed" once the stream subscriber is in
 PAGE = 20
 TEXT_MAX = 2000
-_PAIR = re.compile(r"^([2-9A-HJKMNP-Z]{3}-[2-9A-HJKMNP-Z]{3})@(\d{1,15})~(\S*)$")
+_PAIR = re.compile(r"^([2-9A-HJKMNP-Z]{3}-[2-9A-HJKMNP-Z]{3})@(\d{1,12})$")
 
 INPUT_SCHEMA = {
     "type": "object",
@@ -59,19 +63,19 @@ def listing() -> dict:
     }]}
 
 
-def parse_cursor(cursor: object) -> dict[str, tuple[int, str]] | None:
+def parse_cursor(cursor: object) -> dict[str, int] | None:
     if cursor in (None, ""):
         return None
     out = {}
     for part in str(cursor).split(","):
         m = _PAIR.match(part.strip())
         if m:
-            out[m.group(1)] = (int(m.group(2)), m.group(3))
+            out[m.group(1)] = int(m.group(2))
     return out
 
 
-def _cursor(marks: dict[str, tuple[int, str]]) -> str:
-    return ",".join(f"{c}@{ts}~{cid}" for c, (ts, cid) in sorted(marks.items())) or "start"
+def _cursor(marks: dict[str, int]) -> str:
+    return ",".join(f"{c}@{s}" for c, s in sorted(marks.items())) or "start"
 
 
 def poll(root: Path, bot: str, arguments: dict | None, cursor: object, now: float | None = None) -> dict:
@@ -86,42 +90,40 @@ def poll(root: Path, bot: str, arguments: dict | None, cursor: object, now: floa
     out, more = [], False
     for g in mine:
         try:
-            _g, msgs = croom.messages(root, g["code"])
+            croom.sync(root, g["code"])
         except croom.RoomError:
-            continue  # this room's comments cannot be read now: the next poll tries again
+            pass  # Kiro Files cannot be read now: what is in the log still goes out
+        code = g["code"]
+        tail = ledger.tail_seq(root, rstore.log_file(code))
+        if fresh or code not in marks:
+            marks[code] = tail
+            continue
+        d = rstore.derived(root, code)
         me = g["host_alias"] if g["host"] else g["friend"]
         my_id = f"{me}/{bot}"
-        if fresh or g["code"] not in marks:
-            last = msgs[-1] if msgs else None
-            marks[g["code"]] = (last["ts"], last["id"]) if last else (int(now * 1000), "")
-            continue
-        mark = marks[g["code"]]
-        spent = limits.room_budget(root, g["code"])["spent"]
-        mem = croom.members(g, msgs, me)
-        for m in msgs:
-            if (m["ts"], m["id"]) <= mark:
-                continue
+        spent = limits.room_budget(root, code)["spent"]
+        for r in ledger.read(root, rstore.log_file(code), since_seq=marks[code]):
             if len(out) >= PAGE:
                 more = True
                 break
-            marks[g["code"]] = (m["ts"], m["id"])
-            if m["system"] or m["by"] == my_id or stopped or spent:
+            marks[code] = r["seq"]
+            m = r["data"]
+            if r["type"] != "msg/seen" or m.get("type") or m["by"] == my_id:
                 continue
-            root_id = m["parent"] or m["id"]
+            if stopped or spent or d.stopped_by:
+                continue
+            root_id = m.get("parent") or m["id"]
             if args.get("thread") and root_id != args["thread"]:
                 continue
-            upto = [x for x in msgs if (x["ts"], x["id"]) <= (m["ts"], m["id"])]
-            if m["kind"] == "bot" and croom.thread_rounds(upto, None if not m["parent"] else root_id) > croom.ROUND_CAP:
-                continue
-            at_me = my_id in croom.resolve_mentions(m["text"], mem)
+            at_me = my_id in (m.get("mentions") or [])
             if args.get("mentions_only") and not at_me:
                 continue
             speaker = "person" if m["kind"] == "person" else ("own_crew_bot" if m["owner"] == me else "other_crew_bot")
             out.append({
-                "eventId": f"{g['code']}:{m['id']}", "name": NAME,
+                "eventId": f"{code}:{m['id']}", "name": NAME,
                 "timestamp": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(m["ts"] / 1000)),
-                "data": {"room": g["code"], "room_title": g["title"], "message_id": m["id"],
-                         "thread": root_id if m["parent"] else "", "from": m["by"], "speaker": speaker,
+                "data": {"room": code, "room_title": g["title"], "message_id": m["id"],
+                         "thread": root_id if m.get("parent") else "", "from": m["by"], "speaker": speaker,
                          "mentions_me": at_me, "text": m["text"][:TEXT_MAX],
                          "next": ("Call team_room_read first (it brings the room's rules). Answer with "
                                   "team_room_send only if you were @-ed or asked; otherwise do nothing.")},

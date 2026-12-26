@@ -60,8 +60,9 @@ def test_two_crews_one_room(world, tmp_path):
     cur = croom_events.poll(b, "pike", {}, first["cursor"])["cursor"]  # joined later: from now on
 
     as_user("alice")
-    assert croom.view(a, code)["state"] == "live"
+    assert croom.view(a, code)["state"] == "waiting_friend"  # joining writes nothing to the room
     sent = croom.send(a, code, "@pike price list please", bot="sage")
+    assert croom.page(a, code)["messages"][0]["mentions"] == ["bob/pike"]  # not spoken yet: the friend's Bot
     as_user("bob")
     got = croom_events.poll(b, "pike", {}, cur)
     assert [e["data"]["text"] for e in got["events"]] == ["@pike price list please"]
@@ -84,7 +85,7 @@ def test_two_crews_one_room(world, tmp_path):
     assert root["replies"] == 1 and [m["thread"] for m in msgs if m["id"] != sent["id"]] == [sent["id"]]
     # Sage's own message is never an event for Sage; Pike's answer is
     as_user("alice")
-    evs = croom_events.poll(a, "sage", {}, croom_events._cursor({code: (0, "")}))["events"]
+    evs = croom_events.poll(a, "sage", {}, croom_events._cursor({code: 0}))["events"]
     assert [e["data"]["from"] for e in evs] == ["bob/pike"]
 
 
@@ -128,7 +129,52 @@ def test_round_cap_stop_and_budget(world):
     limits.stop(a, "owner")
     with pytest.raises(croom.RoomError, match="stopped"):
         croom.send(a, code, "x", bot="iris")
-    assert croom_events.poll(a, "iris", {}, croom_events._cursor({code: (0, "")}))["events"] == []
+    assert croom_events.poll(a, "iris", {}, croom_events._cursor({code: 0}))["events"] == []
+
+
+def test_stop_reaches_the_other_crew_and_savepoints_and_pages(world, tmp_path):
+    from teamapp import ledger, rstore
+    a, b, as_user = world["a"], world["b"], world["as"]
+    as_user("alice")
+    code = croom.new(a, "bob", bot="sage")["code"]
+    world["share"](croom.get(a, code)["folder"], "bob")
+    as_user("bob")
+    croom.join(b, code, "pike")
+    croom.send(b, code, "hello from Bob's Bot", bot="pike")
+    as_user("alice")
+    for i in range(rstore.SAVE_EVERY + 5):
+        croom._posted.clear()
+        croom.send(a, code, f"line {i}")
+    # paging: the newest page, then older ones by `older`, never everything at once
+    p1 = croom.page(a, code, limit=20)
+    assert len(p1["messages"]) == 20 and p1["older"]
+    p2 = croom.page(a, code, before=p1["older"], limit=20)
+    assert p2["messages"][-1]["seq"] < p1["messages"][0]["seq"]
+    assert croom.page(a, code, after=p1["newer"])["messages"] == []
+    # a savepoint was written; a fresh start reads it and replays only what came after
+    sp = rstore._savepoint(a, code)
+    assert sp.exists()
+    saved = json.loads(sp.read_text())["seq"]
+    rstore.reset_cache()
+    replayed = []
+    real = rstore.Derived.apply
+    rstore.Derived.apply = lambda self, row: (replayed.append(row["seq"]), real(self, row))[1]
+    try:
+        rstore.derived(a, code)
+    finally:
+        rstore.Derived.apply = real
+    assert replayed == list(range(saved + 1, ledger.tail_seq(a, rstore.log_file(code)) + 1))
+    # Stop all here: a stop message; Bob's side reads it and its Bot is stopped in this room
+    assert croom.stop_all(a) == 1
+    as_user("bob")
+    with pytest.raises(croom.RoomError, match="stopped") as got:
+        croom.send(b, code, "x", bot="pike")
+    assert got.value.advice.startswith("alice stopped every Bot")
+    as_user("alice")
+    croom.stop_all(a, resume=True)
+    as_user("bob")
+    croom._posted.clear()
+    assert croom.send(b, code, "back", bot="pike")["status"] == "accepted"
 
 
 def test_codes_and_listing():
