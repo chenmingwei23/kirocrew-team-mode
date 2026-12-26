@@ -88,7 +88,23 @@ const api = {
 // ?fixture=remote: the one-screen remote room page's routes (the app's API notes), answered
 // from fixtures/remote.json; writes change the in-memory copy. ?stopped=1 starts stopped.
 const remote = structuredClone(remoteFixture)
+remote.calls = []
+window.__remote = remote
 if (q.get('stopped') === '1') remote.rooms.stopped = true
+// ?big=N: room K7Q-29M gets N more messages before the fixture's own, and the newest of them
+// opens a thread with N/4 replies, to measure what the page keeps in the DOM.
+if (+q.get('big') > 0) {
+  const n = +q.get('big')
+  const who = ['mingweic', 'mingweic/sage', 'zejiangg', 'zejiangg/pike']
+  const t0 = 1798240000000
+  const main = Array.from({ length: n }, (_, i) => ({ id: `big${i}`, thread: null, by: who[i % 4], ts: t0 + i * 1000,
+    text: `Message ${i + 1} of ${n}.${i % 7 === 0 ? ' A longer one, to show rows of different heights in the list while it scrolls.' : ''}`, mentions: [], replies: 0 }))
+  const root = main[n - 1]
+  const reps = Array.from({ length: Math.floor(n / 4) }, (_, i) => ({ id: `rep${i}`, thread: root.id, by: who[(i + 1) % 4],
+    ts: t0 + n * 1000 + i * 10, text: `Reply ${i + 1} in this thread.`, mentions: [], replies: 0 }))
+  root.replies = reps.length
+  remote.messages['K7Q-29M'] = [...main, ...reps, ...remote.messages['K7Q-29M']]
+}
 const remoteApi = {
   get: async (path) => {
     if (path === '/api/members') return remote.members
@@ -97,7 +113,18 @@ const remoteApi = {
     const m = /\/rooms\/([^/]+)\/(messages|board)/.exec(path)
     if (m) {
       const code = decodeURIComponent(m[1])
-      return m[2] === 'board' ? remote.board[code] : { messages: remote.messages[code], cursor: 'c', more: false }
+      if (m[2] === 'board') return remote.board[code]
+      // the paging wire RemoteApp.jsx fetchPage assumes: limit, before (an id), thread, since (a ts)
+      const p = new URLSearchParams(path.split('?')[1] || '')
+      const all = remote.messages[code] || []
+      const now = String(all.reduce((t, x) => Math.max(t, x.ts), 0))
+      if (p.has('since')) return { messages: all.filter((x) => x.ts > +p.get('since')), cursor: now }
+      const t = p.get('thread')
+      let rows = all.filter((x) => (t ? x.id === t || x.thread === t : !x.thread))
+      if (p.get('before')) rows = rows.slice(0, rows.findIndex((x) => x.id === p.get('before')))
+      const page = rows.slice(-(+p.get('limit') || 200))
+      remote.calls.push(path)
+      return { messages: page, before: rows.length > page.length ? page[0].id : null, cursor: now }
     }
     throw Object.assign(new Error(`API 404: ${path}`), { status: 404 })
   },

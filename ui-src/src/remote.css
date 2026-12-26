@@ -105,3 +105,12 @@
 .rr-toast { position: absolute; bottom: 12px; left: 50%; transform: translateX(-50%); padding: 8px 14px; border-radius: var(--radius-md);
   background: var(--danger-subtle); color: var(--danger-text, var(--danger)); font-size: 13px; }
 .rr-chip.is-done svg { color: var(--ok-text, var(--ok)); }
+
+/* paged lists (round 2): only a window of pages is in the DOM */
+.rr-scroll-wrap { flex: 1; min-height: 0; position: relative; display: flex; flex-direction: column; }
+.rr-more { padding: 8px 16px; color: var(--muted); font-size: 12px; text-align: center; }
+.rr-jump { position: absolute; right: 16px; bottom: 10px; display: inline-flex; align-items: center; gap: 4px; padding: 5px 12px;
+  border: 1px solid var(--border); border-radius: 999px; background: var(--bg-elevated); color: var(--accent); font-size: 12.5px;
+  cursor: pointer; box-shadow: var(--shadow-sm); }
+.rr-thread-root { max-height: 40%; overflow-y: auto; padding-top: 8px; }
+.rr-msg-head .rr-replies.is-quiet { margin: 0 0 0 auto; }

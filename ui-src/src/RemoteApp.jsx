@@ -5,13 +5,14 @@
 //           the messages and the box, and one progress line at the bottom
 //   right   a thread, while one is open
 // Routes: the app's API notes (GET /rooms, /rooms/{code}/messages, /rooms/{code}/board ...).
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useAppApi } from '@kirocrew/app-sdk'
 import { Btn, Input } from '@kirocrew/app-sdk/ui'
-import { ArrowUp, Bot, Check, ChevronDown, CircleCheck, Copy, ExternalLink, Globe, LogIn, MessageSquare, Plus, Square, User, X } from 'lucide-react'
+import { ArrowDown, ArrowUp, Bot, Check, ChevronDown, CircleCheck, Copy, ExternalLink, Globe, LogIn, MessageSquare, Plus, Square, User, X } from 'lucide-react'
 import css from './remote.css?inline'
 import { useBots } from './useBots.js'
-import { chips, clock, errorWords, memberOf, mentionParts, mergeMessages, repliesOf, roots, threadKey, whoLine } from './remoteModel.js'
+import { chips, clock, errorWords, memberOf, mentionParts, threadKey, whoLine } from './remoteModel.js'
+import { addLive, addOlder, bottom, canDown, canUp, countReplies, down, find, first, olderCursor, PAGE, shown, up } from './pageModel.js'
 
 const BASE = '/api/apps/team-mode'
 const ROOMS_MS = 3000
@@ -118,37 +119,91 @@ function RoomForm({ kind, api, onDone, onClose }) {
 
 // ───────────────────────────────────────────── middle: one room
 
-function useRoom(api, code) {
-  const [messages, setMessages] = useState([])
+// One page of a list from the app. The only place that knows the paging wire:
+//   ?limit=N            the newest N, oldest first
+//   &before=<cursor>    the page before that cursor
+//   &thread=<root id>   one thread (its first message and its replies) instead of the main room
+// Answer `{messages, before: <cursor> | null, cursor}`; `before` null = nothing older.
+// shortcut: these param names are this page's guess until the app's API notes name them.
+async function fetchPage(api, code, { thread, before } = {}) {
+  const q = new URLSearchParams({ limit: String(PAGE) })
+  if (thread) q.set('thread', thread)
+  if (before) q.set('before', before)
+  const r = await api.get(`${BASE}/rooms/${encodeURIComponent(code)}/messages?${q}`)
+  return { items: r.messages || [], before: r.before ?? null, cursor: r.cursor }
+}
+
+// A paged list (main room or one thread): the first page on mount, older pages on demand.
+function usePaged(api, code, thread) {
+  const [list, setList] = useState(null)
+  const loading = useRef(false)
+  const cursor = useRef(null) // the live cursor the first page answered with
+  useEffect(() => {
+    let live = true
+    setList(null)
+    if (thread === undefined) return undefined // no thread open
+    fetchPage(api, code, { thread }).then((p) => {
+      if (!live) return
+      cursor.current = p.cursor || null
+      setList(first(p.items, p.before))
+    }).catch(() => { if (live) setList(first([], null)) })
+    return () => { live = false }
+  }, [api, code, thread])
+  const older = useCallback(async () => {
+    const before = list && olderCursor(list)
+    if (!before || loading.current) return
+    loading.current = true
+    try {
+      const p = await fetchPage(api, code, { thread, before })
+      setList((s) => (s && olderCursor(s) === before ? addOlder(s, p.items, p.before) : s))
+    } catch { /* scrolling up again retries */ } finally { loading.current = false }
+  }, [api, code, thread, list])
+  return { list, setList, older, cursor }
+}
+
+function useRoom(api, code, thread) {
+  const main = usePaged(api, code, null)
+  const side = usePaged(api, code, thread || undefined)
   const [board, setBoard] = useState(null)
   const cursor = useRef(null)
+  const threadRef = useRef(thread)
+  threadRef.current = thread
+  // live rows go to the main list or the open thread; the root of a thread is in both
+  const route = useCallback((items) => {
+    const t = threadRef.current
+    const replies = items.filter(threadKey).map((m) => ({ id: m.id, root: threadKey(m) }))
+    main.setList((s) => (s ? countReplies(addLive(s, items.filter((m) => !threadKey(m))), replies) : s))
+    if (t) side.setList((s) => (s ? countReplies(addLive(s, items.filter((m) => m.id === t || threadKey(m) === t)), replies) : s))
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
   const load = useCallback(async () => {
     try {
-      const since = cursor.current ? `?since=${encodeURIComponent(cursor.current)}` : ''
-      const [m, b] = await Promise.all([
-        api.get(`${BASE}/rooms/${encodeURIComponent(code)}/messages${since}`),
-        api.get(`${BASE}/rooms/${encodeURIComponent(code)}/board`),
-      ])
-      cursor.current = m.cursor || cursor.current
-      setMessages((old) => mergeMessages(old, m.messages))
-      setBoard(b)
+      const b = api.get(`${BASE}/rooms/${encodeURIComponent(code)}/board`)
+      // "now" is where the main list's first page left off; before that, nothing to ask
+      if (!cursor.current) cursor.current = main.cursor.current
+      if (cursor.current) {
+        const m = await api.get(`${BASE}/rooms/${encodeURIComponent(code)}/messages?since=${encodeURIComponent(cursor.current)}`)
+        cursor.current = m.cursor || cursor.current
+        route(m.messages || [])
+      }
+      setBoard(await b)
     } catch { /* the next tick tries again */ }
-  }, [api, code])
+  }, [api, code, route])
   usePoll(load, ROOM_MS, [load])
   // the POST answers with the new message: show it at once, the next poll keeps it fresh
-  const add = useCallback((m) => { if (m?.id) setMessages((old) => mergeMessages(old, [m])) }, [])
-  return { messages, board, load, add }
+  const add = useCallback((m) => { if (m?.id) route([m]) }, [route])
+  return { main, side, board, load, add }
 }
 
 function RoomView({ room, me, stopped, api, reload }) {
-  const { messages, board, load, add } = useRoom(api, room.code)
   const [thread, setThread] = useState(null)
+  const { main, side, board, load, add } = useRoom(api, room.code, thread)
   const [menu, setMenu] = useState(false)
   const [copied, setCopied] = useState(false)
   const readOnly = room.state === 'removed'
   const copy = () => navigator.clipboard?.writeText(room.code).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500) }).catch(() => {})
-  // a Needs you line may point at a reply: open the thread it sits in
-  const openThread = (id) => setThread(threadKey(messages.find((m) => m.id === id)) || id)
+  // chips already name the thread (a Needs you line points at its topic's first message)
+  const openThread = setThread
+  // append only: a message is never edited or deleted; a change is a new message
   const send = async (text, root) => {
     add(await api.post(`${BASE}/rooms/${encodeURIComponent(room.code)}/messages`, root ? { text, thread: root } : { text }))
     load()
@@ -168,11 +223,12 @@ function RoomView({ room, me, stopped, api, reload }) {
         {stopped && <div className="rr-banner" data-testid="rr-stopped">All Bots are stopped.</div>}
         {room.state === 'waiting_share' && <ShareStep room={room} />}
         {room.state === 'waiting_friend' && <div className="rr-banner is-quiet" data-testid="rr-waiting">Waiting for {room.friend} to join.</div>}
-        <Messages list={roots(messages)} room={room} onThread={setThread} active={thread} />
+        <Paged paged={main} testid="rr-messages" empty="No messages yet."
+          row={(m) => <Message key={m.id} m={m} room={room} onThread={setThread} active={m.id === thread} />} />
         <Composer disabled={readOnly} onSend={(t) => send(t)} placeholder="Message. Type @ to call a Bot." />
         <Progress board={board} room={room} onOpen={openThread} />
       </main>
-      {thread && <Thread root={messages.find((m) => m.id === thread)} replies={repliesOf(messages, thread)} room={room}
+      {thread && <Thread key={thread} rootId={thread} root={find(main.list, thread) || find(side.list, thread)} paged={side} room={room}
         disabled={readOnly} onSend={(t) => send(t, thread)} onClose={() => setThread(null)} />}
     </>
   )
@@ -214,26 +270,65 @@ function Message({ m, room, onThread, active }) {
       <Avatar m={who} />
       <div className="rr-msg-body">
         <div className="rr-msg-head"><b>{who.name}</b>{who.kind === 'bot' && <span className="rr-tag">Bot</span>}
-          {who.kind === 'bot' && <span className="rr-muted">{who.owner}</span>}<span className="rr-muted">{clock(m.ts)}</span></div>
+          {who.kind === 'bot' && <span className="rr-muted">{who.owner}</span>}<span className="rr-muted">{clock(m.ts)}</span>
+          {onThread && !(m.replies > 0) && <button type="button" className="rr-replies is-quiet" onClick={() => onThread(m.id)}><MessageSquare size={12} />Reply</button>}
+        </div>
         <Text text={m.text} room={room} />
         {m.files?.map((f) => <a key={f.url} className="rr-file" href={f.url} target="_blank" rel="noreferrer">{f.name}<ExternalLink size={11} /></a>)}
-        {onThread && (m.replies > 0
-          ? <button type="button" className="rr-replies" onClick={() => onThread(m.id)} data-testid="rr-replies">
-            <MessageSquare size={12} />{m.replies} {m.replies === 1 ? 'reply' : 'replies'}</button>
-          : <button type="button" className="rr-replies is-quiet" onClick={() => onThread(m.id)}><MessageSquare size={12} />Reply</button>)}
+        {onThread && m.replies > 0 && <button type="button" className="rr-replies" onClick={() => onThread(m.id)} data-testid="rr-replies">
+          <MessageSquare size={12} />{m.replies} {m.replies === 1 ? 'reply' : 'replies'}</button>}
       </div>
     </div>
   )
 }
 
-function Messages({ list, room, onThread, active }) {
+// A scrolled list that renders only its window of pages (pageModel.js). Near the top it moves
+// the window up, loading an older page when none is held; near the bottom it moves it down.
+// The message at the top of the view stays put while pages come and go above or below it.
+const EDGE = 400
+function Paged({ paged, row, testid, empty: none, hide }) {
+  const { list, setList, older } = paged
   const ref = useRef(null)
-  const last = list.at(-1)?.id
-  useEffect(() => { const el = ref.current; if (el) el.scrollTop = el.scrollHeight }, [last])
+  const anchor = useRef(null) // {id, top}: the first visible row and its offset in the view
+  const stick = useRef(true) // at the very bottom: follow new rows
+  const moving = useRef(false)
+  const items = useMemo(() => (list ? shown(list).filter((m) => m.id !== hide) : []), [list, hide])
+  const save = () => {
+    const el = ref.current
+    if (!el) return
+    stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 4 && !canDown(list)
+    for (const c of el.children) {
+      if (c.offsetTop + c.offsetHeight > el.scrollTop) { anchor.current = { id: c.dataset.id, top: c.offsetTop - el.scrollTop }; break }
+    }
+  }
+  useLayoutEffect(() => {
+    const el = ref.current
+    moving.current = false
+    if (!el || !list) return
+    if (stick.current) { el.scrollTop = el.scrollHeight; return }
+    const a = anchor.current && el.querySelector(`[data-id="${CSS.escape(anchor.current.id)}"]`)
+    if (a) el.scrollTop = a.offsetTop - anchor.current.top
+  }, [items])
+  const onScroll = () => {
+    const el = ref.current
+    if (!el || !list || moving.current) { save(); return }
+    save()
+    if (el.scrollTop < EDGE) {
+      if (canUp(list)) { moving.current = true; setList(up) } else if (olderCursor(list)) older()
+    } else if (el.scrollHeight - el.scrollTop - el.clientHeight < EDGE && canDown(list)) {
+      moving.current = true; setList(down)
+    }
+  }
+  const jump = () => { stick.current = true; setList(bottom) }
   return (
-    <div className="rr-scroll" ref={ref} data-testid="rr-messages">
-      {!list.length && <div className="rr-empty">No messages yet.</div>}
-      {list.map((m) => <Message key={m.id} m={m} room={room} onThread={onThread} active={m.id === active} />)}
+    <div className="rr-scroll-wrap">
+      <div className="rr-scroll" ref={ref} onScroll={onScroll} data-testid={testid} data-pages={list ? list.hi - list.lo + 1 : 0}>
+        {list && olderCursor(list) && list.lo === 0 && <div className="rr-more" data-id="__more">Loading earlier messages…</div>}
+        {list && !items.length && <div className="rr-empty" data-id="__none">{none}</div>}
+        {items.map((m) => <div key={m.id} data-id={m.id}>{row(m)}</div>)}
+      </div>
+      {list && (list.unseen > 0 || canDown(list)) && <button type="button" className="rr-jump" onClick={jump} data-testid="rr-jump">
+        <ArrowDown size={14} />{list.unseen > 0 ? `${list.unseen} new` : 'Latest'}</button>}
     </div>
   )
 }
@@ -278,22 +373,22 @@ function Progress({ board, room, onOpen }) {
 
 // ───────────────────────────────────────────── right: a thread
 
-function Thread({ root, replies, room, disabled, onSend, onClose }) {
+// The thread's first message stays on top; its replies are a paged list like the room's.
+function Thread({ rootId, root, paged, room, disabled, onSend, onClose }) {
   useEffect(() => {
     const k = (e) => { if (e.key === 'Escape') onClose() }
     window.addEventListener('keydown', k)
     return () => window.removeEventListener('keydown', k)
   }, [onClose])
-  if (!root) return null
+  const n = root?.replies ?? 0
   return (
     <aside className="rr-thread" aria-label="Thread" data-testid="rr-thread">
       <div className="rr-row rr-thread-head"><b>Thread</b><span className="rr-spacer" />
         <button type="button" className="rr-x" aria-label="Close thread" onClick={onClose}><X size={14} /></button></div>
-      <div className="rr-scroll">
-        <Message m={root} room={room} />
-        <div className="rr-sep">{replies.length} {replies.length === 1 ? 'reply' : 'replies'}</div>
-        {replies.map((m) => <Message key={m.id} m={m} room={room} />)}
-      </div>
+      {root && <div className="rr-thread-root"><Message m={root} room={room} /></div>}
+      <div className="rr-sep">{n} {n === 1 ? 'reply' : 'replies'}</div>
+      <Paged paged={paged} testid="rr-thread-list" empty="No replies yet." hide={rootId}
+        row={(m) => <Message m={m} room={room} />} />
       <Composer disabled={disabled} onSend={onSend} placeholder="Reply" />
     </aside>
   )
