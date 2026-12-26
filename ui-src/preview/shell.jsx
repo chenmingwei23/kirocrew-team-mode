@@ -105,6 +105,24 @@ if (+q.get('big') > 0) {
   root.replies = reps.length
   remote.messages['K7Q-29M'] = [...main, ...reps, ...remote.messages['K7Q-29M']]
 }
+// The paging wire of the API notes: limit, before=<seq> | after=<seq>;
+// answer {messages, older, newer, more_newer}. seq = place in this room's log (1-based).
+function remotePage(all, thread, path) {
+  all.forEach((x, i) => { x.seq = i + 1 })
+  const p = new URLSearchParams(path.split('?')[1] || '')
+  const limit = Math.min(+p.get('limit') || 50, 200)
+  const tail = all.length
+  let rows = all.filter((x) => (thread ? x.id === thread || x.thread === thread : !x.thread))
+  if (p.has('after')) {
+    rows = rows.filter((x) => x.seq > +p.get('after'))
+    const page = rows.slice(0, limit)
+    return { messages: page, older: null, newer: page.length ? page.at(-1).seq : Math.max(tail, +p.get('after')), more_newer: rows.length > limit }
+  }
+  remote.calls.push(path)
+  if (p.has('before')) rows = rows.filter((x) => x.seq < +p.get('before'))
+  const page = rows.slice(-limit)
+  return { messages: page, older: rows.length > page.length ? page[0].seq : null, newer: tail, more_newer: false }
+}
 const remoteApi = {
   get: async (path) => {
     if (path === '/api/members') return remote.members
@@ -114,18 +132,10 @@ const remoteApi = {
     if (m) {
       const code = decodeURIComponent(m[1])
       if (m[2] === 'board') return remote.board[code]
-      // the paging wire RemoteApp.jsx fetchPage assumes: limit, before (an id), thread, since (a ts)
-      const p = new URLSearchParams(path.split('?')[1] || '')
-      const all = remote.messages[code] || []
-      const now = String(all.reduce((t, x) => Math.max(t, x.ts), 0))
-      if (p.has('since')) return { messages: all.filter((x) => x.ts > +p.get('since')), cursor: now }
-      const t = p.get('thread')
-      let rows = all.filter((x) => (t ? x.id === t || x.thread === t : !x.thread))
-      if (p.get('before')) rows = rows.slice(0, rows.findIndex((x) => x.id === p.get('before')))
-      const page = rows.slice(-(+p.get('limit') || 200))
-      remote.calls.push(path)
-      return { messages: page, before: rows.length > page.length ? page[0].id : null, cursor: now }
+      return remotePage(remote.messages[code] || [], null, path)
     }
+    const th = /\/rooms\/([^/]+)\/threads\/([^/?]+)/.exec(path)
+    if (th) return remotePage(remote.messages[decodeURIComponent(th[1])] || [], decodeURIComponent(th[2]), path)
     throw Object.assign(new Error(`API 404: ${path}`), { status: 404 })
   },
   post: async (path, body) => {
@@ -134,7 +144,17 @@ const remoteApi = {
     if (path.endsWith('/resume')) { r.stopped = false; return { status: 'accepted', stopped: false } }
     if (path.endsWith('/rooms/join')) throw Object.assign(new Error('409'), { status: 409, body: '{"status":"refused","reason":"no_such_room"}' })
     const m = /\/rooms\/([^/]+)\/messages$/.exec(path)
-    if (m) { const msg = { id: `n${Date.now()}`, thread: body.thread || null, by: r.me, ts: Date.now(), text: body.text, mentions: [] }; remote.messages[decodeURIComponent(m[1])].push(msg); return msg }
+    if (m) {
+      const all = remote.messages[decodeURIComponent(m[1])]
+      const hit = body.thread && all.find((x) => x.id === body.thread)
+      const thread = hit ? hit.thread || hit.id : null // any id of the topic -> its first id
+      const msg = { id: `n${Date.now()}`, thread, by: r.me, ts: Date.now(), text: body.text, mentions: [], replies: 0 }
+      all.push(msg)
+      if (thread) all.find((x) => x.id === thread).replies += 1
+      return { status: 'accepted', id: msg.id, thread }
+    }
+    const rd = /\/rooms\/([^/]+)\/read$/.exec(path)
+    if (rd) { const room = r.rooms.find((x) => x.code === decodeURIComponent(rd[1])); if (room) room.unread = 0; return { status: 'accepted' } }
     return {}
   },
   put: async (path, body) => {

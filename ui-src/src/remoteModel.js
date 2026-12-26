@@ -80,11 +80,11 @@ export function chips(board, room) {
     let label = `Asked ${(r.to || []).map(name).join(', ')}`
     if (r.state === 'done') { stage = 'done'; label = 'Done' }
     else if (r.state === 'working') { stage = 'work'; label = `${(r.to || []).map(name).join(', ')} working` }
-    else if (r.state === 'waiting') {
+    else if (r.state === 'waiting' || (r.state === 'open' && r.waiting_on)) {
       stage = 'wait'
       label = r.waiting_on === 'a person' ? 'Waiting on a person' : `Waiting on ${r.waiting_on ? name(r.waiting_on) : 'someone'}`
     }
-    out.push({ id: r.id, thread: r.id, stage, label, text: r.ask, ts: r.updated })
+    out.push({ id: r.id, thread: r.thread || r.id, stage, label, text: r.ask, ts: r.updated })
   }
   return out
 }

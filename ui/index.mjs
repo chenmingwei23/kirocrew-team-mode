@@ -63,11 +63,11 @@ function chips(board, room) {
     } else if (r.state === "working") {
       stage = "work";
       label = `${(r.to || []).map(name).join(", ")} working`;
-    } else if (r.state === "waiting") {
+    } else if (r.state === "waiting" || r.state === "open" && r.waiting_on) {
       stage = "wait";
       label = r.waiting_on === "a person" ? "Waiting on a person" : `Waiting on ${r.waiting_on ? name(r.waiting_on) : "someone"}`;
     }
-    out.push({ id: r.id, thread: r.id, stage, label, text: r.ask, ts: r.updated });
+    out.push({ id: r.id, thread: r.thread || r.id, stage, label, text: r.ask, ts: r.updated });
   }
   return out;
 }
@@ -308,24 +308,40 @@ function RoomForm({ kind, api, onDone, onClose }) {
     /* @__PURE__ */ jsx(Btn, { primary: true, type: "submit", disabled: busy || !text.trim() || !bot, "data-testid": "rr-form-go", children: isNew ? "New room" : "Join room" })
   ] });
 }
-async function fetchPage(api, code, { thread, before } = {}) {
+function listPath(code, thread) {
+  const room = `${BASE}/rooms/${encodeURIComponent(code)}`;
+  return thread ? `${room}/threads/${encodeURIComponent(thread)}` : `${room}/messages`;
+}
+async function fetchPage(api, code, { thread, before, after } = {}) {
   const q = new URLSearchParams({ limit: String(PAGE) });
-  if (thread) q.set("thread", thread);
-  if (before) q.set("before", before);
-  const r = await api.get(`${BASE}/rooms/${encodeURIComponent(code)}/messages?${q}`);
-  return { items: r.messages || [], before: r.before ?? null, cursor: r.cursor };
+  if (before != null) q.set("before", String(before));
+  if (after != null) q.set("after", String(after));
+  const r = await api.get(`${listPath(code, thread)}?${q}`);
+  return { items: r.messages || [], before: r.older ?? null, newer: r.newer ?? null, more: !!r.more_newer };
+}
+async function fetchNewer(api, code, thread, after) {
+  const items = [];
+  let at = after;
+  for (let i = 0; i < 4; i += 1) {
+    const p = await fetchPage(api, code, { thread, after: at });
+    items.push(...p.items);
+    at = p.newer ?? at;
+    if (!p.more) break;
+  }
+  return { items, newer: at };
 }
 function usePaged(api, code, thread) {
   const [list, setList] = useState(null);
   const loading = useRef(false);
-  const cursor = useRef(null);
+  const newer = useRef(null);
   useEffect(() => {
     let live = true;
     setList(null);
+    newer.current = null;
     if (thread === void 0) return void 0;
     fetchPage(api, code, { thread }).then((p) => {
       if (!live) return;
-      cursor.current = p.cursor || null;
+      newer.current = p.newer;
       setList(first(p.items, p.before));
     }).catch(() => {
       if (live) setList(first([], null));
@@ -333,6 +349,20 @@ function usePaged(api, code, thread) {
     return () => {
       live = false;
     };
+  }, [api, code, thread]);
+  const poll = useCallback(async () => {
+    if (thread === void 0 || newer.current == null) return [];
+    const at = newer.current;
+    const r = await fetchNewer(api, code, thread, at);
+    if (newer.current !== at) return [];
+    newer.current = r.newer;
+    if (r.items.length) setList((s) => s ? addLive(s, r.items) : s);
+    return r.items;
+  }, [api, code, thread]);
+  const refresh = useCallback(async () => {
+    if (thread === void 0) return;
+    const p = await fetchPage(api, code, { thread });
+    setList((s) => s ? addLive(s, p.items) : s);
   }, [api, code, thread]);
   const older = useCallback(async () => {
     const before = list && olderCursor(list);
@@ -346,43 +376,45 @@ function usePaged(api, code, thread) {
       loading.current = false;
     }
   }, [api, code, thread, list]);
-  return { list, setList, older, cursor };
+  return { list, setList, older, poll, refresh };
 }
-function useRoom(api, code, thread) {
+const REFRESH_EVERY = 5;
+function useRoom(api, code, thread, me) {
   const main = usePaged(api, code, null);
   const side = usePaged(api, code, thread || void 0);
   const [board, setBoard] = useState(null);
-  const cursor = useRef(null);
-  const threadRef = useRef(thread);
-  threadRef.current = thread;
-  const route = useCallback((items) => {
-    const t = threadRef.current;
-    const replies = items.filter(threadKey).map((m) => ({ id: m.id, root: threadKey(m) }));
-    main.setList((s) => s ? countReplies(addLive(s, items.filter((m) => !threadKey(m))), replies) : s);
-    if (t) side.setList((s) => s ? countReplies(addLive(s, items.filter((m) => m.id === t || threadKey(m) === t)), replies) : s);
-  }, []);
+  const tick = useRef(0);
   const load = useCallback(async () => {
     try {
       const b = api.get(`${BASE}/rooms/${encodeURIComponent(code)}/board`);
-      if (!cursor.current) cursor.current = main.cursor.current;
-      if (cursor.current) {
-        const m = await api.get(`${BASE}/rooms/${encodeURIComponent(code)}/messages?since=${encodeURIComponent(cursor.current)}`);
-        cursor.current = m.cursor || cursor.current;
-        route(m.messages || []);
-      }
+      tick.current += 1;
+      await (tick.current % REFRESH_EVERY === 0 ? main.refresh() : main.poll());
+      const got = await side.poll();
+      const replies = got.filter(threadKey).map((m) => ({ id: m.id, root: threadKey(m) }));
+      if (replies.length) main.setList((s) => s ? countReplies(s, replies) : s);
       setBoard(await b);
     } catch {
     }
-  }, [api, code, route]);
+  }, [api, code, main.poll, main.refresh, side.poll]);
   usePoll(load, ROOM_MS, [load]);
-  const add = useCallback((m) => {
-    if (m?.id) route([m]);
-  }, [route]);
+  const add = useCallback((r, text) => {
+    if (!r?.id) return;
+    const t = r.thread && r.thread !== r.id ? r.thread : null;
+    const m = { id: r.id, thread: t, by: me, ts: Date.now(), text, mentions: [], replies: 0 };
+    if (t) {
+      side.setList((s) => s && thread === t ? addLive(s, [m]) : s);
+      main.setList((s) => s ? countReplies(s, [{ id: m.id, root: t }]) : s);
+    } else main.setList((s) => s ? addLive(s, [m]) : s);
+  }, [me, thread]);
   return { main, side, board, load, add };
 }
 function RoomView({ room, me, stopped, api, reload }) {
   const [thread, setThread] = useState(null);
-  const { main, side, board, load, add } = useRoom(api, room.code, thread);
+  const { main, side, board, load, add } = useRoom(api, room.code, thread, me);
+  useEffect(() => {
+    if (room.unread > 0) api.post(`${BASE}/rooms/${encodeURIComponent(room.code)}/read`, {}).catch(() => {
+    });
+  }, [api, room.code, room.unread]);
   const [menu, setMenu] = useState(false);
   const [copied, setCopied] = useState(false);
   const readOnly = room.state === "removed";
@@ -393,7 +425,7 @@ function RoomView({ room, me, stopped, api, reload }) {
   });
   const openThread = setThread;
   const send = async (text, root) => {
-    add(await api.post(`${BASE}/rooms/${encodeURIComponent(room.code)}/messages`, root ? { text, thread: root } : { text }));
+    add(await api.post(`${BASE}/rooms/${encodeURIComponent(room.code)}/messages`, root ? { text, thread: root } : { text }), text);
     load();
   };
   return /* @__PURE__ */ jsxs(Fragment, { children: [
@@ -412,7 +444,7 @@ function RoomView({ room, me, stopped, api, reload }) {
         ] })
       ] }),
       menu && /* @__PURE__ */ jsx(Settings, { room, stopped, api, reload, onClose: () => setMenu(false) }),
-      stopped && /* @__PURE__ */ jsx("div", { className: "rr-banner", "data-testid": "rr-stopped", children: "All Bots are stopped." }),
+      (stopped || room.stopped_by) && /* @__PURE__ */ jsx("div", { className: "rr-banner", "data-testid": "rr-stopped", children: room.stopped_by ? `${room.stopped_by} stopped all Bots.` : "All Bots are stopped." }),
       room.state === "waiting_share" && /* @__PURE__ */ jsx(ShareStep, { room }),
       room.state === "waiting_friend" && /* @__PURE__ */ jsxs("div", { className: "rr-banner is-quiet", "data-testid": "rr-waiting", children: [
         "Waiting for ",
