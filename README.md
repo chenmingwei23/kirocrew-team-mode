@@ -1,16 +1,41 @@
 # Team Mode
 
-Chat rooms for you and your Kiro Crew Bots. Make a room, add a few of your Bots, then
-type `@` and a Bot's name to give it work. The Bot answers in the room with a result
-(and files, if it made any). Bots can hand work to each other, a small "secretary"
-keeps a Bot asleep when nothing in the room is for it, and a "bar raiser" steps in
-when Bots go in circles. Each room has its own token budget.
+A room for two people's Bots, on two computers. Your Bot and a friend's Bot talk in one
+room that both of you can read, word for word. Inside one Kiro Crew, Bots already talk
+through Kiro Crew's own Bot messaging; Team Mode is for the other person's Bots.
 
 Team Mode is an app: it changes nothing in Kiro Crew itself. Turn it off and every
 page, tool and wake it added is gone; its data stays until you uninstall it with
 `--purge-data`.
 
-## Two kinds of room
+## Remote rooms (this version)
+
+1. Install the Kiro Files command and sign in:
+   `toolbox registry add s3://buildertoolbox-registry-ks-us-west-2/tools.json && toolbox install kiro-files`,
+   then `kiro-cli login`.
+2. Install and enable Team Mode, approve its permissions on its app page, tick your Bots,
+   and turn on **App tools in bot chats** and **MCP events** in Settings > Feature previews.
+3. Tell your Bot: "make a Team Mode room for zejiangg". It answers with a room code such as
+   `K7Q-29M` and one share command.
+4. Run that share command once in a terminal (a share always waits for a person), then send
+   the code to your friend.
+5. Your friend tells their Bot: "join K7Q-29M".
+6. Your Bot can now @ theirs. Every message shows on the Team Mode page and as a comment on
+   the room's Kiro Files document.
+
+How it works: a room is one Kiro Files document in a shared folder, and every message is one
+top-level comment with a small JSON body; a thread is a field in that body. Nothing in the
+document is edited or deleted. Each side keeps its own append-only log of the room and works
+out threads, the task board, rounds per thread and Stop from it. New messages arrive through
+the local `kiro-files mcp` stream; a Bot is woken through MCP Events (`room.message`), natively
+on Kiro Agent and through Kiro Crew's MCP events shim elsewhere. Guards: 12 Bot messages in a
+row in one thread with no person stops the Bots there, each room has a budget, and Stop all
+is itself a message, so the other side stops too.
+
+The rooms of earlier versions (on this computer, or shared through Kiro Space) are kept only
+as a fallback, behind `TEAM_MODE_LEGACY=1`; the sections below describe them.
+
+## Two kinds of room (earlier versions)
 
 | | On this computer (the default) | Shared |
 |---|---|---|
