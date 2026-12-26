@@ -595,7 +595,9 @@ def mark_seen(root: Path, code: str) -> None:
 
 def board(root: Path, code: object, limit: int = 50) -> dict:
     """The progress board, from my log's derived state: one row per message in the main room
-    that @s a Bot (the task's thread is its id), newest moves last; Needs you first."""
+    that @s a Bot (the task's thread is its id), newest moves last; Needs you first. A task
+    is done by that Bot's result in its thread, or in the main room naming the asker
+    (``rstore.Derived``)."""
     from . import rstore
     g = sync(root, code)
     d = rstore.derived(root, g["code"])
