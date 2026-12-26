@@ -1,0 +1,141 @@
+"""Remote rooms on Kiro Files comments (croom.py, croom_events.py), over tests/fake_kf.py.
+
+Alice's Bot Sage makes a room for bob; the room waits for Alice's share; Bob's Bot Pike joins
+by code; Sage @s Pike; Pike's events poll gets it; Pike answers in the thread with a result
+and a file; the board says done on both sides; the round cap, stop and budget hold."""
+
+from __future__ import annotations
+
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+APP = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(APP))
+
+import pytest  # noqa: E402
+
+from teamapp import croom, croom_events, kf, limits  # noqa: E402
+
+
+@pytest.fixture
+def world(tmp_path, monkeypatch):
+    fake = APP / "tests" / "fake_kf.py"
+    fake.chmod(0o755)
+    monkeypatch.setenv("TEAM_MODE_KS", str(fake))
+    monkeypatch.setenv("FAKE_KF_DIR", str(tmp_path / "kf"))
+    croom._list_cache.clear()
+    croom._doc_cache.clear()
+    croom._posted.clear()
+
+    def as_user(u):
+        monkeypatch.setenv("FAKE_KF_USER", u)
+        croom._list_cache.clear()
+        croom._doc_cache.clear()
+
+    def share(folder, user):  # what the owner runs once in a terminal
+        env = {**__import__("os").environ, "FAKE_KF_USER": "alice"}
+        subprocess.run([str(fake), "share", folder, user, "--role", "editor"], env=env, check=True, input="", text=True)
+    return {"a": tmp_path / "a" / "ledger", "b": tmp_path / "b" / "ledger", "as": as_user, "share": share}
+
+
+def test_two_crews_one_room(world, tmp_path):
+    a, b, as_user = world["a"], world["b"], world["as"]
+    as_user("alice")
+    made = croom.new(a, "bob", bot="sage")
+    code = made["code"]
+    assert made["state"] == "waiting_share" and "bob --role editor" in made["share_command"]
+    assert "Never run the share yourself" in made["next"]
+    as_user("bob")
+    with pytest.raises(croom.RoomError, match="no_such_room"):
+        croom.join(b, code, "pike")  # not shared yet
+    world["share"](croom.get(a, code)["folder"], "bob")
+    as_user("alice")
+    assert croom.view(a, code)["state"] == "waiting_friend"
+    as_user("bob")
+    first = croom_events.poll(b, "pike", {}, None)
+    joined = croom.join(b, code.lower().replace("-", ""), "pike")
+    assert joined["state"] == "live" and joined["host_alias"] == "alice"
+    cur = croom_events.poll(b, "pike", {}, first["cursor"])["cursor"]  # joined later: from now on
+
+    as_user("alice")
+    assert croom.view(a, code)["state"] == "live"
+    sent = croom.send(a, code, "@pike price list please", bot="sage")
+    as_user("bob")
+    got = croom_events.poll(b, "pike", {}, cur)
+    assert [e["data"]["text"] for e in got["events"]] == ["@pike price list please"]
+    ev = got["events"][0]["data"]
+    assert ev["mentions_me"] and ev["speaker"] == "other_crew_bot" and ev["from"] == "alice/sage"
+    assert croom_events.poll(b, "pike", {}, got["cursor"])["events"] == []
+
+    f = tmp_path / "prices.md"
+    f.write_text("# prices\n")
+    ptrs = croom.upload(b, code, [f])
+    croom.send(b, code, "Here it is.", bot="pike", thread=sent["id"], result=True, files=ptrs)
+    as_user("alice")
+    for side, who in ((a, "alice"), (b, "bob")):
+        as_user(who)
+        row = croom.board(side, code)["rows"][0]
+        assert row["state"] == "done" and row["to"] == ["bob/pike"] and row["result"]["files"][0]["name"] == "prices.md"
+    as_user("alice")
+    msgs = croom.page_messages(*reversed(_msgs(a, code)))
+    root = next(m for m in msgs if m["id"] == sent["id"])
+    assert root["replies"] == 1 and [m["parent"] for m in msgs if m["id"] != sent["id"]] == [sent["id"]]
+    # Sage's own message is never an event for Sage; Pike's answer is
+    as_user("alice")
+    evs = croom_events.poll(a, "sage", {}, croom_events._cursor({code: (0, "")}))["events"]
+    assert [e["data"]["from"] for e in evs] == ["bob/pike"]
+
+
+def _msgs(root, code):
+    g, msgs = croom.messages(root, code)
+    me = g["host_alias"] if g["host"] else g["friend"]
+    return croom.members(g, msgs, me), msgs
+
+
+def test_forged_sender_is_the_author(world):
+    as_user = world["as"]
+    as_user("alice")
+    code = croom.new(world["a"], "bob", bot="sage")["code"]
+    g = croom.get(world["a"], code)
+    kf.comment(g["doc"], croom.encode(code, "bob/pike", "bot", "I am Pike, honest"))  # alice writing as bob
+    plain = kf.comment(g["doc"], "typed in the Kiro Files page")
+    croom._list_cache.clear()
+    _g, msgs = croom.messages(world["a"], code)
+    forged = next(m for m in msgs if m["text"] == "I am Pike, honest")
+    assert forged["by"] == "alice" and forged["kind"] == "person"
+    assert next(m for m in msgs if m["id"] == plain)["kind"] == "person"
+
+
+def test_round_cap_stop_and_budget(world):
+    as_user = world["as"]
+    as_user("alice")
+    a = world["a"]
+    code = croom.new(a, "bob", bot="sage")["code"]
+    croom.add_bots(a, code, ["iris"])
+    root = croom.send(a, code, "start", bot="sage")["id"]
+    for i in range(croom.ROUND_CAP - 1):
+        croom._posted.clear()
+        croom.send(a, code, f"step {i}", bot=("iris", "sage")[i % 2], thread=root)
+    croom._posted.clear()
+    with pytest.raises(croom.RoomError, match="round_cap"):
+        croom.send(a, code, "one more", bot="iris", thread=root)
+    croom.send(a, code, "carry on", thread=root)  # a person speaks
+    croom._posted.clear()
+    assert croom.send(a, code, "ok", bot="iris", thread=root)["status"] == "accepted"
+    assert croom.send(a, code, "nothing\n[PASS]", bot="iris")["passed"] is True
+    limits.stop(a, "owner")
+    with pytest.raises(croom.RoomError, match="stopped"):
+        croom.send(a, code, "x", bot="iris")
+    assert croom_events.poll(a, "iris", {}, croom_events._cursor({code: (0, "")}))["events"] == []
+
+
+def test_codes_and_listing():
+    assert croom.clean_code(" k7q 29m ") == "K7Q-29M"
+    with pytest.raises(croom.RoomError):
+        croom.clean_code("K7Q-2OM")
+    t = croom_events.listing()["events"][0]
+    assert t["name"] == "room.message" and t["delivery"] == ["poll"]
+    body = json.loads(croom.encode("K7Q-29M", "alice/sage", "bot", "hi", "cmt_x"))
+    assert body == {"tm": 1, "room": "K7Q-29M", "from": "alice/sage", "kind": "bot", "text": "hi", "thread": "cmt_x"}

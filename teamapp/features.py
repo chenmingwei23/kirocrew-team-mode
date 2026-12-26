@@ -40,5 +40,17 @@ def wake_filter(room: str) -> bool:
     return False
 
 
+def legacy() -> bool:
+    """The old rooms (this app's JSONL ledger, the wake loop, the signed pipe): kept as a
+    fallback, off unless ``TEAM_MODE_LEGACY=1``."""
+    return full() or os.environ.get("TEAM_MODE_LEGACY") == "1"
+
+
+#: What a Bot sees in this version: rooms on Kiro Files comments (croom.py).
+ROOM_TOOLS = frozenset({"team_room_new", "team_room_join", "team_room_list", "team_room_read", "team_room_send"})
+
+
 def tool_on(name: str) -> bool:
+    if not legacy():
+        return name in ROOM_TOOLS
     return full() or not (name.startswith(HIDDEN_TOOL_PREFIXES) or name in HIDDEN_TOOLS)

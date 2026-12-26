@@ -34,7 +34,7 @@ VERSION = 1
 
 # Files a caller may name. Everything is relative to root; no "..", no absolute path.
 _FILE_RE = re.compile(
-    r"^(directory|cases|control|decisions|peers)\.jsonl$"
+    r"^(directory|cases|control|decisions|peers|crooms)\.jsonl$"
     r"|^channels/[GD]-[0-9a-f]{8}\.jsonl$"
     r"|^members/L-[0-9a-f]{8}\.jsonl$"
 )

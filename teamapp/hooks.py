@@ -574,8 +574,141 @@ async def _simple_leave(request, ctx, root):
     return await asyncio.to_thread(simple.leave, root, request.match_info["id"])
 
 
+# --------------------------------------------------------------------------- remote rooms (croom.py, API.md)
+
+
+def _croom(op: str):
+    def wrap(fn):
+        @_owner(op)
+        async def handler(request, ctx, root):
+            from . import croom
+            try:
+                res = await fn(request, ctx, root)
+            except croom.RoomError as exc:
+                return web.json_response(exc.body(), status=409)
+            return res if isinstance(res, web.Response) else web.json_response(res)
+        return handler
+    return wrap
+
+
+def _slug(v: object) -> str:
+    from . import croom
+    s = str(v or "").strip().lower()
+    if not croom.SLUG_RE.match(s):
+        raise croom.RoomError("pick_a_bot")
+    return s
+
+
+@_croom("rooms.list")
+async def _r_list(request, ctx, root):
+    from . import croom, kf
+
+    def build():
+        out = []
+        for code in croom.rooms(root):
+            try:
+                out.append(croom.view(root, code))
+            except croom.RoomError:
+                continue
+        out.sort(key=lambda r: r["last_ts"], reverse=True)
+        return {"me": kf.whoami(), "stopped": limits.stopped(root), "rooms": out}
+    return await asyncio.to_thread(build)
+
+
+@_croom("rooms.new")
+async def _r_new(request, ctx, root):
+    from . import croom
+    body = await _body(request)
+    _only(body, {"friend", "title", "bot"})
+    return await asyncio.to_thread(croom.new, root, body.get("friend"), body.get("title") or "", _slug(body.get("bot")))
+
+
+@_croom("rooms.join")
+async def _r_join(request, ctx, root):
+    from . import croom
+    body = await _body(request)
+    _only(body, {"code", "bot"})
+    return await asyncio.to_thread(croom.join, root, body.get("code"), _slug(body.get("bot")))
+
+
+@_croom("rooms.messages")
+async def _r_messages(request, ctx, root):
+    from . import croom
+    code = croom.clean_code(request.match_info["code"])
+    since = request.query.get("since", "")
+
+    def build():
+        g, msgs = croom.messages(root, code)
+        me = g["host_alias"] if g["host"] else g["friend"]
+        page = croom.page_messages(msgs, croom.members(g, msgs, me))
+        cursor = f"{len(msgs)}:{msgs[-1]['id'] if msgs else ''}"
+        if since and since == cursor:
+            return {"messages": [], "cursor": cursor, "more": False}
+        if not since:
+            croom.mark_seen(root, code)
+        return {"messages": page[-croom.HISTORY:], "cursor": cursor, "more": len(page) > croom.HISTORY}
+    return await asyncio.to_thread(build)
+
+
+@_croom("rooms.send")
+async def _r_send(request, ctx, root):
+    from . import croom
+    body = await _body(request)
+    _only(body, {"text", "thread"})
+    code = croom.clean_code(request.match_info["code"])
+    res = await asyncio.to_thread(croom.send, root, code, body.get("text"), thread=body.get("thread") or None,
+                                  data_dir=Path(ctx.data_dir))
+    return res
+
+
+@_croom("rooms.board")
+async def _r_board(request, ctx, root):
+    from . import croom
+    return await asyncio.to_thread(croom.board, root, croom.clean_code(request.match_info["code"]))
+
+
+@_croom("rooms.settings")
+async def _r_settings(request, ctx, root):
+    from . import croom
+    body = await _body(request)
+    _only(body, {"rules", "add_budget"})
+    code = croom.clean_code(request.match_info["code"])
+    if "rules" in body:
+        await asyncio.to_thread(croom.set_rules, root, code, body["rules"])
+    if body.get("add_budget") is True:
+        await asyncio.to_thread(limits.add_room_budget, root, code)
+    return await asyncio.to_thread(croom.view, root, code)
+
+
+@_croom("rooms.bots")
+async def _r_bots(request, ctx, root):
+    from . import croom
+    body = await _body(request)
+    _only(body, {"add", "remove"})
+    code = croom.clean_code(request.match_info["code"])
+    add = [_slug(b) for b in body.get("add") or []]
+    remove = [_slug(b) for b in body.get("remove") or []]
+    return await asyncio.to_thread(croom.add_bots, root, code, add, remove)
+
+
+@_croom("rooms.leave")
+async def _r_leave(request, ctx, root):
+    from . import croom
+    await asyncio.to_thread(croom.leave, root, request.match_info["code"])
+    return {"status": "accepted"}
+
+
 def register_routes(ctx: Any) -> list[Route]:
     return [
+        Route("GET", "/rooms", _r_list),
+        Route("POST", "/rooms", _r_new),
+        Route("POST", "/rooms/join", _r_join),
+        Route("GET", "/rooms/{code}/messages", _r_messages),
+        Route("POST", "/rooms/{code}/messages", _r_send),
+        Route("GET", "/rooms/{code}/board", _r_board),
+        Route("PUT", "/rooms/{code}/settings", _r_settings),
+        Route("POST", "/rooms/{code}/bots", _r_bots),
+        Route("POST", "/rooms/{code}/leave", _r_leave),
         Route("GET", "/simple", _simple_get),
         Route("POST", "/simple/rooms", _simple_room),
         Route("POST", "/simple/code/new", _code_new),
@@ -644,6 +777,12 @@ def _dev_pipe(ctx: Any, channel: str):
 async def on_startup(ctx: Any) -> None:
     root = ledger_root(ctx)
     ledger.append(root, limits.CONTROL, "app/started", "app", {})
+    import os
+    if os.environ.get("TEAM_MODE_LEGACY") != "1":
+        # Remote rooms on Kiro Files comments need no loop here: a Bot is woken by the MCP
+        # Events its own harness polls on the Team Mode server (croom_events.py). The old
+        # wake loop and the JSONL pipe run only for the old rooms, with TEAM_MODE_LEGACY=1.
+        return
     stop = asyncio.Event()
     task = asyncio.create_task(wake.run_loop(ctx, root, stop), name="team-mode-wake-loop")
     _tasks[str(root)] = (task, stop)
