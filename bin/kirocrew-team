@@ -1,16 +1,16 @@
 #!/usr/bin/env python3
-"""kirocrew-team: Team Mode rooms from a terminal, the same code the Bot tools use.
+"""kirocrew-team: Team Mode remote rooms from a terminal, the same code the Bot tools use.
 
-  kirocrew-team room new <friend-alias> [--title T] [--bot <bot>]   make a room, print its code
-  kirocrew-team room join <CODE> --bot <bot>                       a Bot of mine joins with a code
-  kirocrew-team room add-bot <CODE> <bot>                          put one more Bot of mine in
-  kirocrew-team room ls                                            my rooms, codes and members
-  kirocrew-team room log <CODE> [-n 30]                            the room's messages
+  kirocrew-team room new <friend-alias> --bot <bot> [--title T]   make a room, print its code
+  kirocrew-team room join <CODE> --bot <bot>                      a Bot of mine joins with a code
+  kirocrew-team room add-bot <CODE> <bot>                         put one more Bot of mine in
+  kirocrew-team room ls                                           my rooms, codes and members
+  kirocrew-team room log <CODE> [-n 30]                           the room's messages
+  kirocrew-team room say <CODE> <text> [--thread ID]              post as me (a person)
 
-<bot> is the Bot's name as Team Mode knows it (its member slug, e.g. sage). The ledger
-is the app's own: $TEAM_MODE_LEDGER, else <data home>/apps/team-mode/data/ledger
-(data home: $KIROCREW_HOME, else ~/.kirocrew). The gateway's Team Mode must be running
-for messages to travel between the two computers; this command only writes the ledger.
+<bot> is the Bot's member slug (e.g. sage). The app's own state is
+$TEAM_MODE_LEDGER, else <data home>/apps/team-mode/data/ledger (data home: $KIROCREW_HOME,
+else ~/.kirocrew). Messages live in Kiro Files: this needs the `kiro-files` command, signed in.
 """
 
 from __future__ import annotations
@@ -25,7 +25,7 @@ from pathlib import Path
 APP_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(APP_ROOT))
 
-from teamapp import fold, identity, ledger, roomcode, send  # noqa: E402
+from teamapp import croom  # noqa: E402
 
 
 def _root() -> Path:
@@ -35,22 +35,14 @@ def _root() -> Path:
     return home / "apps" / "team-mode" / "data" / "ledger"
 
 
-def _bot(root: Path, name: str) -> str:
-    for lid, lead in identity.active_leads(root).items():
-        if lead.get("kind") == "bot" and name in (lead.get("bot"), lead.get("handle")):
-            return lid
-    sys.exit(f"no Team Mode Bot called {name!r}: tick it under Bots this app can reach, "
-             "then open the Team Mode page once")
-
-
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="kirocrew-team")
     sub = p.add_subparsers(dest="group", required=True)
     room = sub.add_parser("room").add_subparsers(dest="cmd", required=True)
     n = room.add_parser("new")
     n.add_argument("friend")
+    n.add_argument("--bot", required=True)
     n.add_argument("--title", default="")
-    n.add_argument("--bot")
     j = room.add_parser("join")
     j.add_argument("code")
     j.add_argument("--bot", required=True)
@@ -61,36 +53,43 @@ def main(argv: list[str] | None = None) -> int:
     lg = room.add_parser("log")
     lg.add_argument("code")
     lg.add_argument("-n", type=int, default=30)
+    s = room.add_parser("say")
+    s.add_argument("code")
+    s.add_argument("text")
+    s.add_argument("--thread")
     args = p.parse_args(argv)
     root = _root()
     try:
         if args.cmd == "new":
-            out = roomcode.new(root, args.friend, args.title, bot=_bot(root, args.bot) if args.bot else None)
+            out = croom.new(root, args.friend, args.title, bot=args.bot)
             print(f"room code: {out['code']}")
-            print(f"share it once with {out['friend']} (Editor): open {out['doc_url']} and press Share,")
-            print(f"  or run: {out['share_command']}")
+            print(f"share it once with {out['friend']}: {out['share_command']}")
+            print(f"  (or open {out['doc_url']} in Kiro Files and share its folder as Editor)")
             print(f"then send {out['friend']} the code; they tell their Bot: join {out['code']}")
         elif args.cmd == "join":
-            out = roomcode.join(root, args.code, _bot(root, args.bot))
-            print("already in" if out.get("already") else f"joined {out.get('title', '')} from {out.get('from', '')}")
+            out = croom.join(root, args.code, args.bot)
+            print(f"joined {out['title']} ({out['code']}), made by {out['host_alias']}")
         elif args.cmd == "add-bot":
-            res = send.change_members(root, roomcode.room_of(root, args.code), [_bot(root, args.bot)], [])
-            print(res.get("status"), res.get("reason", ""))
+            out = croom.add_bots(root, args.code, [args.bot])
+            print("bots:", ", ".join(m["id"] for m in out["members"] if m["kind"] == "bot"))
         elif args.cmd == "ls":
-            for r in roomcode.listing(root):
-                print(f"{r['code'] or '-':8} {r['title']:30} {r['state']:8} people: {', '.join(r['people'])}; "
-                      f"bots: {', '.join(r['bots']) or '-'}")
+            for code in croom.rooms(root):
+                r = croom.view(root, code)
+                bots = ", ".join(m["id"] for m in r["members"] if m["kind"] == "bot") or "-"
+                print(f"{r['code']}  {r['title'][:30]:30} {r['state']:15} bots: {bots}")
         elif args.cmd == "log":
-            cid = roomcode.room_of(root, args.code)
-            handles = {k: v.get("handle", k) for k, v in fold.directory(root)["leads"].items()}
-            rows = [r for r in ledger.read(root, fold.channel_file(cid)) if r["type"] == "message/posted"]
-            for r in rows[-args.n:]:
-                who = fold.actor(r["by"])
-                who = "owner" if who == fold.OWNER else handles.get(who, who)
-                th = f" [{r['data']['thread_id']}]" if r["data"].get("thread_id") else ""
-                print(f"{time.strftime('%H:%M', time.localtime(r['ts']))} {who}{th}: {r['data'].get('text', '')}")
-    except roomcode.CodeError as exc:
-        print(json.dumps({"refused": exc.code, **exc.extra}), file=sys.stderr)
+            g, msgs = croom.messages(root, args.code)
+            for m in [x for x in msgs if not x["system"]][-args.n:]:
+                th = f" [thread {m['parent'][-6:]}]" if m["parent"] else ""
+                res = " (result)" if m["result"] else ""
+                files = "".join(f"\n    file: {f['name']} {f['url']}" for f in m["files"])
+                when = time.strftime("%H:%M", time.localtime(m["ts"] / 1000))
+                print(f"{when} {m['by']}{th}{res}: {m['text']}{files}")
+        elif args.cmd == "say":
+            out = croom.send(root, args.code, args.text, thread=args.thread)
+            print(out["id"])
+    except croom.RoomError as exc:
+        print(json.dumps(exc.body()), file=sys.stderr)
         return 2
     return 0
 
