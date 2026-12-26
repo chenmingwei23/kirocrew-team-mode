@@ -1,28 +1,24 @@
 """``room.message`` MCP Events for remote rooms (``croom.py``), on either transport.
 
-This is the one way a Bot is woken for a remote room. Kiro Files rooms (``kfstream``, or the
-comment list) and Slack rooms (``transport_slack.Poller``, pushed by Socket Mode when an
-``xapp-`` token is set) only append to the room's local log (``rstore``); none of them wakes
-a Bot itself. Every event comes from that log, through the checks below.
+Three layers, each one file, so that moving to Kiro Crew's Event service changes one adapter
+(EVENT-READY.md):
 
-The Bot's harness subscribes on the Team Mode server (KAS natively; any other harness through
-Kiro Crew's auto events shim, core #54547). An event is one row of the room's local log
-(``rstore``): the server first brings the log up to date from Kiro Files (``croom.sync``),
-then returns the rows after the cursor.
+- where new messages come from: ``source.py`` (the Kiro Files stream ``kfstream``, the Slack
+  ``transport_slack.Poller``, later the Event service). A source only appends to the room's
+  local log (``rstore``); none of them wakes a Bot itself.
+- what a message is to a Bot: ``envelope.py``, the one shape every route carries.
+- how it reaches the Bot: ``wake_route.py``, every check first, then one route (this Bot's
+  own ``events/poll``, the host's wake, later the Event service).
 
-Where new comments come from (``SOURCE``): the local ``kiro-files mcp`` server's
-``files.comment.changed`` stream is the main path (measured on prod 2026-12-26, p50 0.66 s;
-an old cursor replays; a bad cursor answers ``truncated``); the comment list read is the
-fallback and also the source of every body (an event's ``data.text`` is cut at 1500
-characters). This version reads the comment list on each poll; the stream subscriber is
-the next step (REPORT.md), and the checks below stay where they are either way.
+This file reads the log for one Bot (:func:`collect`, the checks of ``wake_route``) and
+serves the two routes the app has today: :func:`poll` (the ``room.message`` MCP Event the
+Bot's harness polls: KAS natively, any other harness through Kiro Crew's auto events shim)
+and :func:`wake_due` / :func:`wake_read` (the wake fallback).
 
-Before an event goes out, in order: the app is not stopped here; no person stopped the room
-(a ``type: stop`` message in the stream); the room has budget left; the message is from
-someone else (never this Bot's own); and, with ``mentions_only``, it @s this Bot. The room's
-"check before waking" switch is the seam for a decision model and is not built: every
-message that passes goes out, and the Bot's floor rules and room rules (``team_room_read``)
-decide whether it answers. There is no round cap: Bots may talk as long as the budget lasts.
+The room's "check before waking" switch is the seam for a decision model and is not built:
+every message that passes goes out, and the Bot's floor rules and room rules
+(``team_room_read``) decide whether it answers. There is no round cap: Bots may talk as long
+as the budget lasts.
 
 Fails closed: when a room's transport cannot be read, or the wake cannot be charged
 (``limits.charge_wake`` says no), the poll sends nothing and keeps the cursor, and asks again
@@ -38,18 +34,15 @@ import re
 import time
 from pathlib import Path
 
-from . import croom, ledger, limits, rstore
+from . import croom, envelope, ledger, limits, rstore, source, wake_route
+from .wake_route import (LIVE_SECS, NAME, NEXT, WAKES, delivered_marks, events_live,  # noqa: F401
+                         note_polled, wake_failed)
 
-NAME = "room.message"
 EXTENSION = "io.modelcontextprotocol/events"
-SOURCE = "comment_list"  # "files.comment.changed" once the stream subscriber is in
 PAGE = 20
-#: The one line an event says about the tool, and nothing about whether or where to answer.
-NEXT = ("team_room_send: to post in a thread, pass thread (this thread's id, or a main-room "
-        "message_id to start its thread); to post in the main room, leave thread out.")
 #: How soon to ask again when the room could not be read or the wake not paid for.
 RETRY_MS = 15000
-TEXT_MAX = 2000
+TEXT_MAX = envelope.TEXT_MAX
 _PAIR = re.compile(r"^([2-9A-HJKMNP-Z]{3}-[2-9A-HJKMNP-Z]{3})@(\d{1,12})$")
 
 INPUT_SCHEMA = {
@@ -100,12 +93,14 @@ def poll(root: Path, bot: str, arguments: dict | None, cursor: object, now: floa
     got = collect(root, bot, args, marks)
     if got is None:
         return later  # a room cannot be read now: wake nobody, try again later
-    out, marks, more = got
-    if out and not limits.charge_wake(root, bot, now, rooms=sorted({e["data"]["room"] for e in out})):
-        return later  # the wake could not be paid for (budget, stop): nothing goes out, the cursor stays
-    if out:
-        record_delivered(root, bot, marks, "events", out)
-    return {"events": out, "cursor": _cursor(marks), "hasMore": more, "nextPollMs": 3000}
+    envs, marks, more = got
+    events: list[dict] = []
+    if envs:
+        sent = wake_route.hand_over(root, bot, envs, marks, wake_route.MCP_EVENTS, now)
+        if sent is None:
+            return later  # the wake could not be paid for (budget, stop): nothing goes out, the cursor stays
+        events = sent[1] or []
+    return {"events": events, "cursor": _cursor(marks), "hasMore": more, "nextPollMs": 3000}
 
 
 # --------------------------------------------------------------------------- the wake fallback
@@ -114,81 +109,28 @@ def poll(root: Path, bot: str, arguments: dict | None, cursor: object, now: floa
 # (``note_polled``). A Bot that never polls (a Kiro Agent chat has no subscription today:
 # CORE-ISSUE-KAS-EVENTS) is woken by the gateway with the app's ``wake`` scope instead
 # (``POST /api/members/{slug}/wake``, ``hooks.on_startup`` -> :func:`wake_due`), with a ref
-# ``<room>:<message_id>``; the Bot reads the same facts back with ``team_room_wake``.
-# Both paths take their events from :func:`collect` (the same checks) and write what they
-# handed out to ``wakes.jsonl`` (:func:`record_delivered`), and each skips what either one
-# delivered, so a message wakes a Bot once.
+# ``<room>:<message_id>``; the Bot reads the same envelopes back with ``team_room_wake``.
+# Both routes take their envelopes from :func:`collect` and go through
+# ``wake_route.hand_over``, which skips what either one delivered, so a message wakes a Bot once.
 
-WAKES = "wakes.jsonl"
-LIVE_SECS = 60
 WAKES_PER_WINDOW, WINDOW_SECS = 20, 300  # the host's own limit for one app and one Bot
-
-
-def _polled_mark(root: Path, bot: str) -> Path:
-    return Path(root) / "events-polled" / bot
-
-
-def note_polled(root: Path, bot: str) -> None:
-    p = _polled_mark(root, bot)
-    try:
-        p.parent.mkdir(parents=True, exist_ok=True)
-        p.touch()
-    except OSError:
-        pass
-
-
-def events_live(root: Path, bot: str, now: float | None = None) -> bool:
-    """The Bot's own subscription polled within :data:`LIVE_SECS`."""
-    try:
-        return (time.time() if now is None else now) - _polled_mark(root, bot).stat().st_mtime < LIVE_SECS
-    except OSError:
-        return False
-
-
-def _wake_rows(root: Path, bot: str) -> list[dict]:
-    if not (Path(root) / WAKES).exists():
-        return []
-    rows = ledger.read(root, WAKES)
-    undone = {r["data"].get("ref") for r in rows if r["type"] == "wake/undone" and r["data"].get("bot") == bot}
-    return [r for r in rows if r["type"] == "wake/delivered" and r["data"].get("bot") == bot
-            and not (r["data"].get("via") == "wake" and r["data"].get("ref") in undone)]
-
-
-def delivered_marks(root: Path, bot: str) -> dict[str, int]:
-    """Per room, the last log seq either path handed this Bot (or passed over)."""
-    out: dict[str, int] = {}
-    for r in _wake_rows(root, bot):
-        for code, seq in (r["data"].get("marks") or {}).items():
-            out[code] = max(out.get(code, 0), int(seq))
-    return out
-
-
-def record_delivered(root: Path, bot: str, marks: dict[str, int], via: str, out: list[dict],
-                     ref: str = "") -> None:
-    ledger.append(root, WAKES, "wake/delivered", "app",
-                  {"bot": bot, "via": via, "marks": marks, "ref": ref,
-                   "items": [{k: v for k, v in e["data"].items() if k != "next"} for e in out]})
-
-
-def wake_ref(e: dict) -> str:
-    """``<room>:<message_id>`` of the newest event, within the host's ref alphabet and size."""
-    ref = f"{e['data']['room']}:{e['data']['message_id']}"
-    return ref if len(ref) <= 64 and re.match(r"^[A-Za-z0-9_.:-]+$", ref) else \
-        f"{e['data']['room']}:h-{__import__('hashlib').sha256(ref.encode()).hexdigest()[:40]}"
+wake_ref = wake_route.WakeFallback.ref
 
 
 def wake_due(root: Path, now: float | None = None) -> list[dict]:
     """The wakes to send now: ``[{bot, ref}]``, each already recorded as delivered and
-    charged. A Bot that polls its own subscription gets none; one woken
+    charged (``wake_route.pick``: once the Event service is live, its events are handed to
+    it here instead and nothing is returned). A Bot that polls its own subscription gets none; one woken
     :data:`WAKES_PER_WINDOW` times in :data:`WINDOW_SECS` waits, and everything new is
     handed over together with its next wake (nothing is dropped)."""
     now = time.time() if now is None else now
     bots = sorted({b for g in croom.rooms(root).values() for b in g["bots"]})
     todo = []
     for bot in bots:
-        if events_live(root, bot, now):
-            continue
-        rows = _wake_rows(root, bot)
+        route = wake_route.pick(root, bot, now)
+        if route is None:
+            continue  # its own subscription polls
+        rows = wake_route._wake_rows(root, bot)
         recent = [r for r in rows if r["data"].get("via") == "wake" and now - r["ts"] < WINDOW_SECS]
         if len(recent) >= WAKES_PER_WINDOW:
             continue  # held: the next wake carries these too
@@ -196,41 +138,36 @@ def wake_due(root: Path, now: float | None = None) -> list[dict]:
         if not rows:  # first look: from now on, as a fresh subscription would
             got = collect(root, bot, {}, None)
             if got is not None:
-                record_delivered(root, bot, got[1], "start", [])
+                wake_route.record(root, bot, got[1], "start", [])
             continue
         got = collect(root, bot, {}, start)
         if got is None:
             continue  # a room cannot be read: nobody is woken
-        out, marks, _more = got
-        if not out:
+        envs, marks, _more = got
+        sent = wake_route.hand_over(root, bot, envs, marks, route, now) if envs else ([], None)
+        if sent is None:
+            continue
+        if not sent[0]:
             if marks != start:
-                record_delivered(root, bot, marks, "skip", [])  # passed over (stopped, own words)
+                wake_route.record(root, bot, marks, "skip", [])  # passed over (stopped, own words, seen)
             continue
-        if not limits.charge_wake(root, bot, now, rooms=sorted({e["data"]["room"] for e in out})):
-            continue
-        ref = wake_ref(out[-1])
-        record_delivered(root, bot, marks, "wake", out, ref)
-        todo.append({"bot": bot, "ref": ref})
+        if route is wake_route.WAKE:
+            todo.append(sent[1])  # the gateway loop sends it; the Event service already has its events
     return todo
 
 
-def wake_failed(root: Path, bot: str, ref: str) -> None:
-    """The host refused the wake: its events go out again with the next one."""
-    ledger.append(root, WAKES, "wake/undone", "app", {"bot": bot, "ref": ref})
-
-
 def wake_read(root: Path, bot: str, ref: str) -> dict:
-    """What ``team_room_wake`` answers: the facts every wake up to *ref* handed this Bot
+    """What ``team_room_wake`` answers: the envelopes every wake up to *ref* handed this Bot
     (``[]`` for a ref that is not this Bot's)."""
-    hit = next((r for r in _wake_rows(root, bot) if r["data"].get("via") == "wake" and r["data"].get("ref") == ref),
-               None)
+    hit = next((r for r in wake_route._wake_rows(root, bot)
+                if r["data"].get("via") == "wake" and r["data"].get("ref") == ref), None)
     return {"messages": list(hit["data"].get("items") or []) if hit else []}
 
 
 def collect(root: Path, bot: str, args: dict, marks: dict[str, int] | None
             ) -> tuple[list[dict], dict[str, int], bool] | None:
-    """The events for *bot* after *marks* (``None`` = from now on), through every check;
-    the new marks; whether more wait. ``None`` when a room cannot be read."""
+    """The envelopes for *bot* after *marks* (``None`` = from now on), through every check
+    of ``wake_route``; the new marks; whether more wait. ``None`` when a room cannot be read."""
     fresh = marks is None
     marks = dict(marks or {})
     only = args.get("room")
@@ -238,11 +175,8 @@ def collect(root: Path, bot: str, args: dict, marks: dict[str, int] | None
     stopped = limits.stopped(root)
     done = delivered_marks(root, bot)
     out, more = [], False
-    from . import kfstream, transport_slack
-    # the gateway's streams (Kiro Files) and poller (Slack) keep each room's log fresh
-    streamed = {"kiro-files": kfstream.alive(Path(root).parent), "slack": transport_slack.alive(Path(root).parent)}
     for g in mine:
-        if not streamed.get(g.get("transport") or "kiro-files"):
+        if not source.fresh(Path(root).parent, g):
             try:
                 croom.sync(root, g["code"])
             except croom.RoomError:
@@ -255,7 +189,7 @@ def collect(root: Path, bot: str, args: dict, marks: dict[str, int] | None
         d = rstore.derived(root, code)
         me = g["host_alias"] if g["host"] else g["friend"]
         my_id = f"{me}/{bot}"
-        spent = limits.room_budget(root, code)["spent"]
+        closed = wake_route.room_closed(root, code, d, stopped)
         for r in ledger.read(root, rstore.log_file(code), since_seq=marks[code]):
             if len(out) >= PAGE:
                 more = True
@@ -263,26 +197,16 @@ def collect(root: Path, bot: str, args: dict, marks: dict[str, int] | None
             marks[code] = r["seq"]
             m = r["data"]
             if r["seq"] <= done.get(code, 0):
-                continue  # the other path already handed it out
-            if r["type"] != "msg/seen" or m.get("type") or m["by"] == my_id:
-                continue
-            if stopped or spent or d.stopped_by:
+                continue  # the other route already handed it out
+            if r["type"] != "msg/seen" or closed or not wake_route.admit(m, my_id):
                 continue
             root_id = m.get("parent") or m["id"]
             if args.get("thread") and root_id != args["thread"]:
                 continue
-            at_me = my_id in (m.get("mentions") or [])
-            if args.get("mentions_only") and not at_me:
+            e = envelope.build(code, m, me, my_id)
+            if args.get("mentions_only") and not e["mentions_me"]:
                 continue
-            speaker = "person" if m["kind"] == "person" else ("own_crew_bot" if m["owner"] == me else "other_crew_bot")
-            out.append({
-                "eventId": f"{code}:{m['id']}", "name": NAME,
-                "timestamp": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(m["ts"] / 1000)),
-                # facts only: whether to answer, and where, is the Bot's own call
-                "data": {"room": code, "message_id": m["id"], "thread": m.get("parent") or None,
-                         "from": m["by"], "speaker": speaker, "mentions_me": at_me, "text": m["text"][:TEXT_MAX],
-                         "next": NEXT},
-            })
+            out.append(e)
         if more:
             break
     return out, marks, more

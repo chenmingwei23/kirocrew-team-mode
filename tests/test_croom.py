@@ -16,7 +16,7 @@ sys.path.insert(0, str(APP))
 
 import pytest  # noqa: E402
 
-from teamapp import croom, croom_events, kf, limits  # noqa: E402
+from teamapp import croom, croom_events, envelope, kf, limits  # noqa: E402
 
 
 @pytest.fixture
@@ -156,7 +156,8 @@ def test_events_carry_the_thread_as_a_fact(world):
     ev = {e["data"]["message_id"]: e["data"] for e in croom_events.poll(a, "iris", {}, cur)["events"]}
     assert (ev[main]["thread"], ev[other]["thread"], ev[started]["thread"], ev[inside]["thread"]) == \
         (None, None, other, other)
-    assert set(ev[main]) == {"room", "message_id", "thread", "from", "speaker", "mentions_me", "text", "next"}
+    assert list(ev[main]) == [*envelope.FIELDS, "next"]  # the envelope (EVENT-SCHEMA.md), then the tool line
+    assert ev[main]["eventId"] == f"{code}:{main}" and ev[main]["text_trust"] == "untrusted"
     assert ev[main]["next"] == croom_events.NEXT
 
 
@@ -191,8 +192,10 @@ def test_wake_fallback_hands_the_same_facts_once(world):
     assert due == [{"bot": "iris", "ref": f"{code}:{sent['id']}"}]
     # sage wrote it: sage is not woken by its own words
     got = croom_events.wake_read(a, "iris", due[0]["ref"])["messages"]
-    assert got == [{"room": code, "message_id": sent["id"], "thread": None, "from": "alice/sage",
-                    "speaker": "own_crew_bot", "mentions_me": True, "text": "@iris price list"}]
+    assert got == [{"eventId": f"{code}:{sent['id']}", "room": code, "message_id": sent["id"], "thread": None,
+                    "caller": ["alice/iris"], "mentions_me": True, "from": "alice/sage", "speaker": "own_crew_bot",
+                    "text": "@iris price list", "text_trust": "untrusted", "ts": got[0]["ts"]}]
+    assert got[0]["ts"] > 0
     assert croom_events.wake_read(a, "sage", due[0]["ref"]) == {"messages": []}  # not sage's ref
     assert croom_events.wake_due(a) == []  # once
     # the Bot's own subscription is live: no wake, and the event path skips what a wake handed out
