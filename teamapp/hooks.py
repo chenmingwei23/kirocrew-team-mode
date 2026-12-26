@@ -25,7 +25,7 @@ from . import bot_wake, identity, ledger, lifecycle, limits, models, send, state
 
 MAX_BODY = 64 * 1024
 #: Where the page links a group's Kiro Space document (``<base><art_id>``).
-DOC_BASE = "https://space.kiro.aws.dev/artifact/"
+DOC_BASE = "https://app.kiro.dev/files/artifact/"
 
 
 @dataclass(frozen=True)
@@ -301,9 +301,9 @@ def _cross_view(ctx: Any, root: Path) -> dict:
         me = peer.self_id(root) if st["name"] else ""
     except peer.PeerError:
         me = ""
-    from . import pipe_kirospace
+    from . import pipe_kirofiles
     return {"self": me, "name": st["name"], "channel": st["channel"], "pipe": st["pipe"],
-            "ks_ready": pipe_kirospace.find_ks() is not None, "doc_base": DOC_BASE,
+            "ks_ready": pipe_kirofiles.find_ks() is not None, "doc_base": DOC_BASE,
             "token_set": pipe_slack.token_path(Path(ctx.data_dir)).exists(),
             "hosted": hosted, "joined": joined, "pending": pending, "outbox": outbox,
             "dropped": [{k: d.get(k) for k in ("peer", "room", "reason", "sample", "ts")}
@@ -362,9 +362,9 @@ async def _cross_invite(request, ctx, root):
     st = peer.fold(root)
     doc = st["docs"].get(room, "")
     if st["pipe"] == peer.PIPE_KIROSPACE and not doc:
-        from . import pipe_kirospace
+        from . import pipe_kirofiles
         try:
-            doc = await asyncio.to_thread(pipe_kirospace.create_doc, ch["title"], room,
+            doc = await asyncio.to_thread(pipe_kirofiles.create_doc, ch["title"], room,
                                           {"team_mode": "group", "room": room, "title": ch["title"],
                                            "hub": peer.self_id(root), "hub_name": st["name"]})
         except (RuntimeError, OSError, subprocess.SubprocessError) as exc:
@@ -621,8 +621,8 @@ async def on_startup(ctx: Any) -> None:
             if kind == "slack":
                 pipes[(kind, key)] = _dev_pipe(ctx, key) or pipe_slack.SlackPipe(Path(ctx.data_dir), key)
             else:
-                from . import pipe_kirospace
-                pipes[(kind, key)] = pipe_kirospace.KiroSpacePipe(Path(ctx.data_dir), key)
+                from . import pipe_kirofiles
+                pipes[(kind, key)] = pipe_kirofiles.KiroFilesPipe(Path(ctx.data_dir), key)
         return pipes[(kind, key)]
     _pipes[str(root)] = pipes
     cross = asyncio.create_task(crossowner.run_loop(ctx, root, pipe_for, stop), name="team-mode-cross-owner")

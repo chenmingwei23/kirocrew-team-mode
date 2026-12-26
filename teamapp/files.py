@@ -30,7 +30,7 @@ import secrets
 import shutil
 from pathlib import Path
 
-from . import pipe_kirospace
+from . import pipe_kirofiles
 
 MAX_FILES = 5
 #: per file; bigger work belongs in a repo or a folder the owner shares by hand
@@ -181,20 +181,20 @@ def local_file(root: Path, local_id: str) -> Path | None:
 
 def folder(room_id: str, title: str) -> str:
     safe = "".join(c if c.isalnum() or c in "-_" else "-" for c in title or "")[:40].strip("-") or "room"
-    return f"{pipe_kirospace.FOLDER}/{safe}-{room_id} files"
+    return f"{pipe_kirofiles.FOLDER}/{safe}-{room_id} files"
 
 
 def upload(room_id: str, title: str, paths: list[Path]) -> list[dict]:
     """``ks put`` each file into the room's folder; returns one pointer per file."""
-    if pipe_kirospace.find_ks() is None:
+    if pipe_kirofiles.find_ks() is None:
         raise FileError("ks_missing", advice="the Kiro Space app's ks command is not installed; send text only")
     where = folder(room_id, title)
-    mk = pipe_kirospace._ks(["mkdir", "-p", where], timeout=30)
+    mk = pipe_kirofiles._ks(["mkdir", "-p", where], timeout=30)
     if mk.returncode != 0:
         raise FileError("upload_failed", detail=mk.stderr.strip()[:200])
     out = []
     for p in paths:
-        r = pipe_kirospace._ks(["put", str(p), "--folder", where, "--json"], timeout=180)
+        r = pipe_kirofiles._ks(["put", str(p), "--folder", where, "--json"], timeout=180)
         try:
             art = json.loads(r.stdout.strip().splitlines()[-1]) if r.returncode == 0 else {}
         except (ValueError, IndexError):
@@ -211,7 +211,7 @@ def upload(room_id: str, title: str, paths: list[Path]) -> list[dict]:
 def web_base() -> str:
     """This owner's Kiro Space web address from ``ks config`` (``web=``), or "" when unknown."""
     try:
-        cfg = pipe_kirospace._ks(["config"], timeout=20).stdout
+        cfg = pipe_kirofiles._ks(["config"], timeout=20).stdout
     except Exception:  # noqa: BLE001 - a link is a convenience
         return ""
     web = next((l.split("=", 1)[1].strip() for l in cfg.splitlines() if l.startswith("web=")), "")

@@ -22,9 +22,10 @@ from pathlib import Path
 APP_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(APP_ROOT))
 
-from teamapp import activity, conclusions, features, files, fold, identity, ledger, limits, meeting, memo, offswitch, peer, send, wake  # noqa: E402
+from teamapp import activity, conclusions, events, features, files, fold, identity, ledger, limits, meeting, memo, offswitch, peer, roomcode, send, wake  # noqa: E402
 
 PROTOCOL_VERSION = "2024-11-05"
+MODERN_PROTOCOL = "2026-07-28"
 ROOT = Path(sys.argv[1]) if len(sys.argv) > 1 and __name__ == "__main__" else APP_ROOT / "data" / "ledger"
 
 _STR = {"type": "string"}
@@ -42,6 +43,14 @@ def _schema(props: dict, required: tuple = ()) -> dict:
 TOOLS = [
     ("team_whoami", "Team Mode: which session this server serves and whether it is a registered lead. "
                     "Only the owner adds a lead, on the Team Mode page.", _schema({})),
+    ("team_room_new", "Team Mode: make a room for you and one other person's Bots, on Kiro Files. friend is "
+                      "that person's alias (like zejiangg). You go in at once. The answer gives a room code to "
+                      "send them, and a share step your owner must do once (a share always waits for a "
+                      "person: never run a share yourself).",
+     _schema({"friend": _STR, "title": _STR}, ("friend",))),
+    ("team_room_join", "Team Mode: join a room another person made for your owner, with the room code they sent "
+                       "(like K7Q-29M). Only works once they shared the room with your owner in Kiro Files.",
+     _schema({"code": _STR}, ("code",))),
     ("team_directory", "Team Mode: registered leads (lead_id, handle, kind).", _schema({})),
     ("team_channels", "Team Mode: groups and DMs I am in, unread counts and my rights.", _schema({})),
     ("team_send", "Team Mode: post a message. Give channel_id, or to=<lead_id|owner> for a DM. "
@@ -333,6 +342,14 @@ def call(name: str, args: dict, root: Path = None) -> dict:
         return out
     me = _caller(root)
     activity.note_tool(root, me, name)  # the room shows "Sage is using team_send…"
+    if name in ("team_room_new", "team_room_join"):
+        try:
+            if name == "team_room_new":
+                return roomcode.new(root, args["friend"], args.get("title", ""), bot=me)
+            return roomcode.join(root, args["code"], me)
+        except roomcode.CodeError as exc:
+            return {"status": "refused", "reason": exc.code, **exc.extra,
+                    "advice": exc.extra.get("advice", limits.ADVICE_STOP)}
     if name == "team_directory":
         return {"leads": [{"lead_id": l["lead_id"], "handle": l["handle"], "kind": l["kind"],
                            "project": l.get("project", "")}
@@ -482,13 +499,30 @@ def _handle(msg: dict) -> dict | None:
     method = msg.get("method")
     if "id" not in msg:  # a notification gets no answer
         return None
+    caps = {"tools": {}, "extensions": {events.EXTENSION: {}}}
     if method == "initialize":
         result = {
             "protocolVersion": msg.get("params", {}).get("protocolVersion", PROTOCOL_VERSION),
-            "capabilities": {"tools": {}},
-            "serverInfo": {"name": "team-mode", "version": "0.1.0"},
+            "capabilities": caps,
+            "serverInfo": {"name": "team-mode", "version": "0.2.0"},
             "instructions": NO_IDS_RULE,
         }
+    elif method == "server/discover":
+        # the 2026-07-28 handshake, where SEP-3415 Events is advertised
+        result = {"supportedVersions": [MODERN_PROTOCOL], "capabilities": caps,
+                  "serverInfo": {"name": "team-mode", "version": "0.2.0"}, "instructions": NO_IDS_RULE}
+    elif method == "events/list":
+        result = events.listing()
+    elif method == "events/poll":
+        params = msg.get("params") or {}
+        if params.get("name") != events.NAME:
+            return {"jsonrpc": "2.0", "id": msg["id"], "error": {"code": -32602, "message": "unknown event"}}
+        args = params.get("arguments") or {}
+        lead = events.caller(ROOT, os.environ.get("KIROCREW_SESSION_LABEL", ""), args)
+        if lead is None or offswitch.app_off(ROOT, APP_ROOT):
+            return {"jsonrpc": "2.0", "id": msg["id"],
+                    "error": {"code": -32003, "message": "not a Team Mode Bot (tick it on the app page)"}}
+        result = events.poll(ROOT, lead, args, params.get("cursor"))
     elif method == "ping":
         result = {}
     elif method == "tools/list":

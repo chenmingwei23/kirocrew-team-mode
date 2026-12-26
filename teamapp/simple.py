@@ -3,7 +3,7 @@ work, take someone out (``features.py`` says what is switched off).
 
 A room is local by default: it lives in this app's ledger on this computer and never
 calls Kiro Space (``room_mode``). Made shared (at once, or on the first invite once the
-owner agrees), one private Kiro Space document carries it (``pipe_kirospace.py``) and
+owner agrees), one private Kiro Space document carries it (``pipe_kirofiles.py``) and
 this gateway hosts it. Inviting a person writes a
 one-time invite for them into that document (``peer.make_invite(for_person=...)``).
 Once the owner has shared the document with that person in Kiro Space, the person's
@@ -25,7 +25,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from . import activity, crossowner, files, fold, identity, ledger, limits, memo, peer, pipe_kirospace, room_rules, send
+from . import activity, crossowner, files, fold, identity, ledger, limits, memo, peer, pipe_kirofiles, room_rules, send
 
 SCAN_SECS = 10.0
 #: At most this many room documents read per invite scan (``ks cat`` each), newest first.
@@ -70,21 +70,21 @@ def _same_person(a: str, b: str) -> bool:
 
 def _run_scan(known: set[str]) -> None:
     try:
-        me = pipe_kirospace.whoami()
+        me = pipe_kirofiles.whoami()
         _scan["web"] = _scan.get("web") or files.web_base()  # where file cards link to (files.py)
         docs = dict(_scan["docs"])
         seen = _scan.setdefault("seen", {})
         reads = 0
         # newest first, at most SCAN_READS documents a scan: a new invite is found at once,
         # and an account with hundreds of old room documents catches up slowly, not in a burst
-        for d in sorted(pipe_kirospace.room_docs(), key=lambda x: x.get("updated", ""), reverse=True):
+        for d in sorted(pipe_kirofiles.room_docs(), key=lambda x: x.get("updated", ""), reverse=True):
             if reads >= SCAN_READS:
                 break
             if d["id"] in known or not _may_hold_invite(d, seen):
                 continue
             reads += 1
             try:
-                docs[d["id"]] = _parse(pipe_kirospace.read_text(d["id"]))
+                docs[d["id"]] = _parse(pipe_kirofiles.read_text(d["id"]))
             except Exception:  # noqa: BLE001 - one unreadable document hides only itself
                 continue
         _scan.update(whoami=me, docs=docs)
@@ -261,7 +261,7 @@ def view(root: Path) -> dict:
                       "host_name": me_name if is_host else (joined or {}).get("hub_name", ""),
                       "people": people, "bots": bots, "invited": invited, "rules": room_rules.view(root, cid),
                       "memo": memo.view(root, cid)})
-    ks_ready = pipe_kirospace.find_ks() is not None
+    ks_ready = pipe_kirofiles.find_ks() is not None
     if ks_ready:  # without ks there is no Kiro Space to look in: local rooms only
         # rooms I am in need no invite scan; a room I was taken out of does (a new invite)
         _kick_scan({d for r, d in st["docs"].items() if r in st["hosted"] or peer.mirror_open(st, r)})
@@ -331,7 +331,7 @@ def create_room(root: Path, title: str, name: str | None, mode: str = LOCAL) -> 
         raise SimpleError("need_title")
     if mode not in (LOCAL, SHARED):
         raise SimpleError("bad_mode")
-    if mode == SHARED and pipe_kirospace.find_ks() is None:
+    if mode == SHARED and pipe_kirofiles.find_ks() is None:
         raise SimpleError("kirospace_unavailable")
     _name(root, name)
     res = send.open_group(root, fold.OWNER, title.strip(), [])
@@ -359,11 +359,11 @@ def share(root: Path, room: str) -> str:
         raise SimpleError("no_such_room")
     doc = st["docs"].get(room, "")
     if not doc:
-        if pipe_kirospace.find_ks() is None:
+        if pipe_kirofiles.find_ks() is None:
             raise SimpleError("kirospace_unavailable")
         try:
             # the document starts with the room's house rules (room_rules.py says how edits travel)
-            doc = pipe_kirospace.create_doc(ch["title"], room, {
+            doc = pipe_kirofiles.create_doc(ch["title"], room, {
                 "team_mode": "group", "room": room, "title": ch["title"], "hub": peer.self_id(root),
                 "hub_name": st["name"], "house_rules": room_rules.view(root, room)["text"] or room_rules.DEFAULT})
         except Exception as exc:  # noqa: BLE001 - ks missing, signed out or refused
@@ -390,11 +390,11 @@ def invite(root: Path, room: str, person: str, share_room: bool = False) -> dict
     title = fold.fold_channel(root, room)["title"]
     code = peer.make_invite(root, room, title, doc=doc, for_person=person)
     try:
-        pipe_kirospace.append_line(doc, json.dumps({"team_mode": INVITE, "v": 1, "for": person,
+        pipe_kirofiles.append_line(doc, json.dumps({"team_mode": INVITE, "v": 1, "for": person,
                                                     "from": st["name"], "code": code}))
     except Exception as exc:  # noqa: BLE001 - the invite exists; writing it can be retried
         raise SimpleError("kirospace_unavailable") from exc
-    me = _scan["whoami"] or pipe_kirospace.whoami()
+    me = _scan["whoami"] or pipe_kirofiles.whoami()
     return {"status": "accepted", "share_needed": not _same_person(person, me), "doc": doc}
 
 

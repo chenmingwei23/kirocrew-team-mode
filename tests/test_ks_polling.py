@@ -11,7 +11,7 @@ from pathlib import Path
 APP = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(APP))
 
-from teamapp import crossowner, fold, identity, ledger, peer, pipe_kirospace, send  # noqa: E402
+from teamapp import crossowner, fold, identity, ledger, peer, pipe_kirofiles, send  # noqa: E402
 
 
 class _Calls(list):
@@ -28,35 +28,35 @@ def _fake(monkeypatch, rc: int, err: str, out: str = ""):
         return subprocess.CompletedProcess(["ks", *args], rc, out, err)
     listed: list[str] = []
     calls.listed = listed  # type: ignore[attr-defined]
-    monkeypatch.setattr(pipe_kirospace, "_ks", ks)
+    monkeypatch.setattr(pipe_kirofiles, "_ks", ks)
     monkeypatch.setenv("TEAM_MODE_NO_WATCH", "1")
     return calls
 
 
 def _clock(monkeypatch):
     t = [1000.0]
-    monkeypatch.setattr(pipe_kirospace.time, "monotonic", lambda: t[0])
+    monkeypatch.setattr(pipe_kirofiles.time, "monotonic", lambda: t[0])
     return t
 
 
 def test_a_deleted_document_stops_being_read(tmp_path, monkeypatch):
     calls = _fake(monkeypatch, 3, "ks cat: art_x: No such file or directory")
     t = _clock(monkeypatch)
-    pipe = pipe_kirospace.KiroSpacePipe(tmp_path, "art_x")
+    pipe = pipe_kirofiles.KiroFilesPipe(tmp_path, "art_x")
     for _ in range(3):
         asyncio.run(pipe.read(""))  # within the backoff: one read only
     assert len(calls) == 1 and not pipe.gone
     for _ in range(20):
         t[0] += 400
         assert asyncio.run(pipe.read("")) == []
-    assert len(calls) == pipe_kirospace.GONE_CONFIRM and pipe.gone  # confirmed, then never again
+    assert len(calls) == pipe_kirofiles.GONE_CONFIRM and pipe.gone  # confirmed, then never again
 
 
 def test_no_such_file_for_a_document_still_in_the_library_is_not_gone(tmp_path, monkeypatch):
     calls = _fake(monkeypatch, 3, "ks cat: art_l: No such file or directory")
     calls.listed.append("art_l")
     t = _clock(monkeypatch)
-    pipe = pipe_kirospace.KiroSpacePipe(tmp_path, "art_l")
+    pipe = pipe_kirofiles.KiroFilesPipe(tmp_path, "art_l")
     for _ in range(12):
         t[0] += 400
         asyncio.run(pipe.read(""))
@@ -66,7 +66,7 @@ def test_no_such_file_for_a_document_still_in_the_library_is_not_gone(tmp_path, 
 def test_a_short_no_such_file_is_not_taken_for_a_deleted_document(tmp_path, monkeypatch):
     calls = _fake(monkeypatch, 3, "ks cat: art_z: No such file or directory")
     t = _clock(monkeypatch)
-    pipe = pipe_kirospace.KiroSpacePipe(tmp_path, "art_z")
+    pipe = pipe_kirofiles.KiroFilesPipe(tmp_path, "art_z")
     asyncio.run(pipe.read(""))
     t[0] += 400
     asyncio.run(pipe.read(""))
@@ -78,12 +78,12 @@ def test_a_short_no_such_file_is_not_taken_for_a_deleted_document(tmp_path, monk
 
 def test_a_failing_read_backs_off_and_the_wait_has_a_cap(tmp_path, monkeypatch):
     calls = _fake(monkeypatch, 1, "600 API requests in 60 seconds")
-    pipe = pipe_kirospace.KiroSpacePipe(tmp_path, "art_y")
+    pipe = pipe_kirofiles.KiroFilesPipe(tmp_path, "art_y")
     for _ in range(5):
         asyncio.run(pipe.read(""))
     assert len(calls) == 1 and not pipe.gone  # the next try waits 5 s
-    assert [pipe_kirospace.backoff(n) for n in (1, 2, 3)] == [5.0, 10.0, 20.0]
-    assert pipe_kirospace.backoff(50) == pipe_kirospace.BACKOFF_MAX_SECS
+    assert [pipe_kirofiles.backoff(n) for n in (1, 2, 3)] == [5.0, 10.0, 20.0]
+    assert pipe_kirofiles.backoff(50) == pipe_kirofiles.BACKOFF_MAX_SECS
 
 
 def test_a_room_that_wound_up_is_not_polled_and_a_new_empty_one_is(tmp_path):
@@ -169,9 +169,9 @@ def test_one_invite_scan_reads_at_most_a_few_documents_newest_first(monkeypatch)
     docs = [{"id": f"art_{i:02d}", "name": f"r{i}.room.txt", "updated": ""} for i in range(12)]
     read = []
     monkeypatch.setattr(simple, "_scan", {"at": 0.0, "running": False, "whoami": "", "docs": {}})
-    monkeypatch.setattr(pipe_kirospace, "whoami", lambda: "bob")
-    monkeypatch.setattr(pipe_kirospace, "room_docs", lambda: docs)
-    monkeypatch.setattr(pipe_kirospace, "read_text", lambda d: read.append(d) or "")
+    monkeypatch.setattr(pipe_kirofiles, "whoami", lambda: "bob")
+    monkeypatch.setattr(pipe_kirofiles, "room_docs", lambda: docs)
+    monkeypatch.setattr(pipe_kirofiles, "read_text", lambda d: read.append(d) or "")
     monkeypatch.setattr(simple.files, "web_base", lambda: "")
     simple._run_scan(set())
     assert len(read) == simple.SCAN_READS
@@ -201,7 +201,7 @@ def test_an_append_that_reports_success_but_is_lost_is_sent_again(monkeypatch):
                 doc.append(stdin.rstrip("\n"))
             return subprocess.CompletedProcess(args, 0, "", "")
         return subprocess.CompletedProcess(args, 0, "".join(l + "\n" for l in doc), "")
-    monkeypatch.setattr(pipe_kirospace, "_ks", ks)
-    monkeypatch.setattr(pipe_kirospace.time, "sleep", lambda s: None)
-    assert pipe_kirospace.append_line("art_q", '{"kind":"say"}') == "try-2"
+    monkeypatch.setattr(pipe_kirofiles, "_ks", ks)
+    monkeypatch.setattr(pipe_kirofiles.time, "sleep", lambda s: None)
+    assert pipe_kirofiles.append_line("art_q", '{"kind":"say"}') == "try-2"
     assert doc == ['{"kind":"say"}'] and len(tees) == 2

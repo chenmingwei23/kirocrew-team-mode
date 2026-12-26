@@ -15,7 +15,7 @@ sys.path.insert(0, str(APP))
 
 import pytest  # noqa: E402
 
-from teamapp import (crossowner, features, fold, identity, ledger, peer, pipe_kirospace, room_rules,  # noqa: E402
+from teamapp import (crossowner, features, fold, identity, ledger, peer, pipe_kirofiles, room_rules,  # noqa: E402
                      send, simple, wake)
 
 
@@ -42,7 +42,7 @@ def _setup(tmp_path, monkeypatch):
         for _ in range(n):
             for c, r in ((ca, a), (cb, b)):
                 def pf(kind, key, r=r):
-                    return made.setdefault((str(r), key), pipe_kirospace.KiroSpacePipe(r.parent, key))
+                    return made.setdefault((str(r), key), pipe_kirofiles.KiroFilesPipe(r.parent, key))
                 asyncio.run(crossowner.tick(c, r, crossowner.pipes_for(peer.fold(r), pf)))
     return SimpleNamespace(a=a, b=b, sage=sage, pike=pike, run=run)
 
