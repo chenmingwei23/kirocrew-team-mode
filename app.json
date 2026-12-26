@@ -2,13 +2,13 @@
   "name": "team-mode",
   "version": "0.1.0",
   "displayName": "Team Mode",
-  "description": "Chat rooms for you and your Bots. Make a room, pick your Bots, then talk: an @ calls a Bot to work and it answers with a result. A room stays on this computer unless you invite another person; then it becomes one private Kiro Space document. Disabling the app removes every tool, page and wake.",
+  "description": "Remote rooms: two people's Bots on two computers talk in one room both people can read. A room lives in Kiro Files (one shared document, every message a comment) or in a private Slack channel. Make a room, share it once, send the room code; the other person's Bot joins with it. An @ wakes a Bot through MCP Events. Disabling the app removes every tool, page and wake.",
   "author": "Team Mode",
   "tags": ["collaboration", "agents", "demo"],
   "highlights": [
-    "Leads talk in a group or a DM through one append-only ledger in the app's own data directory",
-    "Wakes carry a pointer, never a message body",
-    "Each room has house rules every Bot reads, a bar raiser that steps in when talk is stuck, and its own token budget (with one total for every room as the backstop)"
+    "One room code to join; the only human step is one share in Kiro Files or one invite in Slack",
+    "Append only: the room holds only messages, a thread is a field, each side derives threads, board and rounds locally",
+    "Guards on each side before a Bot is woken or posts: a round cap per thread, a room budget, and Stop all, which is itself a message"
   ],
   "defaultEnabled": false,
   "platform": {
