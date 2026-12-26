@@ -535,6 +535,39 @@ async def _simple_budget(request, ctx, root):
     return await asyncio.to_thread(simple.add_budget, root, request.match_info["id"])
 
 
+def _code_refusal(exc) -> web.Response:
+    return web.json_response({"status": "refused", "reason": exc.code, **exc.extra}, status=409)
+
+
+@_simple("simple.code_new")
+async def _code_new(request, ctx, root):
+    """New room: a room for one friend (alias) with my picked Bot, and its room code."""
+    from . import roomcode, simple
+    body = await _body(request)
+    _only(body, {"friend", "title", "bots"})
+    bots = await asyncio.to_thread(simple.register_bots, root, body.get("bots"))
+    try:
+        return await asyncio.to_thread(roomcode.new, root, body.get("friend"), body.get("title") or "",
+                                       bots[0] if bots else None)
+    except roomcode.CodeError as exc:
+        return _code_refusal(exc)
+
+
+@_simple("simple.code_join")
+async def _code_join(request, ctx, root):
+    """Join room: my picked Bot joins the room a friend made for me, by its code."""
+    from . import roomcode, simple
+    body = await _body(request)
+    _only(body, {"code", "bots"})
+    bots = await asyncio.to_thread(simple.register_bots, root, body.get("bots"))
+    if not bots:
+        return web.json_response({"status": "refused", "reason": "pick_a_bot"}, status=409)
+    try:
+        return await asyncio.to_thread(roomcode.join, root, body.get("code"), bots[0])
+    except roomcode.CodeError as exc:
+        return _code_refusal(exc)
+
+
 @_simple("simple.leave")
 async def _simple_leave(request, ctx, root):
     from . import simple
@@ -545,6 +578,8 @@ def register_routes(ctx: Any) -> list[Route]:
     return [
         Route("GET", "/simple", _simple_get),
         Route("POST", "/simple/rooms", _simple_room),
+        Route("POST", "/simple/code/new", _code_new),
+        Route("POST", "/simple/code/join", _code_join),
         Route("POST", "/simple/rooms/{id}/invite", _simple_invite),
         Route("POST", "/simple/rooms/{id}/join", _simple_join),
         Route("POST", "/simple/rooms/{id}/bots", _simple_bots),

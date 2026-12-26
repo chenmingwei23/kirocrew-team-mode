@@ -136,8 +136,11 @@ def _find(root: Path, code: str) -> dict | None:
 def join(root: Path, code: object, bot: str) -> dict:
     """My Bot *bot* (a lead id) joins the room a friend made for me under *code*."""
     code = clean_code(code)
-    if code in codes(root):
+    mine = codes(root).get(code)
+    if mine and mine["for"]:
         raise CodeError("own_room", advice="that is a room you made; your friend joins it with this code")
+    if mine:
+        return {"status": "accepted", "already": True, "code": code, "room": mine["room"]}
     if pipe_kirofiles.find_ks() is None:
         raise CodeError("kiro_files_missing", advice=pipe_kirofiles.INSTALL_HINT)
     _ensure_name(root)
@@ -152,7 +155,9 @@ def join(root: Path, code: object, bot: str) -> dict:
         if exc.code == "already_joined":
             return {"status": "accepted", "already": True, "code": code}
         raise CodeError(exc.code) from exc
-    ledger.append(root, peer.PEERS, "invite/taken", "owner", {"invite": peer.read_invite(found["invite"])["invite"]})
+    ledger.append_many(root, [
+        (peer.PEERS, "invite/taken", "owner", {"invite": peer.read_invite(found["invite"])["invite"]}),
+        (peer.PEERS, CODED, "owner", {"code": code, "room": res["room"], "for": ""})])
     return {**res, "code": code, "from": found["from"]}
 
 
@@ -184,14 +189,4 @@ def room_of(root: Path, code_or_room: str) -> str:
     hit = codes(root).get(c)
     if hit:
         return hit["room"]
-    # a room I joined: its title carries no code, so match through the document
-    st = peer.fold(root)
-    for room, doc in st["docs"].items():
-        if room in st["joined"]:
-            try:
-                text = pipe_kirofiles.read_text(doc)
-                if f'"room_code": "{c}"' in text or f'"room_code":"{c}"' in text:
-                    return room
-            except Exception:  # noqa: BLE001
-                continue
     raise CodeError("no_such_room")

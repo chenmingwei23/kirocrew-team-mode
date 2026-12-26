@@ -212,6 +212,7 @@ def view(root: Path) -> dict:
             names[lead["peer"]] = lead["handle"].rsplit(".", 1)[1]
     me_name = st["name"]
     control = limits._control(root)
+    room_codes = {r["data"]["room"]: r["data"] for r in ledger.read(root, peer.PEERS) if r["type"] == "room/coded"}
     rooms = []
     for cid in fold.list_channels(root):
         try:
@@ -255,7 +256,12 @@ def view(root: Path) -> dict:
                 if inv.get("room") == cid and inv.get("for"):
                     invited.append({"person": inv["for"], "joined": bool(inv["used"])})
         doc = st["docs"].get(cid, "")
+        coded = room_codes.get(cid, {})
         rooms.append({"id": cid, "title": ch["title"], "host": is_host, "state": state, "doc": doc,
+                      "code": coded.get("code", ""), "friend": coded.get("for", ""),
+                      "doc_url": pipe_kirofiles.doc_url(doc) if doc else "",
+                      "share_command": f"kiro-files share {doc} {coded['for']} --role editor"
+                      if is_host and doc and coded.get("for") else "",
                       "mode": room_mode(st, cid),
                       "budget": limits.room_budget(root, cid, control),
                       "host_name": me_name if is_host else (joined or {}).get("hub_name", ""),
@@ -268,6 +274,7 @@ def view(root: Path) -> dict:
     return {"name": me_name, "ks_ready": ks_ready,
             "ks_user": _scan["whoami"], "ks_web": _scan.get("web", ""), "rooms": rooms, "invites": invites_for_me(root, st),
             "people": {f"peer:{p}": n for p, n in names.items()}, "budget": budget_today(root),
+            "stopped": limits.stopped(root, control), "wake_filter_ready": False,
             "now": time.time()}
 
 
