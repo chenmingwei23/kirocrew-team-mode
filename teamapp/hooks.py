@@ -623,8 +623,9 @@ async def _r_list(request, ctx, root):
 async def _r_new(request, ctx, root):
     from . import croom
     body = await _body(request)
-    _only(body, {"friend", "title", "bot"})
-    return await asyncio.to_thread(croom.new, root, body.get("friend"), body.get("title") or "", _slug(body.get("bot")))
+    _only(body, {"friend", "title", "bot", "transport"})
+    return await asyncio.to_thread(croom.new, root, body.get("friend"), body.get("title") or "", _slug(body.get("bot")),
+                                   str(body.get("transport") or "kiro-files"))
 
 
 @_croom("rooms.join")
@@ -808,12 +809,18 @@ async def on_startup(ctx: Any) -> None:
         # local log fresh (kfstream.py); a Bot is woken by the MCP Events its own harness polls
         # on the Team Mode server (croom_events.py). No wake loop here. The old wake loop and the
         # JSONL pipe run only for the old rooms, with TEAM_MODE_LEGACY=1.
-        from . import kf, kfstream
-        if kf.available() and os.environ.get("TEAM_MODE_NO_STREAM") != "1":
-            stop = asyncio.Event()
-            streams = kfstream.Streams(root, Path(ctx.data_dir))
-            task = asyncio.create_task(streams.run(stop), name="team-mode-kiro-files-streams")
-            _tasks[str(root) + "#streams"] = (task, stop)
+        from . import transport
+        if os.environ.get("TEAM_MODE_NO_STREAM") != "1":
+            for name in transport.NAMES:  # each transport keeps its rooms' logs fresh
+                try:
+                    streams = transport.get(name).streams(root, Path(ctx.data_dir))
+                except Exception:  # noqa: BLE001 - a transport this machine lacks (no Slack set up)
+                    streams = None
+                if streams is None:
+                    continue
+                stop = asyncio.Event()
+                task = asyncio.create_task(streams.run(stop), name=f"team-mode-{name}-streams")
+                _tasks[f"{root}#streams-{name}"] = (task, stop)
         return
     stop = asyncio.Event()
     task = asyncio.create_task(wake.run_loop(ctx, root, stop), name="team-mode-wake-loop")
@@ -840,7 +847,7 @@ async def on_shutdown(ctx: Any) -> None:
     for p in (_pipes.pop(str(root), {}) or {}).values():
         if hasattr(p, "close"):
             p.close()  # stops a Kiro Space pipe's `ks watch` peer
-    for key in (str(root), str(root) + "#cross", str(root) + "#streams"):
+    for key in (str(root), str(root) + "#cross", *(k for k in list(_tasks) if k.startswith(f"{root}#streams-"))):
         entry = _tasks.pop(key, None)
         if entry is None:
             continue

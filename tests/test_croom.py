@@ -46,7 +46,7 @@ def test_two_crews_one_room(world, tmp_path):
     made = croom.new(a, "bob", bot="sage")
     code = made["code"]
     assert made["state"] == "waiting_share" and "bob --role editor" in made["share_command"]
-    assert "Never run the share yourself" in made["next"]
+    assert "Never do this step yourself" in made["next"] and made["transport"] == "kiro-files"
     as_user("bob")
     with pytest.raises(croom.RoomError, match="no_such_room"):
         croom.join(b, code, "pike")  # not shared yet

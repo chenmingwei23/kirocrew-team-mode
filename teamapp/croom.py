@@ -32,7 +32,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from . import kf, ledger, limits, room_rules
+from . import kf, ledger, limits, room_rules, transport
 
 FILE = "crooms.jsonl"
 ROOT_FOLDER = "/Team Mode rooms"
@@ -134,21 +134,22 @@ _doc_cache: dict[str, tuple[float, dict]] = {}
 _list_cache: dict[str, tuple[float, list[dict]]] = {}
 
 
-def read_doc(doc: str, max_age: float = 10.0) -> dict:
-    hit = _doc_cache.get(doc)
+def read_doc(g: dict, max_age: float = 10.0) -> dict:
+    """The room's header and rules (``doc_text``), from its transport, cached a few seconds."""
+    hit = _doc_cache.get(g["doc"])
     if hit and time.monotonic() - hit[0] < max_age:
         return hit[1]
-    head = parse_doc(kf.cat(doc))
-    _doc_cache[doc] = (time.monotonic(), head)
+    head = parse_doc(transport.of(g).read_text(g))
+    _doc_cache[g["doc"]] = (time.monotonic(), head)
     return head
 
 
-def raw_comments(doc: str, max_age: float = 1.5) -> list[dict]:
-    hit = _list_cache.get(doc)
+def raw_comments(g: dict, max_age: float = 1.5) -> list[dict]:
+    hit = _list_cache.get(g["doc"])
     if hit and time.monotonic() - hit[0] < max_age:
         return hit[1]
-    rows = kf.comments(doc)
-    _list_cache[doc] = (time.monotonic(), rows)
+    rows = transport.of(g).list(g)
+    _list_cache[g["doc"]] = (time.monotonic(), rows)
     return rows
 
 
@@ -285,37 +286,41 @@ def thread_rounds(msgs: list[dict], root_id: str | None) -> int:
 # --------------------------------------------------------------------------- make and join
 
 
-def _me() -> str:
-    me = kf.whoami()
+def _me(tx: Any = None) -> str:
+    me = (tx or transport.get(None)).whoami()
     if not me:
         raise RoomError("not_signed_in", "run `kiro-cli login` in a terminal, then try again")
     return me
 
 
-def new(root: Path, friend: object, title: object = "", bot: str | None = None) -> dict:
-    """Make a room for *friend* (an alias), with my *bot* in it. Returns the room and the
-    one share step the owner still has to take."""
+def new(root: Path, friend: object, title: object = "", bot: str | None = None,
+        via: str = transport.KIRO_FILES) -> dict:
+    """Make a room for *friend* (an alias), with my *bot* in it, on transport *via*
+    (``kiro-files`` or ``slack``). Returns the room and the one share step the owner still
+    has to take."""
     friend = str(friend or "").strip().split("@")[0].lower()
     if not ALIAS_RE.match(friend):
         raise RoomError("bad_friend", "give the other person's alias, like zejiangg")
     if bot is not None and not SLUG_RE.match(bot):
         raise RoomError("bad_bot")
-    me = _me()
+    if via not in transport.NAMES:
+        raise RoomError("bad_transport", "kiro-files or slack")
+    tx = transport.get(via)
+    me = _me(tx)
     if friend == me.lower() and not kf.settings(Path(root).parent)["same_account_test"]:
         raise RoomError("self_friend", "make the room for someone else")
     code = make_code()
     title = " ".join(str(title or f"{me} + {friend}").split())[:60]
-    safe = re.sub(r"[/\\\x00-\x1f]", "-", title)
-    folder = f"{ROOT_FOLDER}/{code} {safe}"
     try:
-        kf.mkdir(folder)
-        doc = kf.write_new(f"{folder}/{DOC_NAME}", doc_text(code, me, friend, title, room_rules.DEFAULT))
+        place = tx.create(code, title, me, friend, doc_text(code, me, friend, title, room_rules.DEFAULT))
     except kf.KfError as exc:
         raise RoomError(exc.code, exc.detail) from exc
     ledger.append(root, FILE, "croom/opened", "owner",
-                  {"code": code, "doc": doc, "folder": folder, "title": title, "host": True,
-                   "host_alias": me, "friend": friend, "bots": [bot] if bot else []})
-    return {**view(root, code), "next": share_step(folder, friend, code), "subscribe": subscribe_hint(code)}
+                  {"code": code, "transport": via, "doc": place["doc"], "folder": place.get("folder", ""),
+                   **({"folder_id": place["folder_id"]} if place.get("folder_id") else {}),
+                   "title": title, "host": True, "host_alias": me, "friend": friend, "bots": [bot] if bot else []})
+    g = get(root, code)
+    return {**view(root, code), "next": share_step(g), "subscribe": subscribe_hint(code)}
 
 
 def subscribe_hint(code: str) -> str:
@@ -325,56 +330,56 @@ def subscribe_hint(code: str) -> str:
             "your owner's Kiro Crew wakes you for it instead (README, MCP events).")
 
 
-def share_step(folder: str, friend: str, code: str) -> str:
-    return (f"Your owner must share the room once: in Kiro Files open the folder \"{folder}\" and share it "
-            f"with {friend} as Editor, or run in a terminal: {share_command(folder, friend)} . "
-            f"Then send {friend} the code {code}; they tell their Bot: join {code}. Never run the share "
-            "yourself: a share waits for a person.")
+def share_step(g: dict) -> str:
+    cmd = share_command(g)
+    how = (f"Your owner must let {g['friend']} in once: run in a terminal: {cmd} . " if cmd else
+           f"Your owner must let {g['friend']} into the room once (see the Team Mode page). ")
+    return (how + f"Then send {g['friend']} the code {g['code']}; they tell their Bot: join {g['code']}. "
+            "Never do this step yourself: it waits for a person.")
 
 
-def share_command(folder: str, friend: str) -> str:
-    return f'kiro-files share "{folder}" {friend} --role editor'
+def share_command(g: dict) -> str:
+    return transport.of(g).share_command(g)
 
 
 def join(root: Path, code: object, bot: str) -> dict:
-    """My *bot* joins the room a friend made for me under *code*."""
+    """My *bot* joins the room a friend made for me under *code*, on whichever transport
+    carries it (Kiro Files first, then Slack when this machine has it)."""
     code = clean_code(code)
     if not SLUG_RE.match(bot or ""):
         raise RoomError("pick_a_bot")
     have = rooms(root).get(code)
     if have and have["host"]:
         raise RoomError("own_room", "that is a room you made; your friend joins it with this code")
-    me = _me()
     if have:
         if bot not in have["bots"]:
             add_bots(root, code, [bot])
         return {**view(root, code), "subscribe": subscribe_hint(code)}
-    try:
-        places = kf.ls("/.shared")
-        if kf.settings(Path(root).parent)["same_account_test"]:
-            # two test crews signed in as one Kiro Files user: the room is in my own Drive
-            places += [{**r, "role": "owner"} for r in kf.ls(ROOT_FOLDER)]
-        found = next((r for r in places if r.get("type") == "folder"
-                      and _FIND_CODE.search(str(r.get("name") or "")) and code in str(r.get("name"))), None)
-        if found is None:
-            raise RoomError("no_such_room", "not shared with you yet, or the code is wrong: ask the person who "
-                                            "made the room to share it with you in Kiro Files, then try again")
-        folder = f"/.shared/{found['name']}"
-        doc = next((r["id"] for r in kf.ls(found["id"]) if r.get("name") == DOC_NAME), None)
-        if doc is None:
-            raise RoomError("no_such_room", "the shared folder has no room document")
-        head = parse_doc(kf.cat(doc))
-        if head["friend"] and head["friend"].lower() != me.lower():
-            raise RoomError("not_for_you", f"this room was made for {head['friend']}")
-        if found.get("role") not in (None, "editor", "full_access", "owner"):
-            raise RoomError("read_only", "the room was shared with you as a viewer: ask for Editor")
-    except kf.KfError as exc:
-        raise RoomError(exc.code, exc.detail) from exc
-    title = str(found["name"])[len(code) + 1:] or code
+    same = kf.settings(Path(root).parent)["same_account_test"]
+    found, via, me = None, "", ""
+    for name in transport.NAMES:
+        try:
+            tx = transport.get(name)
+            me = _me(tx)
+            found = tx.find(code, me, same)
+        except (kf.KfError, ImportError, RoomError):
+            found = None
+        if found:
+            via = name
+            break
+    if not found:
+        raise RoomError("no_such_room", "not shared with you yet, or the code is wrong: ask the person who "
+                                        "made the room to let you in, then try again")
+    head = parse_doc(found.get("text") or "")
+    if head["friend"] and head["friend"].lower() != me.lower():
+        raise RoomError("not_for_you", f"this room was made for {head['friend']}")
+    if found.get("role") not in (None, "editor", "full_access", "owner", "member"):
+        raise RoomError("read_only", "the room was shared with you as a viewer: ask for Editor")
     ledger.append(root, FILE, "croom/opened", "owner",
-                  {"code": code, "doc": doc, "folder": folder, "folder_id": found["id"], "title": title,
-                   "host": False, "host_alias": head["host"] or str(found.get("owner") or ""),
-                   "friend": me, "bots": [bot]})
+                  {"code": code, "transport": via, "doc": found["doc"], "folder": found.get("folder", ""),
+                   **({"folder_id": found["folder_id"]} if found.get("folder_id") else {}),
+                   "title": found.get("title") or code, "host": False,
+                   "host_alias": head["host"] or found.get("owner") or "", "friend": me, "bots": [bot]})
     return {**view(root, code), "subscribe": subscribe_hint(code)}
 
 
@@ -403,7 +408,7 @@ def set_rules(root: Path, code: object, text: object) -> None:
     except room_rules.RulesError as exc:
         raise RoomError(exc.code) from exc
     try:
-        kf.ok(["tee", g["doc"]], stdin=doc_text(g["code"], g["host_alias"], g["friend"], g["title"], rules))
+        transport.of(g).write_text(g, doc_text(g["code"], g["host_alias"], g["friend"], g["title"], rules))
     except kf.KfError as exc:
         raise RoomError(exc.code, exc.detail) from exc
     _doc_cache.pop(g["doc"], None)
@@ -419,7 +424,7 @@ def sync(root: Path, code: object, max_age: float = 1.5) -> dict:
     from . import rstore
     g = get(root, code)
     try:
-        rows = raw_comments(g["doc"], max_age)
+        rows = raw_comments(g, max_age)
     except kf.KfError as exc:
         raise RoomError(exc.code, exc.detail) from exc
     new = [m for m in (message(c) for c in rows) if m and m["id"]]
@@ -487,20 +492,22 @@ def view(root: Path, code: object, msgs: list[dict] | None = None) -> dict:
     mem = members(g, msgs, me, d)
     friend_here = g["friend"].lower() in {o.lower() for o in d.owners} if g["host"] else True
     if g["host"] and not friend_here:
-        shared = [a.lower() for a in kf.shared_with(g["folder"])] if kf.available() else []
+        got = transport.of(g).shared_with(g)
+        shared = [a.lower() for a in got] if got is not None else [g["friend"].lower()]
         state = "waiting_friend" if g["friend"].lower() in shared else "waiting_share"
     else:
         state = "live"
     try:
-        rules = read_doc(g["doc"])["rules"]
+        rules = read_doc(g)["rules"]
     except kf.KfError:
         rules = ""
     b = limits.room_budget(root, g["code"])
     seen = g["seen"] * 1000
     return {"code": g["code"], "title": g["title"], "host": g["host"], "friend": g["friend"],
             "host_alias": g["host_alias"], "state": state,
-            "doc_url": f"{kf_web()}/artifact/{g['doc']}",
-            "share_command": share_command(g["folder"], g["friend"]) if g["host"] and state == "waiting_share" else "",
+            "transport": g.get("transport") or transport.KIRO_FILES,
+            "doc_url": transport.of(g).web_url(g),
+            "share_command": share_command(g) if g["host"] and state == "waiting_share" else "",
             "members": mem,
             "unread": sum(1 for m in msgs if not m["system"] and m["ts"] > seen and m["owner"] != me),
             "last_ts": max(d.last_ts, int(g["opened_ts"] * 1000)),
@@ -562,7 +569,7 @@ def stop_all(root: Path, resume: bool = False) -> int:
     for code, g in rooms(root).items():
         me = g["host_alias"] if g["host"] else g["friend"]
         try:
-            kf.comment(g["doc"], encode(code, me, "person", "Resumed all Bots." if resume else "Stopped all Bots.",
+            transport.of(g).post(g, encode(code, me, "person", "Resumed all Bots." if resume else "Stopped all Bots.",
                                         type_="resume" if resume else "stop"))
             _list_cache.pop(g["doc"], None)
             told += 1
@@ -623,7 +630,7 @@ def send(root: Path, code: object, text: object, *, bot: str | None = None, thre
     if len(body) > 4000:
         raise RoomError("text_too_long", "the message and its file list must fit 4000 characters")
     try:
-        cid = kf.comment(g["doc"], body)
+        cid = transport.of(g).post(g, body)
     except kf.KfError as exc:
         raise RoomError(exc.code, exc.detail) from exc
     _posted[g["code"]] = recent + [now]
@@ -634,7 +641,7 @@ def send(root: Path, code: object, text: object, *, bot: str | None = None, thre
 def upload(root: Path, code: object, paths: list[Path]) -> list[dict]:
     g = get(root, code)
     try:
-        return [kf.put(p, g.get("folder_id") or g["folder"]) for p in paths]
+        return [transport.of(g).put(g, p) for p in paths]
     except kf.KfError as exc:
         raise RoomError(exc.code, exc.detail) from exc
 
@@ -644,7 +651,7 @@ def for_bot(root: Path, code: object, bot: str) -> str:
     then the room rules the room's maker wrote (which can only add limits)."""
     g = get(root, code)
     try:
-        rules = read_doc(g["doc"])["rules"]
+        rules = read_doc(g)["rules"]
     except kf.KfError:
         rules = ""
     host = g["host_alias"] if not g["host"] else ""

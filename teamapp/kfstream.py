@@ -97,7 +97,7 @@ class Streams:
     async def subscribe_new(self) -> None:
         open_codes = set(self.subs.values())
         for code, g in croom.rooms(self.root).items():
-            if code in open_codes:
+            if code in open_codes or (g.get("transport") or "kiro-files") != "kiro-files":
                 continue
             params: dict[str, Any] = {"name": EVENT, "arguments": {"artifactId": g["doc"]}}
             if self.cursors.get(code):
