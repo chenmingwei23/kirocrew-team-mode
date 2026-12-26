@@ -81,7 +81,7 @@ def test_two_crews_one_room(world, tmp_path):
     as_user("alice")
     msgs = croom.page_messages(*reversed(_msgs(a, code)))
     root = next(m for m in msgs if m["id"] == sent["id"])
-    assert root["replies"] == 1 and [m["parent"] for m in msgs if m["id"] != sent["id"]] == [sent["id"]]
+    assert root["replies"] == 1 and [m["thread"] for m in msgs if m["id"] != sent["id"]] == [sent["id"]]
     # Sage's own message is never an event for Sage; Pike's answer is
     as_user("alice")
     evs = croom_events.poll(a, "sage", {}, croom_events._cursor({code: (0, "")}))["events"]

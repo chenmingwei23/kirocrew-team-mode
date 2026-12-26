@@ -402,7 +402,7 @@ def page_messages(msgs: list[dict], mem: list[dict]) -> list[dict]:
     for m in msgs:
         if m["system"]:
             continue
-        out.append({"id": m["id"], "parent": m["parent"], "by": m["by"], "ts": m["ts"], "text": m["text"],
+        out.append({"id": m["id"], "thread": m["parent"], "by": m["by"], "ts": m["ts"], "text": m["text"],
                     "mentions": resolve_mentions(m["text"], mem), "replies": count.get(m["id"], 0),
                     "result": m["result"], **({"files": m["files"]} if m["files"] else {})})
     return out
