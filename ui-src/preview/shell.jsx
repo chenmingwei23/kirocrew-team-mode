@@ -15,6 +15,7 @@ import * as lucide from 'lucide-react'
 import quotaFixture from '../fixtures/state-13-quota.json'
 // state-meeting.json comes from the real backend (teamapp.meeting) running two scripted meetings.
 import meetingFixture from '../fixtures/state-meeting.json'
+import remoteFixture from '../fixtures/remote.json'
 
 const q = new URLSearchParams(location.search)
 const fixture = q.get('fixture') === 'meeting' ? meetingFixture : quotaFixture
@@ -84,8 +85,42 @@ const api = {
   del: async (path) => { const id = decodeURIComponent(path.split('/').pop()); state.leads = state.leads.filter((l) => l.lead_id !== id); return {} },
 }
 
+// ?fixture=remote: the one-screen remote room page's routes (the app's API notes), answered
+// from fixtures/remote.json; writes change the in-memory copy. ?stopped=1 starts stopped.
+const remote = structuredClone(remoteFixture)
+if (q.get('stopped') === '1') remote.rooms.stopped = true
+const remoteApi = {
+  get: async (path) => {
+    if (path === '/api/members') return remote.members
+    if (path === '/api/workspaces' || path === '/api/teams') return null
+    if (path.endsWith('/rooms')) return structuredClone(remote.rooms)
+    const m = /\/rooms\/([^/]+)\/(messages|board)/.exec(path)
+    if (m) {
+      const code = decodeURIComponent(m[1])
+      return m[2] === 'board' ? remote.board[code] : { messages: remote.messages[code], cursor: 'c', more: false }
+    }
+    throw Object.assign(new Error(`API 404: ${path}`), { status: 404 })
+  },
+  post: async (path, body) => {
+    const r = remote.rooms
+    if (path.endsWith('/stop')) { r.stopped = true; return { status: 'accepted', stopped: true } }
+    if (path.endsWith('/resume')) { r.stopped = false; return { status: 'accepted', stopped: false } }
+    if (path.endsWith('/rooms/join')) throw Object.assign(new Error('409'), { status: 409, body: '{"status":"refused","reason":"no_such_room"}' })
+    const m = /\/rooms\/([^/]+)\/messages$/.exec(path)
+    if (m) { const msg = { id: `n${Date.now()}`, thread: body.thread || null, by: r.me, ts: Date.now(), text: body.text, mentions: [] }; remote.messages[decodeURIComponent(m[1])].push(msg); return msg }
+    return {}
+  },
+  put: async (path, body) => {
+    const room = remote.rooms.rooms.find((x) => path.includes(`/rooms/${x.code}/`))
+    if (room && typeof body.rules === 'string') room.rules.text = body.rules
+    if (room && body.add_budget) room.budget.cap += 1000000
+    return room
+  },
+}
+const pageApi = q.get('fixture') === 'remote' ? remoteApi : api
+
 const sdk = {
-  useAppApi: () => api,
+  useAppApi: () => pageApi,
   useNotify: () => (msg) => console.log('[notify]', msg),
   useChatLauncher: () => ({ openChat: () => console.log('[openChat]') }),
   useNavigate: () => (path) => console.log('[navigate]', path),
