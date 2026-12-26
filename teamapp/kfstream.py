@@ -6,7 +6,9 @@ Runs in the gateway (``hooks.on_startup``). A stream event says only that a room
 the room is then read with ``croom.sync`` (the comment list), because an event's
 ``data.text`` is cut near 1500 characters and sits in an untrusted fence. ``sync`` appends
 each new comment to the room's local log once, by comment id, so a repeat, an echo of our
-own post, or a replay after a reconnect costs nothing.
+own post, or a replay after a reconnect costs nothing; an event whose comments are all in
+the log already is not read at all (``source.seen``). This is the Kiro Files source of
+``source.py``.
 
 Liveness: no frame for :data:`DEAD_SECS` (three heartbeats) restarts the process and opens
 every stream again with its last cursor; ``truncated: true`` on an ``active`` frame (a cursor
@@ -26,7 +28,7 @@ import time
 from pathlib import Path
 from typing import Any
 
-from . import croom, kf, ledger, rstore
+from . import croom, kf, ledger, rstore, source
 
 log = logging.getLogger("kirocrew.app.team-mode")
 
@@ -141,7 +143,10 @@ class Streams:
             code = self._code_of(params)
             if code:
                 self._keep_cursor(code, params.get("cursor"))
-                await self._read(code)
+                ids = [e.get("commentId") for e in (params.get("data") or {}).get("events") or []
+                       if isinstance(e, dict)]
+                if not await asyncio.to_thread(source.seen, self.root, code, ids):
+                    await self._read(code)  # else: every comment it names is in the log (my own post's echo)
         elif "id" in msg and "error" in msg and msg["id"] in self.subs:
             code = self.subs.pop(msg["id"])
             log.warning("team-mode: stream for room %s refused: %s", code, str(msg["error"])[:200])

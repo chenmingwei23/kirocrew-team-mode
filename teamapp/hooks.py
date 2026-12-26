@@ -835,19 +835,13 @@ async def on_startup(ctx: Any) -> None:
     ledger.append(root, limits.CONTROL, "app/started", "app", {})
     import os
     if os.environ.get("TEAM_MODE_LEGACY") != "1":
-        # Remote rooms on Kiro Files comments: one Kiro Files stream per room keeps each room's
-        # local log fresh (kfstream.py); a Bot is woken by the MCP Events its own harness polls
-        # on the Team Mode server (croom_events.py). No wake loop here. The old wake loop and the
-        # JSONL pipe run only for the old rooms, with TEAM_MODE_LEGACY=1.
-        from . import transport
+        # Remote rooms: each transport's source (source.py) keeps its rooms' local logs fresh;
+        # a Bot is woken from the log through wake_route.py: the MCP Events its own harness
+        # polls on the Team Mode server (croom_events.py), or the wake fallback below. The old
+        # wake loop and the JSONL pipe run only for the old rooms, with TEAM_MODE_LEGACY=1.
+        from . import source
         if os.environ.get("TEAM_MODE_NO_STREAM") != "1":
-            for name in transport.NAMES:  # each transport keeps its rooms' logs fresh
-                try:
-                    streams = transport.get(name).streams(root, Path(ctx.data_dir))
-                except Exception:  # noqa: BLE001 - a transport this machine lacks (no Slack set up)
-                    streams = None
-                if streams is None:
-                    continue
+            for name, streams in source.runners(root, Path(ctx.data_dir)):  # each keeps its rooms' logs fresh
                 stop = asyncio.Event()
                 task = asyncio.create_task(streams.run(stop), name=f"team-mode-{name}-streams")
                 _tasks[f"{root}#streams-{name}"] = (task, stop)
