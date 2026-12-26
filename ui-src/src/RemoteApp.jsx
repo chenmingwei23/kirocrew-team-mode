@@ -475,10 +475,6 @@ function Settings({ room, stopped, api, reload, onClose }) {
         <input type="checkbox" checked={!!room.wake_filter?.on} disabled={!room.wake_filter?.ready} readOnly />
         Check before waking a Bot{!room.wake_filter?.ready && <span className="rr-soon">Coming soon</span>}
       </label>
-      <div className="rr-row" data-testid="rr-rounds">
-        <span>Rounds per thread</span><span className="rr-spacer" />
-        <span className="rr-muted">{room.rounds?.cap ?? '—'}</span>
-      </div>
       <div className="rr-row" data-testid="rr-budget">
         <span>Budget {tokens(b.used)} / {tokens(b.cap)} tokens</span><span className="rr-spacer" />
         <Btn disabled={busy} onClick={() => settings({ add_budget: true })} data-testid="rr-add-budget"><Plus size={12} />Add budget</Btn>

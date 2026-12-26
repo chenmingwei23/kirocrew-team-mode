@@ -18,12 +18,11 @@ characters). This version reads the comment list on each poll; the stream subscr
 the next step (REPORT.md), and the checks below stay where they are either way.
 
 Before an event goes out, in order: the app is not stopped here; no person stopped the room
-(a ``type: stop`` message in the stream); the room has budget left; a Bot's message in a
-thread past the round cap (``croom.ROUND_CAP``) wakes nobody; the message is from
+(a ``type: stop`` message in the stream); the room has budget left; the message is from
 someone else (never this Bot's own); and, with ``mentions_only``, it @s this Bot. The room's
 "check before waking" switch is the seam for a decision model and is not built: every
 message that passes goes out, and the Bot's floor rules and room rules (``team_room_read``)
-decide whether it answers. The round cap is also held where a Bot posts (``croom.send``).
+decide whether it answers. There is no round cap: Bots may talk as long as the budget lasts.
 
 Fails closed: when a room's transport cannot be read, or the wake cannot be charged
 (``limits.charge_wake`` says no), the poll sends nothing and keeps the cursor, and asks again
@@ -134,8 +133,6 @@ def poll(root: Path, bot: str, arguments: dict | None, cursor: object, now: floa
             if stopped or spent or d.stopped_by:
                 continue
             root_id = m.get("parent") or m["id"]
-            if m["kind"] == "bot" and d.rounds.get(root_id, 0) >= croom.ROUND_CAP:
-                continue  # Bots have talked enough in this thread: no Bot is woken until a person speaks
             if args.get("thread") and root_id != args["thread"]:
                 continue
             at_me = my_id in (m.get("mentions") or [])

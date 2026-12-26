@@ -2,7 +2,7 @@
 
 Alice's Bot Sage makes a room for bob; the room waits for Alice's share; Bob's Bot Pike joins
 by code; Sage @s Pike; Pike's events poll gets it; Pike answers in the thread with a result
-and a file; the board says done on both sides; the round cap, stop and budget hold."""
+and a file; the board says done on both sides; stop and budget hold (there is no round cap)."""
 
 from __future__ import annotations
 
@@ -126,7 +126,9 @@ def test_own_stop_counts_only_when_this_gateway_posted_it(world):
     croom._list_cache.clear()
     croom.sync(a, code, 0.0)
     d = rstore.derived(a, code)
-    assert d.stopped_by == "" and d.rounds[root] == 2  # no stop, and no reset of the round count
+    assert d.stopped_by == ""  # no stop
+    _g, msgs = croom.messages(a, code, sync_first=False)
+    assert {m["by"] for m in msgs if m["text"] in ("Stopped all Bots.", "go on")} == {"alice/unverified"}
     # a log row that says stop but is not a person's is no control either
     x = rstore.Derived()
     x.apply({"seq": 1, "type": "msg/seen", "data": {"id": "cmt_1", "owner": "alice", "ts": 1, "kind": "bot",
@@ -214,22 +216,19 @@ def test_poll_fails_closed(world, monkeypatch):
     assert got["events"] == [] and got["cursor"] == cur
 
 
-def test_round_cap_stop_and_budget(world):
+def test_no_round_cap_but_stop_and_budget(world):
     as_user = world["as"]
     as_user("alice")
     a = world["a"]
     code = croom.new(a, "bob", bot="sage")["code"]
     croom.add_bots(a, code, ["iris"])
+    cur = croom_events.poll(a, "iris", {}, None)["cursor"]
     root = croom.send(a, code, "start", bot="sage")["id"]
-    for i in range(croom.ROUND_CAP - 1):
+    for i in range(15):  # Bots may talk in a thread as long as they like: no count stops them
         croom._posted.clear()
-        croom.send(a, code, f"step {i}", bot=("iris", "sage")[i % 2], thread=root)
+        assert croom.send(a, code, f"@iris step {i}", bot="sage", thread=root)["status"] == "accepted"
+    assert len(croom_events.poll(a, "iris", {}, cur)["events"]) == 16  # and every one wakes
     croom._posted.clear()
-    with pytest.raises(croom.RoomError, match="round_cap"):
-        croom.send(a, code, "one more", bot="iris", thread=root)
-    croom.send(a, code, "carry on", thread=root)  # a person speaks
-    croom._posted.clear()
-    assert croom.send(a, code, "ok", bot="iris", thread=root)["status"] == "accepted"
     assert croom.send(a, code, "nothing\n[PASS]", bot="iris")["passed"] is True
     limits.stop(a, "owner")
     with pytest.raises(croom.RoomError, match="stopped"):

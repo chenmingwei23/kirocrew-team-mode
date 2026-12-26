@@ -16,7 +16,6 @@ const REASON = {
   kiro_files_missing: "Install the kiro-files command first.",
   not_your_room: "Only the person who made the room can do that.",
   stopped: "All Bots are stopped. Resume them first.",
-  round_cap: "This thread hit its round limit.",
   budget_spent: "This room's budget is used up. Add budget first.",
   text_too_long: "That message is too long.",
   empty_text: "Type something first."
@@ -766,11 +765,6 @@ function Settings({ room, stopped, api, reload, onClose }) {
       /* @__PURE__ */ jsx("input", { type: "checkbox", checked: !!room.wake_filter?.on, disabled: !room.wake_filter?.ready, readOnly: true }),
       "Check before waking a Bot",
       !room.wake_filter?.ready && /* @__PURE__ */ jsx("span", { className: "rr-soon", children: "Coming soon" })
-    ] }),
-    /* @__PURE__ */ jsxs("div", { className: "rr-row", "data-testid": "rr-rounds", children: [
-      /* @__PURE__ */ jsx("span", { children: "Rounds per thread" }),
-      /* @__PURE__ */ jsx("span", { className: "rr-spacer" }),
-      /* @__PURE__ */ jsx("span", { className: "rr-muted", children: room.rounds?.cap ?? "—" })
     ] }),
     /* @__PURE__ */ jsxs("div", { className: "rr-row", "data-testid": "rr-budget", children: [
       /* @__PURE__ */ jsxs("span", { children: [

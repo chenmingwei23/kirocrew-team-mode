@@ -44,9 +44,6 @@ ALIAS_RE = re.compile(r"^[a-z][a-z0-9._-]{1,63}$")
 SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
 _MENTION = re.compile(r"(?<![\w@])@([A-Za-z0-9][A-Za-z0-9._/-]{0,80})")
 PASS, ASK = "[PASS]", "[ASK HUMAN]"
-#: Bot comments one thread takes in a row with no person speaking there. Past it, no Bot is
-#: woken for that thread and no Bot may post in it until a person does.
-ROUND_CAP = 12
 HISTORY = 200
 
 
@@ -333,18 +330,6 @@ def resolve_mentions(text: str, mem: list[dict], other: str = "") -> list[str]:
     return out
 
 
-def thread_rounds(msgs: list[dict], root_id: str | None) -> int:
-    """Bot messages in a row in this thread (root and its replies) since a person spoke there."""
-    n = 0
-    for m in msgs:
-        if m["system"]:
-            continue
-        in_it = m["parent"] is None if root_id is None else (m["parent"] == root_id or m["id"] == root_id)
-        if in_it:
-            n = n + 1 if m["kind"] == "bot" else 0
-    return n
-
-
 # --------------------------------------------------------------------------- make and join
 
 
@@ -580,7 +565,6 @@ def view(root: Path, code: object, msgs: list[dict] | None = None) -> dict:
             "last_ts": max(d.last_ts, int(g["opened_ts"] * 1000)),
             "budget": {"used": b["used"], "cap": b["cap"], "spent": b["spent"]},
             "rules": {"text": rules, "editable": g["host"], "max": room_rules.MAX_CHARS},
-            "rounds": {"cap": ROUND_CAP, "editable": False},
             "stopped_by": d.stopped_by,
             "wake_filter": {"on": False, "ready": False}}
 
@@ -653,7 +637,7 @@ _posted: dict[str, list[float]] = {}
 
 def send(root: Path, code: object, text: object, *, bot: str | None = None, thread: str | None = None,
          result: bool = False, files: list[dict] | None = None, data_dir: Path | None = None) -> dict:
-    """Post one message: a person's (``bot`` None) or my Bot's. Checks stop, budget, round cap,
+    """Post one message: a person's (``bot`` None) or my Bot's. Checks stop, budget,
     length and our own rate before anything is written."""
     g = get(root, code)
     cfg = kf.settings(data_dir)
@@ -687,8 +671,6 @@ def send(root: Path, code: object, text: object, *, bot: str | None = None, thre
         thread = first.get("parent") or first["id"]
     if bot is not None and d.stopped_by:
         raise RoomError("stopped", f"{d.stopped_by} stopped every Bot in this room; end this turn")
-    if bot is not None and d.rounds.get(thread or "", 0) >= ROUND_CAP:
-        raise RoomError("round_cap", "Bots have talked enough in this thread; a person must speak first. End this turn.")
     now = time.time()
     recent = [t for t in _posted.get(g["code"], []) if now - t < 60]
     if len(recent) >= cfg["posts_per_minute"]:

@@ -458,16 +458,16 @@ def test_socket_mode_rings_the_room_and_acks(tmp_path):
         slack_socket.save_app_token(tmp_path, "xoxb-not-an-app-token")
 
 
-def test_past_the_round_cap_a_bot_message_wakes_nobody(slack):
+def test_a_long_bot_thread_still_wakes(slack):
     from teamapp import croom_events
     da, db, code = _room_for_two(slack)
     b = slack.as_crew(db)
     cursor = croom_events.poll(b, "pike", {}, None)["cursor"]
     a = slack.as_crew(da)
-    root_id = croom.send(a, code, "@pike start")["id"]  # a person: wakes
+    root_id = croom.send(a, code, "@pike start")["id"]
     ch = croom.get(a, code)["doc"]
-    for i in range(croom.ROUND_CAP):  # the other side's app does not hold the cap: this side still does
+    for i in range(15):  # no round cap: every Bot message in the thread is an event
         ts.post(da, ch, croom.encode(code, "alice/sage", "bot", f"@pike {i}", root_id))
     b = slack.as_crew(db)
     got = croom_events.poll(b, "pike", {}, cursor)["events"]
-    assert [e["data"]["message_id"] for e in got] == [root_id]
+    assert len(got) == 16 and all(e["data"]["thread"] == root_id for e in got[1:])
