@@ -35,7 +35,7 @@ import ThreadPanel from './remote/ThreadPanel.jsx'
 
 const css = [tokensCss, baseCss, roomListCss, roomHeaderCss, messageListCss, composerCss, progressCss, threadCss].join('\n')
 const ROOMS_MS = 3000
-const NARROW = '(max-width: 860px)'
+const NARROW = '(max-width: 900px)' // N1: under 900px the room list is a drawer
 
 export default function RemoteApp() {
   const api = useAppApi()
