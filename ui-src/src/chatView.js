@@ -31,11 +31,13 @@ export function dayLabel(ms, now = Date.now()) {
  * A message with replies, or a result, never takes the next one as a continuation, so the
  * next author line stays clear of a thread link.
  */
-export function layout(items, { firstUnread = null, now = Date.now() } = {}) {
+export function layout(items, { firstUnread = null, now = Date.now(), after = null } = {}) {
   const out = []
   let prev = null
+  // `after`: the time of a message shown above this list (a thread's root). The first row
+  // gets a day line only when its day differs from that one (R5).
   for (const m of items || []) {
-    const sameDay = prev && dayKey(prev.ts) === dayKey(m.ts)
+    const sameDay = prev ? dayKey(prev.ts) === dayKey(m.ts) : (after != null && dayKey(after) === dayKey(m.ts))
     const day = sameDay ? '' : dayLabel(m.ts, now)
     const unread = !!firstUnread && m.id === firstUnread
     const cont = !!prev && sameDay && !unread && prev.by === m.by && m.ts - prev.ts < GROUP_MS
@@ -85,7 +87,8 @@ export function mentionAt(text, caret) {
 /** Members that fit an @ query: Bots first, then names that start with it, then the rest. */
 export function mentionOptions(room, query, limit = 8) {
   const q = String(query || '').toLowerCase()
-  const all = (room?.members || []).filter((m) => m.name)
+  // R9: never offer myself; an @ to me wakes nobody
+  const all = (room?.members || []).filter((m) => m.name && !(m.kind === 'person' && m.mine))
   const fit = all.filter((m) => !q || m.name.toLowerCase().includes(q) || (m.owner || '').toLowerCase().startsWith(q))
   const score = (m) => (m.name.toLowerCase().startsWith(q) ? 0 : 1) * 2 + (m.kind === 'bot' ? 0 : 1)
   return fit.sort((a, b) => score(a) - score(b) || a.name.localeCompare(b.name)).slice(0, limit)

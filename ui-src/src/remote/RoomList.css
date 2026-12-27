@@ -31,8 +31,11 @@
 .rr-room.is-unread { color: var(--rr-text-strong); font-weight: 600; }
 .rr-room.is-unread .rr-room-icon { color: var(--rr-text-strong); }
 .rr-badge { min-width: 18px; height: 18px; padding: 0 5px; margin-left: auto; display: inline-grid; place-items: center; border-radius: 9px; flex-shrink: 0;
-  background: color-mix(in srgb, var(--rr-danger) 85%, var(--rr-bg)); color: #fff; font-size: var(--rr-fs-2xs); font-weight: 700;
+  background: var(--rr-press); color: var(--rr-text-strong); font-size: var(--rr-fs-2xs); font-weight: 700;
   line-height: 1; font-variant-numeric: tabular-nums; }
+/* R3: an ordinary unread count is neutral. Red is for Needs you only; the rooms list has no
+   per-room Needs you or "mentions me" count yet (backend gap in UI-POLISH.md), so no row is red.
+   shortcut: neutral for every row; add a red variant once the room carries that count. */
 
 /* the open room: the one solid colour in the rail (S3); its code hides, the header names it */
 .rr-room[aria-current="true"] { background: var(--rr-accent); color: var(--rr-on-accent); font-weight: 600; }
@@ -62,6 +65,8 @@
 .rr-form-hint { color: var(--rr-muted); font-size: var(--rr-fs-sm); margin-top: -8px; }
 .rr-field { display: flex; flex-direction: column; gap: var(--rr-s1); font-size: var(--rr-fs-xs); font-weight: 600; color: var(--rr-muted); }
 .rr-field i { font-style: normal; font-weight: 400; }
+.rr-field.is-bad input { border-color: var(--rr-danger); }
+.rr-form-acts { display: flex; justify-content: flex-end; gap: var(--rr-s2); margin-top: var(--rr-s1); }
 .rr-select { padding: 7px var(--rr-s2); border: 1px solid var(--rr-line); border-radius: var(--rr-r-sm); background: var(--rr-bg); color: var(--rr-text); font-size: var(--rr-fs-sm); }
 
 /* drawer (narrow) */

@@ -12,7 +12,7 @@ import { Avatar, SkeletonRows } from './shared.jsx'
 // the window up, loading an older page when none is held; near the bottom it moves it down.
 // The message at the top of the view stays put while pages come and go above or below it.
 const EDGE = 400
-export default function MessageList({ paged, row, testid, empty: none, hide, newLine = null }) {
+export default function MessageList({ paged, row, testid, empty: none, hide, newLine = null, after = null }) {
   const { list, setList, older } = paged
   const ref = useRef(null)
   const anchor = useRef(null) // {id, top}: the first visible row and its offset in the view
@@ -31,7 +31,7 @@ export default function MessageList({ paged, row, testid, empty: none, hide, new
     return () => window.removeEventListener('keydown', f)
   }, [newLine, newGone])
   const items = useMemo(() => (list ? shown(list).filter((m) => m.id !== hide) : []), [list, hide])
-  const rows = useMemo(() => layout(items, { firstUnread: newGone ? null : newLine }), [items, newLine, newGone])
+  const rows = useMemo(() => layout(items, { firstUnread: newGone ? null : newLine, after }), [items, newLine, newGone, after])
   const fresh = new Set()
   if (seen.current && stick.current) for (const m of items) if (!seen.current.has(m.id)) fresh.add(m.id)
   const save = () => {
@@ -45,6 +45,28 @@ export default function MessageList({ paged, row, testid, empty: none, hide, new
       if (c.offsetTop + c.offsetHeight > el.scrollTop) { anchor.current = { id: c.dataset.id, top: c.offsetTop - el.scrollTop }; break }
     }
   }
+  // Where the list opens (R4). Until the person scrolls, types or clicks in it, this runs again
+  // on every layout and size change, so rows and lines that land late (the New line, a file
+  // card, the working line under the box) cannot leave the last row half hidden.
+  //   a New line that still shows from the bottom: the bottom; one that would scroll off the
+  //   top: near the top, one row of context above it; no New line: the bottom.
+  const settling = useRef(true)
+  const place = () => {
+    const el = ref.current
+    if (!el || !list) return
+    const max = el.scrollHeight - el.clientHeight
+    const nl = newLine && el.querySelector('[data-testid="rr-new-line"]')
+    el.scrollTop = !nl || nl.offsetTop - 16 >= max ? max : Math.max(0, nl.offsetTop - 64)
+    stick.current = el.scrollTop >= max - 4 && !canDown(list)
+  }
+  useEffect(() => {
+    const el = ref.current
+    if (!el) return undefined
+    const settle = () => { settling.current = false }
+    const opts = { passive: true }
+    for (const ev of ['wheel', 'touchstart', 'pointerdown', 'keydown']) el.addEventListener(ev, settle, opts)
+    return () => { for (const ev of ['wheel', 'touchstart', 'pointerdown', 'keydown']) el.removeEventListener(ev, settle, opts) }
+  }, [])
   useLayoutEffect(() => {
     const el = ref.current
     moving.current = false
@@ -57,16 +79,22 @@ export default function MessageList({ paged, row, testid, empty: none, hide, new
     if (items.length) newest.current = Math.max(newest.current, items.at(-1).ts || 0)
     if (list) seen.current = new Set([...(seen.current || []), ...items.map((m) => m.id)])
     if (!el || !list) return
-    if (stick.current) {
-      // the first time, open at the "New" line when there is one (one row of context above
-      // it), else at the bottom
-      const nl = !anchor.current && newLine && el.querySelector('[data-testid="rr-new-line"]')
-      if (nl) { el.scrollTop = Math.max(0, nl.offsetTop - 64); save(); return }
-      el.scrollTop = el.scrollHeight; return
-    }
+    if (settling.current) { place(); return }
+    if (stick.current) { el.scrollTop = el.scrollHeight; return }
     const a = anchor.current && el.querySelector(`[data-id="${CSS.escape(anchor.current.id)}"]`)
     if (a) el.scrollTop = a.offsetTop - anchor.current.top
   }, [rows]) // eslint-disable-line react-hooks/exhaustive-deps
+  // R4: when the view gets shorter (the working line or the task line arrives under the box)
+  // or a row grows (a file card), a list that sits at the bottom stays at the bottom
+  useEffect(() => {
+    const el = ref.current
+    if (!el || typeof ResizeObserver === 'undefined') return undefined
+    const keep = () => { if (settling.current) place(); else if (stick.current) el.scrollTop = el.scrollHeight }
+    const ro = new ResizeObserver(keep)
+    ro.observe(el)
+    for (const c of el.children) ro.observe(c)
+    return () => ro.disconnect()
+  }, [rows])
   const onScroll = () => {
     const el = ref.current
     if (el && list) {

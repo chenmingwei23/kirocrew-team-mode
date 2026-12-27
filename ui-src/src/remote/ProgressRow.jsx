@@ -20,8 +20,10 @@ function Chip({ c, onOpen, row, ruler }) {
   )
 }
 
-export default function ProgressRow({ board, room, onOpen }) {
-  const list = useMemo(() => orderChips(chips(board, room)), [board, room])
+export default function ProgressRow({ board, room, onOpen, halted }) {
+  // R1: while Bots are stopped nobody is working, whatever the board still says
+  const list = useMemo(() => orderChips(chips(board, room)).map((c) => (halted && c.stage === 'work' ? { ...c, stage: 'stopped', label: 'Stopped' } : c)),
+    [board, room, halted])
   const line = useRef(null)
   const ruler = useRef(null)
   const [fit, setFit] = useState(list.length)

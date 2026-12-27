@@ -19,6 +19,7 @@
 .rr-chip.is-wait b { color: var(--rr-warn-text); }
 .rr-chip.is-wait .rr-chip-dot { background: var(--rr-warn); }
 .rr-chip.is-done b, .rr-chip.is-done svg { color: var(--rr-ok-text); }
+.rr-chip.is-stopped b { color: var(--rr-muted); }
 .rr-chip.is-more { color: var(--rr-muted); }
 .rr-chip.is-more[aria-expanded="true"] { background: var(--rr-press); color: var(--rr-text-strong); }
 

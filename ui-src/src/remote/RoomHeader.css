@@ -11,7 +11,7 @@
   background: none; color: var(--rr-muted); cursor: pointer; font-size: var(--rr-fs-sm); font-weight: 600; }
 .rr-heads:hover { background: var(--rr-hover); color: var(--rr-text); }
 .rr-heads-stack { display: inline-flex; }
-.rr-heads-stack > .rr-av-wrap + .rr-av-wrap { margin-left: -4px; }
+.rr-heads-stack > .rr-av-wrap + .rr-av-wrap { margin-left: -6px; }
 /* the first face sits on top, so its initials are never covered */
 .rr-heads-stack > .rr-av-wrap:nth-child(1) { z-index: 3; }
 .rr-heads-stack > .rr-av-wrap:nth-child(2) { z-index: 2; }
@@ -37,6 +37,8 @@
 .rr-banner-btn { height: 24px; padding: 0 var(--rr-s3); border: 1px solid color-mix(in srgb, var(--rr-danger) 50%, transparent); border-radius: var(--rr-r-sm);
   background: var(--rr-bg); color: var(--rr-danger-text); font-size: var(--rr-fs-xs); font-weight: 700; cursor: pointer; flex-shrink: 0; }
 .rr-banner-btn:hover:not(:disabled) { background: var(--rr-danger); color: #fff; border-color: var(--rr-danger); }
+.rr-banner-btn.is-quiet { display: inline-flex; align-items: center; gap: 5px; border-color: var(--rr-line-strong); color: var(--rr-text); font-weight: 600; }
+.rr-banner-btn.is-quiet:hover:not(:disabled) { background: var(--rr-press); color: var(--rr-text-strong); border-color: var(--rr-line-strong); }
 .rr-banner.is-warn { background: var(--rr-warn-soft); color: var(--rr-text); font-weight: 400; }
 .rr-banner.is-quiet { background: var(--rr-hover); color: var(--rr-muted); font-weight: 400; }
 .rr-link { display: inline-flex; align-items: center; gap: var(--rr-s1); color: var(--rr-accent); font-weight: 600; }

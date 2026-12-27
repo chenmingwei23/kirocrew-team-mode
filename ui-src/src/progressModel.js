@@ -23,7 +23,7 @@ export function workingWords(names) {
   return `${names[0]}, ${names[1]} and ${n - 2} more are working…`
 }
 
-const RANK = { you: 0, work: 1, wait: 2, open: 3, done: 4 }
+const RANK = { you: 0, work: 1, stopped: 1, wait: 2, open: 3, done: 4 }
 
 /** Needs you, then Working, Waiting, Asked, Done; the board's own order inside each stage. */
 export function orderChips(list) {

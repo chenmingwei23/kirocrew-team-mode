@@ -31,6 +31,13 @@ test('one author close in time reads as one block; a new day, a thread or a file
   assert.deepEqual(rows.map((r) => r.day), ['Yesterday', 'Today', '', '', '', '', '', ''])
 })
 
+test('a thread under its root: no day line for a reply on the root\'s day (R5)', () => {
+  const r = [{ id: 'x', by: 'bob', ts: at(10, 0) }, { id: 'y', by: 'bob', ts: at(10, 1) }]
+  assert.deepEqual(layout(r, { now: NOW, after: at(9, 0) }).map((x) => x.day), ['', ''])
+  assert.deepEqual(layout(r, { now: NOW, after: at(9, 0, -1) }).map((x) => x.day), ['Today', ''])
+  assert.equal(layout(r, { now: NOW }).map((x) => x.day)[0], 'Today')
+})
+
 test('the New line sits on the oldest unread message and breaks a block there', () => {
   const items = [{ id: 'a', by: 'bob', ts: at(10, 0) }, { id: 'b', by: 'bob', ts: at(10, 1) }, { id: 'c', by: 'bob', ts: at(10, 2) }]
   assert.equal(firstUnreadId(items, 2), 'b')
@@ -56,7 +63,7 @@ test('@ under the caret: only at a word start, not inside an email', () => {
 })
 
 test('@ options: Bots first, then prefix matches; picking one replaces the word', () => {
-  assert.deepEqual(mentionOptions(room, '').map((m) => m.name), ['Pike', 'Sage', 'ana', 'bob'])
+  assert.deepEqual(mentionOptions(room, '').map((m) => m.name), ['Pike', 'Sage', 'bob']) // never me (ana)
   assert.deepEqual(mentionOptions(room, 'p').map((m) => m.name), ['Pike'])
   assert.deepEqual(mentionOptions(room, 'bo').map((m) => m.name), ['bob', 'Pike']) // a name match first, then bob's Bot
   const w = mentionAt('ask @si now', 7)

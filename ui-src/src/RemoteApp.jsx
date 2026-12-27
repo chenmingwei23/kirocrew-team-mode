@@ -69,8 +69,12 @@ export default function RemoteApp() {
       if (!e.altKey || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') || !rooms.length) return
       e.preventDefault()
       const i = Math.max(0, rooms.findIndex((r) => r.code === current))
-      const j = (i + (e.key === 'ArrowDown' ? 1 : rooms.length - 1)) % rooms.length
-      pick(rooms[j].code)
+      const step = e.key === 'ArrowDown' ? 1 : rooms.length - 1
+      // S8: with Shift, skip to the next room that has something new
+      for (let k = 1; k <= rooms.length; k += 1) {
+        const r = rooms[(i + step * k) % rooms.length]
+        if (!e.shiftKey || (r.unread > 0 && r.code !== current)) { pick(r.code); return }
+      }
     }
     window.addEventListener('keydown', k)
     return () => window.removeEventListener('keydown', k)
@@ -133,7 +137,9 @@ function NoRooms({ narrow, openRail }) {
 function RoomView({ room, me, stopped, api, reload, narrow, openRail, goTo, onGone }) {
   const [thread, setThread] = useState(null)
   const { main, side, board, load, add } = useRoom(api, room.code, thread, me)
-  const working = useMemo(() => workingBots(board, room), [board, room])
+  const halted = stopped || !!room.stopped_by
+  // R1: a stopped room shows no Bot at work, even while the board catches up
+  const working = useMemo(() => (halted ? [] : workingBots(board, room)), [board, room, halted])
   // a message link: once that message is loaded, bring it into view and flash it
   const went = useRef(false)
   useEffect(() => {
@@ -180,7 +186,6 @@ function RoomView({ room, me, stopped, api, reload, narrow, openRail, goTo, onGo
       }
     }))
   }, [])
-  const halted = stopped || !!room.stopped_by
   return (
     <>
       <main className="rr-main">
@@ -189,7 +194,7 @@ function RoomView({ room, me, stopped, api, reload, narrow, openRail, goTo, onGo
         <Note text={note} />
         <Composer key={`main-${room.code}`} draft={draftKey(room.code)} room={room} disabled={readOnly} working={working}
           onSend={(t) => send(t)} placeholder={halted ? 'Bots are stopped. Messages still reach people.' : `Message #${room.title}`} />
-        <ProgressRow board={board} room={room} onOpen={openTask} />
+        <ProgressRow board={board} room={room} onOpen={openTask} halted={halted} />
       </main>
       {thread && <ThreadPanel key={thread} rootId={thread} root={find(main.list, thread) || find(side.list, thread)} paged={side} room={room} me={me}
         disabled={readOnly} onSend={(t) => send(t, thread)} onClose={() => setThread(null)} overlay={narrow} />}

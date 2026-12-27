@@ -109,7 +109,7 @@ const tokensCss = `/* Team Mode room page: the one place for colour, space, type
 }
 `;
 const baseCss = '/* Shared by every part of the room page: the root, small atoms (icon button, kbd, avatar),\n   page states (loading, error), the toast, and all motion. Values come from tokens.css. */\n.rr {\n  display: flex; flex-direction: column; flex: 1; height: 100%; min-height: 0; position: relative; overflow: hidden;\n  font-family: var(--rr-font); font-size: var(--rr-fs); line-height: var(--rr-lh); color: var(--rr-text); background: var(--rr-bg);\n  -webkit-font-smoothing: antialiased;\n}\n.rr * { box-sizing: border-box; }\n.rr button, .rr textarea, .rr select, .rr input { font-family: inherit; }\n.rr :focus-visible { outline: none; box-shadow: var(--rr-ring); }\n.rr kbd { font-family: var(--rr-font); font-size: var(--rr-fs-2xs); padding: 0 var(--rr-s1); border: 1px solid var(--rr-line); border-bottom-width: 2px;\n  border-radius: var(--rr-s1); background: var(--rr-raise); color: var(--rr-muted); }\n.rr code { font-family: var(--rr-mono); font-size: .88em; padding: 1px 5px; border-radius: var(--rr-s1); background: var(--rr-press); }\n.rr-grid { flex: 1; min-height: 0; display: flex; position: relative; }\n.rr-main { flex: 1; min-width: 0; display: flex; flex-direction: column; position: relative; }\n.rr-spacer { flex: 1; }\n.rr-row { display: flex; align-items: center; gap: var(--rr-s2); }\n.rr-muted { color: var(--rr-muted); font-size: var(--rr-fs-xs); font-weight: 400; }\n.rr-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }\n.rr-empty { margin: auto; color: var(--rr-muted); padding: 24px; text-align: center; }\n.rr-err { color: var(--rr-danger-text); font-size: var(--rr-fs-sm); }\n.rr-ok { color: var(--rr-ok-text); }\n\n.rr-icon { display: inline-grid; place-items: center; flex-shrink: 0; width: 30px; height: 30px; padding: 0; border: 0; border-radius: var(--rr-r);\n  background: none; color: var(--rr-muted); cursor: pointer; transition: background-color var(--rr-fast), color var(--rr-fast); }\n.rr-icon.is-sm { width: 26px; height: 26px; border-radius: var(--rr-r-sm); }\n.rr-icon:hover:not(:disabled), .rr-icon[aria-expanded="true"] { background: var(--rr-press); color: var(--rr-text-strong); }\n.rr-icon:disabled { opacity: .45; cursor: default; }\n\n/* avatars: a person is coloured initials, a Bot a tinted tile with a Bot glyph */\n.rr-av-wrap { --av: 36px; position: relative; display: inline-flex; flex-shrink: 0; width: var(--av); height: var(--av); }\n.rr.is-narrow .rr-av-wrap { --av: 32px; }\n.rr-av { --h: 260; width: 100%; height: 100%; display: grid; place-items: center; border-radius: calc(var(--av) * var(--rr-av-r));\n  font-size: calc(var(--av) * .38); font-weight: 700; letter-spacing: .01em; color: #fff; user-select: none;\n  background: linear-gradient(145deg, hsl(var(--h) 62% var(--rr-av-l1)), hsl(calc(var(--h) + 24) 58% var(--rr-av-l2))); }\n.rr-av.is-bot { background: color-mix(in srgb, hsl(var(--h) 60% 52%) 18%, var(--rr-raise)); color: hsl(var(--h) 62% var(--rr-bot-ink));\n  border: 1px solid color-mix(in srgb, hsl(var(--h) 60% 52%) 35%, transparent); }\n.rr-theirs { position: absolute; right: -3px; bottom: -3px; width: 15px; height: 15px; border-radius: 50%; display: grid; place-items: center;\n  background: var(--rr-warn); color: #1b1300; box-shadow: 0 0 0 2px var(--rr-bg); }\n\n/* page states */\n.rr-state { margin: auto; display: flex; flex-direction: column; align-items: center; gap: var(--rr-s2); max-width: 340px; padding: 32px; text-align: center; }\n.rr-state b { font-size: var(--rr-fs-title); color: var(--rr-text-strong); }\n.rr-state-icon { width: 52px; height: 52px; display: grid; place-items: center; border-radius: var(--rr-r-xl); margin-bottom: var(--rr-s1);\n  background: var(--rr-accent-soft); color: var(--rr-accent); }\n.rr-state-icon.is-danger { background: var(--rr-danger-soft); color: var(--rr-danger); }\n.rr-skel { display: block; height: 12px; border-radius: var(--rr-r-sm); background: var(--rr-press); position: relative; overflow: hidden; }\n.rr-skel::after { content: ""; position: absolute; inset: 0; transform: translateX(-100%);\n  background: linear-gradient(90deg, transparent, var(--rr-hover), transparent); animation: rr-shimmer 1.4s infinite; }\n.rr-skel-room { height: 14px; margin: 9px var(--rr-s3); }\n.rr-skel-list { padding: 18px var(--rr-pad); display: flex; flex-direction: column; gap: 22px; }\n.rr-skel-row { display: flex; gap: var(--rr-gap); }\n.rr-skel-av { width: 36px; height: 36px; border-radius: 9px; flex-shrink: 0; }\n.rr-skel-lines { flex: 1; display: flex; flex-direction: column; gap: 9px; padding-top: 3px; }\n\n/* toast */\n.rr-toast { position: absolute; bottom: 86px; left: 50%; transform: translateX(-50%); z-index: 40; display: inline-flex; align-items: center; gap: 10px;\n  padding: var(--rr-s2) var(--rr-s2) var(--rr-s2) 14px; border: 1px solid var(--rr-line); border-radius: var(--rr-r-lg); background: var(--rr-raise);\n  color: var(--rr-text); font-size: var(--rr-fs-sm); box-shadow: var(--rr-shadow-lg); animation: rr-rise var(--rr-mid) var(--rr-ease); }\n.rr-toast-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--rr-danger); }\n.rr-toast-btn { border: 0; background: var(--rr-press); color: var(--rr-text-strong); font-size: var(--rr-fs-xs); font-weight: 700; padding: var(--rr-s1) 10px;\n  border-radius: var(--rr-r-sm); cursor: pointer; }\n\n/* note (D4): a short dark pill 16px above the box, 2 s */\n.rr-note-wrap { position: relative; height: 0; z-index: 12; }\n.rr-note { position: absolute; left: 50%; bottom: var(--rr-s4); transform: translateX(-50%); height: 36px; display: inline-flex; align-items: center;\n  padding: 0 var(--rr-s4); border-radius: var(--rr-r); background: var(--rr-text-strong); color: var(--rr-bg); font-size: var(--rr-fs-sm); font-weight: 600;\n  white-space: nowrap; box-shadow: var(--rr-shadow-lg); animation: rr-rise .16s var(--rr-ease); }\n\n/* B2: the message a task chip opened flashes once */\n.rr-flash > .rr-msg { animation: rr-flash 1.2s var(--rr-ease); }\n@keyframes rr-flash { 0%, 40% { background: var(--rr-warn-soft); } }\n\n/* motion: only where it says something (a new row, a panel arriving, work in progress) */\n@keyframes rr-shimmer { to { transform: translateX(100%); } }\n@keyframes rr-arrive { from { opacity: 0; transform: translateY(6px); } }\n@keyframes rr-pop { from { opacity: 0; transform: translateY(4px) scale(.98); } }\n@keyframes rr-rise { from { opacity: 0; transform: translate(-50%, 6px); } }\n@keyframes rr-slide { from { opacity: .4; transform: translateX(16px); } }\n@keyframes rr-drawer { from { transform: translateX(-100%); } }\n@keyframes rr-fade { from { opacity: 0; } }\n@keyframes rr-turn { to { transform: rotate(360deg); } }\n@keyframes rr-breathe { 50% { opacity: .35; } }\n@media (prefers-reduced-motion: reduce) {\n  .rr *, .rr *::before, .rr *::after { animation: none !important; transition: none !important; }\n}\n';
-const roomListCss = '/* RoomList: the left column (a drawer on narrow screens), New room and Join room.\n   UI-REVIEW S1-S7, D1. Rows are 28px, 15px; unread rows are bold and bright with a count;\n   the open room is the only solid colour in the rail. */\n.rr-rail {\n  /* a room name with nothing new: between --rr-muted and --rr-text, so it reads at 4.5:1 or\n     more on both themes (measured 6.5:1 dark, 8:1 light) and still sits below unread rows (S4) */\n  --rr-room-ink: var(--rr-muted-strong, color-mix(in srgb, var(--rr-muted) 70%, var(--rr-text)));\n  width: var(--rr-rail-w); flex-shrink: 0; display: flex; flex-direction: column; background: var(--rr-rail); border-right: 1px solid var(--rr-line);\n}\n.rr-rail-head { display: flex; align-items: center; gap: 2px; height: var(--rr-head-h); flex-shrink: 0; padding: 0 10px 0 var(--rr-s4); border-bottom: 1px solid var(--rr-line); }\n.rr-rail-head b { font-size: 16px; font-weight: 700; color: var(--rr-text-strong); letter-spacing: -.01em; }\n.rr-rail-head .rr-icon { width: 28px; height: 28px; border-radius: var(--rr-r-sm); }\n.rr-section { display: flex; align-items: center; gap: 6px; padding: 14px var(--rr-s4) var(--rr-s1); font-size: var(--rr-fs-xs); font-weight: 600; color: var(--rr-muted); }\n.rr-section-n { font-weight: 500; opacity: .8; }\n.rr-rooms { flex: 1; overflow-y: auto; padding: 2px var(--rr-s2) 10px; display: flex; flex-direction: column; gap: 1px; scrollbar-width: thin; }\n\n/* one room row */\n.rr-room { display: flex; align-items: center; gap: var(--rr-s2); width: 100%; min-height: 28px; padding: 3px var(--rr-s2) 3px 10px; border: 0;\n  border-radius: var(--rr-r-sm); background: none; color: var(--rr-room-ink); text-align: left; cursor: pointer; font-size: var(--rr-fs);\n  font-weight: 400; line-height: 22px; transition: background-color var(--rr-fast), color var(--rr-fast); }\n.rr-room:hover { background: var(--rr-hover); color: var(--rr-text); }\n.rr-room:active { background: var(--rr-press); }\n.rr-room-icon { display: grid; place-items: center; width: 16px; flex-shrink: 0; color: var(--rr-muted); }\n.rr-room-name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }\n/* the room code, only when two rows share a name: the name keeps its width, the code is cut first */\n.rr-room-code { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;\n  font-family: var(--rr-mono); font-size: var(--rr-fs-xs); font-weight: 400; color: var(--rr-muted); letter-spacing: .02em; }\n.rr-room:not(:has(.rr-room-code)) .rr-room-name { flex: 1 1 auto; }\n\n/* unread: bright and bold, with a quiet count on the right */\n.rr-room.is-unread { color: var(--rr-text-strong); font-weight: 600; }\n.rr-room.is-unread .rr-room-icon { color: var(--rr-text-strong); }\n.rr-badge { min-width: 18px; height: 18px; padding: 0 5px; margin-left: auto; display: inline-grid; place-items: center; border-radius: 9px; flex-shrink: 0;\n  background: color-mix(in srgb, var(--rr-danger) 85%, var(--rr-bg)); color: #fff; font-size: var(--rr-fs-2xs); font-weight: 700;\n  line-height: 1; font-variant-numeric: tabular-nums; }\n\n/* the open room: the one solid colour in the rail (S3); its code hides, the header names it */\n.rr-room[aria-current="true"] { background: var(--rr-accent); color: var(--rr-on-accent); font-weight: 600; }\n.rr-room[aria-current="true"] .rr-room-icon { color: inherit; opacity: .85; }\n.rr-room[aria-current="true"] .rr-room-code { display: none; }\n\n/* no rooms yet */\n.rr-rail-empty { display: flex; flex-direction: column; align-items: flex-start; gap: var(--rr-s1); margin: var(--rr-s2) var(--rr-s1); padding: var(--rr-s3);\n  border: 1px dashed var(--rr-line-strong); border-radius: var(--rr-r); color: var(--rr-muted); font-size: var(--rr-fs-sm); line-height: 1.4; }\n.rr-rail-empty b { color: var(--rr-text-strong); font-size: var(--rr-fs); font-weight: 600; }\n.rr-rail-empty-icon { display: grid; place-items: center; width: 30px; height: 30px; margin-bottom: 2px; border-radius: var(--rr-r);\n  background: var(--rr-accent-soft); color: var(--rr-accent); }\n.rr-rail-empty-acts { display: flex; align-items: center; gap: 6px; margin-top: 2px; }\n.rr-link { padding: 0; border: 0; background: none; color: var(--rr-accent); font-size: var(--rr-fs-sm); font-weight: 600; cursor: pointer; }\n.rr-link:hover { text-decoration: underline; }\n\n.rr-rail-foot { padding: 10px var(--rr-s4); border-top: 1px solid var(--rr-line); display: flex; align-items: center; gap: 3px; }\n.rr.is-narrow .rr-rail-foot { display: none; }\n\n/* New room / Join room: a centred dialog over the page (D1); inside the drawer, over the drawer */\n.rr-dialog-wrap { position: absolute; inset: 0; z-index: 35; display: grid; place-items: start center; padding: 12vh var(--rr-s3) var(--rr-s3);\n  background: var(--rr-scrim); animation: rr-fade var(--rr-mid); }\n.rr-form { width: min(440px, 100%); display: flex; flex-direction: column; gap: var(--rr-s3); padding: var(--rr-s5); border: 1px solid var(--rr-line);\n  border-radius: var(--rr-r-xl); background: var(--rr-raise); box-shadow: var(--rr-shadow-lg); animation: rr-pop .16s var(--rr-ease); }\n.rr-form-head b { font-size: var(--rr-fs-title); font-weight: 700; color: var(--rr-text-strong); }\n.rr-form > button { justify-content: center; }\n.rr-form-hint { color: var(--rr-muted); font-size: var(--rr-fs-sm); margin-top: -8px; }\n.rr-field { display: flex; flex-direction: column; gap: var(--rr-s1); font-size: var(--rr-fs-xs); font-weight: 600; color: var(--rr-muted); }\n.rr-field i { font-style: normal; font-weight: 400; }\n.rr-select { padding: 7px var(--rr-s2); border: 1px solid var(--rr-line); border-radius: var(--rr-r-sm); background: var(--rr-bg); color: var(--rr-text); font-size: var(--rr-fs-sm); }\n\n/* drawer (narrow) */\n.rr-rail.is-drawer { position: absolute; z-index: 30; top: 0; bottom: 0; left: 0; width: min(var(--rr-rail-w), 86%); box-shadow: var(--rr-shadow-lg);\n  animation: rr-drawer var(--rr-mid) var(--rr-ease); }\n.rr-scrim { position: absolute; inset: 0; z-index: 25; border: 0; padding: 0; background: var(--rr-scrim); animation: rr-fade var(--rr-mid); cursor: default; }\n';
+const roomListCss = '/* RoomList: the left column (a drawer on narrow screens), New room and Join room.\n   UI-REVIEW S1-S7, D1. Rows are 28px, 15px; unread rows are bold and bright with a count;\n   the open room is the only solid colour in the rail. */\n.rr-rail {\n  /* a room name with nothing new: between --rr-muted and --rr-text, so it reads at 4.5:1 or\n     more on both themes (measured 6.5:1 dark, 8:1 light) and still sits below unread rows (S4) */\n  --rr-room-ink: var(--rr-muted-strong, color-mix(in srgb, var(--rr-muted) 70%, var(--rr-text)));\n  width: var(--rr-rail-w); flex-shrink: 0; display: flex; flex-direction: column; background: var(--rr-rail); border-right: 1px solid var(--rr-line);\n}\n.rr-rail-head { display: flex; align-items: center; gap: 2px; height: var(--rr-head-h); flex-shrink: 0; padding: 0 10px 0 var(--rr-s4); border-bottom: 1px solid var(--rr-line); }\n.rr-rail-head b { font-size: 16px; font-weight: 700; color: var(--rr-text-strong); letter-spacing: -.01em; }\n.rr-rail-head .rr-icon { width: 28px; height: 28px; border-radius: var(--rr-r-sm); }\n.rr-section { display: flex; align-items: center; gap: 6px; padding: 14px var(--rr-s4) var(--rr-s1); font-size: var(--rr-fs-xs); font-weight: 600; color: var(--rr-muted); }\n.rr-section-n { font-weight: 500; opacity: .8; }\n.rr-rooms { flex: 1; overflow-y: auto; padding: 2px var(--rr-s2) 10px; display: flex; flex-direction: column; gap: 1px; scrollbar-width: thin; }\n\n/* one room row */\n.rr-room { display: flex; align-items: center; gap: var(--rr-s2); width: 100%; min-height: 28px; padding: 3px var(--rr-s2) 3px 10px; border: 0;\n  border-radius: var(--rr-r-sm); background: none; color: var(--rr-room-ink); text-align: left; cursor: pointer; font-size: var(--rr-fs);\n  font-weight: 400; line-height: 22px; transition: background-color var(--rr-fast), color var(--rr-fast); }\n.rr-room:hover { background: var(--rr-hover); color: var(--rr-text); }\n.rr-room:active { background: var(--rr-press); }\n.rr-room-icon { display: grid; place-items: center; width: 16px; flex-shrink: 0; color: var(--rr-muted); }\n.rr-room-name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }\n/* the room code, only when two rows share a name: the name keeps its width, the code is cut first */\n.rr-room-code { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;\n  font-family: var(--rr-mono); font-size: var(--rr-fs-xs); font-weight: 400; color: var(--rr-muted); letter-spacing: .02em; }\n.rr-room:not(:has(.rr-room-code)) .rr-room-name { flex: 1 1 auto; }\n\n/* unread: bright and bold, with a quiet count on the right */\n.rr-room.is-unread { color: var(--rr-text-strong); font-weight: 600; }\n.rr-room.is-unread .rr-room-icon { color: var(--rr-text-strong); }\n.rr-badge { min-width: 18px; height: 18px; padding: 0 5px; margin-left: auto; display: inline-grid; place-items: center; border-radius: 9px; flex-shrink: 0;\n  background: var(--rr-press); color: var(--rr-text-strong); font-size: var(--rr-fs-2xs); font-weight: 700;\n  line-height: 1; font-variant-numeric: tabular-nums; }\n/* R3: an ordinary unread count is neutral. Red is for Needs you only; the rooms list has no\n   per-room Needs you or "mentions me" count yet (backend gap in UI-POLISH.md), so no row is red.\n   shortcut: neutral for every row; add a red variant once the room carries that count. */\n\n/* the open room: the one solid colour in the rail (S3); its code hides, the header names it */\n.rr-room[aria-current="true"] { background: var(--rr-accent); color: var(--rr-on-accent); font-weight: 600; }\n.rr-room[aria-current="true"] .rr-room-icon { color: inherit; opacity: .85; }\n.rr-room[aria-current="true"] .rr-room-code { display: none; }\n\n/* no rooms yet */\n.rr-rail-empty { display: flex; flex-direction: column; align-items: flex-start; gap: var(--rr-s1); margin: var(--rr-s2) var(--rr-s1); padding: var(--rr-s3);\n  border: 1px dashed var(--rr-line-strong); border-radius: var(--rr-r); color: var(--rr-muted); font-size: var(--rr-fs-sm); line-height: 1.4; }\n.rr-rail-empty b { color: var(--rr-text-strong); font-size: var(--rr-fs); font-weight: 600; }\n.rr-rail-empty-icon { display: grid; place-items: center; width: 30px; height: 30px; margin-bottom: 2px; border-radius: var(--rr-r);\n  background: var(--rr-accent-soft); color: var(--rr-accent); }\n.rr-rail-empty-acts { display: flex; align-items: center; gap: 6px; margin-top: 2px; }\n.rr-link { padding: 0; border: 0; background: none; color: var(--rr-accent); font-size: var(--rr-fs-sm); font-weight: 600; cursor: pointer; }\n.rr-link:hover { text-decoration: underline; }\n\n.rr-rail-foot { padding: 10px var(--rr-s4); border-top: 1px solid var(--rr-line); display: flex; align-items: center; gap: 3px; }\n.rr.is-narrow .rr-rail-foot { display: none; }\n\n/* New room / Join room: a centred dialog over the page (D1); inside the drawer, over the drawer */\n.rr-dialog-wrap { position: absolute; inset: 0; z-index: 35; display: grid; place-items: start center; padding: 12vh var(--rr-s3) var(--rr-s3);\n  background: var(--rr-scrim); animation: rr-fade var(--rr-mid); }\n.rr-form { width: min(440px, 100%); display: flex; flex-direction: column; gap: var(--rr-s3); padding: var(--rr-s5); border: 1px solid var(--rr-line);\n  border-radius: var(--rr-r-xl); background: var(--rr-raise); box-shadow: var(--rr-shadow-lg); animation: rr-pop .16s var(--rr-ease); }\n.rr-form-head b { font-size: var(--rr-fs-title); font-weight: 700; color: var(--rr-text-strong); }\n.rr-form > button { justify-content: center; }\n.rr-form-hint { color: var(--rr-muted); font-size: var(--rr-fs-sm); margin-top: -8px; }\n.rr-field { display: flex; flex-direction: column; gap: var(--rr-s1); font-size: var(--rr-fs-xs); font-weight: 600; color: var(--rr-muted); }\n.rr-field i { font-style: normal; font-weight: 400; }\n.rr-field.is-bad input { border-color: var(--rr-danger); }\n.rr-form-acts { display: flex; justify-content: flex-end; gap: var(--rr-s2); margin-top: var(--rr-s1); }\n.rr-select { padding: 7px var(--rr-s2); border: 1px solid var(--rr-line); border-radius: var(--rr-r-sm); background: var(--rr-bg); color: var(--rr-text); font-size: var(--rr-fs-sm); }\n\n/* drawer (narrow) */\n.rr-rail.is-drawer { position: absolute; z-index: 30; top: 0; bottom: 0; left: 0; width: min(var(--rr-rail-w), 86%); box-shadow: var(--rr-shadow-lg);\n  animation: rr-drawer var(--rr-mid) var(--rr-ease); }\n.rr-scrim { position: absolute; inset: 0; z-index: 25; border: 0; padding: 0; background: var(--rr-scrim); animation: rr-fade var(--rr-mid); cursor: default; }\n';
 const roomHeaderCss = `/* RoomHeader: the room's name bar, its banners (stopped, share, waiting) and the settings menu. */
 .rr-head { display: flex; align-items: center; gap: var(--rr-s2); height: var(--rr-head-h); flex-shrink: 0; padding: 0 var(--rr-s3) 0 14px;
   border-bottom: 1px solid var(--rr-line); }
@@ -123,7 +123,7 @@ const roomHeaderCss = `/* RoomHeader: the room's name bar, its banners (stopped,
   background: none; color: var(--rr-muted); cursor: pointer; font-size: var(--rr-fs-sm); font-weight: 600; }
 .rr-heads:hover { background: var(--rr-hover); color: var(--rr-text); }
 .rr-heads-stack { display: inline-flex; }
-.rr-heads-stack > .rr-av-wrap + .rr-av-wrap { margin-left: -4px; }
+.rr-heads-stack > .rr-av-wrap + .rr-av-wrap { margin-left: -6px; }
 /* the first face sits on top, so its initials are never covered */
 .rr-heads-stack > .rr-av-wrap:nth-child(1) { z-index: 3; }
 .rr-heads-stack > .rr-av-wrap:nth-child(2) { z-index: 2; }
@@ -149,6 +149,8 @@ const roomHeaderCss = `/* RoomHeader: the room's name bar, its banners (stopped,
 .rr-banner-btn { height: 24px; padding: 0 var(--rr-s3); border: 1px solid color-mix(in srgb, var(--rr-danger) 50%, transparent); border-radius: var(--rr-r-sm);
   background: var(--rr-bg); color: var(--rr-danger-text); font-size: var(--rr-fs-xs); font-weight: 700; cursor: pointer; flex-shrink: 0; }
 .rr-banner-btn:hover:not(:disabled) { background: var(--rr-danger); color: #fff; border-color: var(--rr-danger); }
+.rr-banner-btn.is-quiet { display: inline-flex; align-items: center; gap: 5px; border-color: var(--rr-line-strong); color: var(--rr-text); font-weight: 600; }
+.rr-banner-btn.is-quiet:hover:not(:disabled) { background: var(--rr-press); color: var(--rr-text-strong); border-color: var(--rr-line-strong); }
 .rr-banner.is-warn { background: var(--rr-warn-soft); color: var(--rr-text); font-weight: 400; }
 .rr-banner.is-quiet { background: var(--rr-hover); color: var(--rr-muted); font-weight: 400; }
 .rr-link { display: inline-flex; align-items: center; gap: var(--rr-s1); color: var(--rr-accent); font-weight: 600; }
@@ -278,7 +280,7 @@ const messageListCss = `/* MessageList: the scrolled list (paged), rows, groupin
   cursor: pointer; box-shadow: var(--rr-shadow); animation: rr-rise .18s var(--rr-ease); white-space: nowrap; }
 `;
 const composerCss = "/* Composer: the message box, its bottom bar and the @ list. One frame only: the box draws the\n   border, the textarea inside draws none (no second ring on focus). */\n.rr-composer { padding: 0 var(--rr-pad) 14px; flex-shrink: 0; }\n.rr-send-err { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; font-size: var(--rr-fs-xs); line-height: 16px; color: var(--rr-danger-text); }\n.rr-retry { display: inline-flex; align-items: center; gap: var(--rr-s1); padding: 0 var(--rr-s1); height: 20px; border: 0; border-radius: var(--rr-r-xs); background: none;\n  color: var(--rr-danger-text); font-size: var(--rr-fs-xs); font-weight: 600; cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }\n.rr-retry:hover { background: var(--rr-danger-soft); }\n\n.rr-box { position: relative; display: flex; flex-direction: column; min-height: 80px; border: 1px solid var(--rr-line-strong); border-radius: var(--rr-r);\n  background: var(--rr-raise); transition: border-color var(--rr-fast); }\n.rr-box:focus-within { border-color: var(--rr-accent); }\n.rr-box.is-off { opacity: .6; }\n.rr-box textarea, .rr-box textarea:focus, .rr-box textarea:focus-visible { border: 0; outline: none; box-shadow: none; }\n.rr-box textarea { display: block; width: 100%; resize: none; background: none; color: var(--rr-text); font-size: var(--rr-fs); line-height: 22px;\n  padding: 9px 12px 0; margin: 0; min-height: 44px; max-height: 40vh; overflow-y: auto; }\n.rr-box textarea::placeholder { color: var(--rr-muted); }\n\n/* bottom bar: @ on the left, the key hint (focused and empty only), send on the right */\n.rr-box-bar { height: 36px; display: flex; align-items: center; gap: var(--rr-s2); padding: 0 var(--rr-s1); margin-top: auto; }\n.rr-box-btn { width: 28px; height: 28px; display: grid; place-items: center; flex-shrink: 0; padding: 0; border: 0; border-radius: var(--rr-r-sm); background: none;\n  color: var(--rr-muted); cursor: pointer; transition: background-color var(--rr-fast), color var(--rr-fast); }\n.rr-box-btn:hover:not(:disabled) { background: var(--rr-press); color: var(--rr-text-strong); }\n.rr-box-btn:disabled { opacity: .45; cursor: default; }\n.rr-box-hint { font-size: var(--rr-fs-xs); color: var(--rr-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; opacity: 0; transition: opacity var(--rr-fast); }\n.rr-box.is-empty:focus-within .rr-box-hint { opacity: 1; }\n.rr.is-narrow .rr-box-hint { display: none; }\n.rr-send { width: 28px; height: 28px; display: grid; place-items: center; flex-shrink: 0; padding: 0; border: 0; border-radius: var(--rr-r-sm); background: var(--rr-accent);\n  color: var(--rr-on-accent); cursor: pointer; transition: background-color var(--rr-fast), color var(--rr-fast); }\n.rr-send:disabled { background: none; color: var(--rr-muted); cursor: default; }\n\n/* @ list: sits on the box's top edge, 320px wide, 36px rows, up to 6 rows then scrolls */\n.rr-at-list { position: absolute; left: 0; bottom: calc(100% + var(--rr-s1)); z-index: 10; width: 320px; max-width: 100%; margin: 0; padding: var(--rr-s1); list-style: none;\n  max-height: calc(6 * 36px + 2 * var(--rr-s1) + 2px); overflow-y: auto; border: 1px solid var(--rr-line); border-radius: var(--rr-r); background: var(--rr-raise);\n  box-shadow: var(--rr-shadow-lg); animation: rr-pop var(--rr-fast) var(--rr-ease); }\n.rr-at-opt { display: flex; align-items: center; gap: var(--rr-s2); height: 36px; padding: 0 var(--rr-s2); border-radius: var(--rr-r-sm); cursor: pointer; }\n.rr-at-opt b { font-size: 14px; font-weight: 600; color: var(--rr-text-strong); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }\n.rr-at-note { font-size: var(--rr-fs-xs); color: var(--rr-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }\n.rr-at-opt.is-on { background: var(--rr-press); }\n\n/* M13: an 18px line under the box while a Bot works on this room */\n.rr-working { display: flex; align-items: center; gap: 6px; height: 18px; margin-top: 2px; padding-left: 2px; font-size: var(--rr-fs-xs); color: var(--rr-muted); }\n.rr-dots { display: inline-flex; gap: 3px; }\n.rr-dots i { width: 4px; height: 4px; border-radius: 50%; background: currentColor; animation: rr-dot 1.2s ease-in-out infinite; }\n.rr-dots i:nth-child(2) { animation-delay: .15s; }\n.rr-dots i:nth-child(3) { animation-delay: .3s; }\n@keyframes rr-dot { 0%, 60%, 100% { transform: none; opacity: .5; } 30% { transform: translateY(-3px); opacity: 1; } }\n";
-const progressCss = '/* ProgressRow: one 40px line of task chips under the box, Needs you first (B1). */\n.rr-progress { position: relative; display: flex; align-items: center; gap: 6px; height: 40px; padding: 0 var(--rr-pad); border-top: 1px solid var(--rr-line);\n  flex-shrink: 0; }\n.rr-progress-label { font-size: var(--rr-fs-2xs); font-weight: 700; text-transform: uppercase; letter-spacing: .06em; color: var(--rr-muted); margin-right: var(--rr-s1);\n  flex-shrink: 0; }\n.rr-progress-ruler { position: absolute; left: 0; top: 0; visibility: hidden; pointer-events: none; display: flex; gap: 6px; white-space: nowrap; }\n.rr-chip { display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0; height: 26px; padding: 0 10px 0 9px; border: 1px solid var(--rr-line);\n  border-radius: var(--rr-r-pill); background: none; color: var(--rr-text); font-size: var(--rr-fs-xs); cursor: pointer;\n  transition: border-color var(--rr-fast), background-color var(--rr-fast); }\n.rr-chip:hover { border-color: var(--rr-line-strong); background: var(--rr-hover); }\n.rr-chip b { white-space: nowrap; font-weight: 600; }\n.rr-chip-text { max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--rr-muted); }\n.rr-chip-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--rr-muted); flex-shrink: 0; }\n.rr-chip.is-you { border-color: var(--rr-danger); background: var(--rr-danger-soft); }\n.rr-chip.is-you b { color: var(--rr-danger-text); }\n.rr-chip.is-you .rr-chip-dot { background: var(--rr-danger); }\n.rr-chip.is-work b { color: var(--rr-accent); }\n.rr-chip.is-work .rr-chip-dot { background: var(--rr-accent); animation: rr-breathe 1.6s ease-in-out infinite; }\n.rr-chip.is-wait b { color: var(--rr-warn-text); }\n.rr-chip.is-wait .rr-chip-dot { background: var(--rr-warn); }\n.rr-chip.is-done b, .rr-chip.is-done svg { color: var(--rr-ok-text); }\n.rr-chip.is-more { color: var(--rr-muted); }\n.rr-chip.is-more[aria-expanded="true"] { background: var(--rr-press); color: var(--rr-text-strong); }\n\n/* the "+N more" list, opening upward */\n.rr-more-wrap { position: relative; flex-shrink: 0; }\n.rr-more-list { position: absolute; bottom: calc(100% + 8px); right: 0; z-index: 12; width: 360px; max-width: calc(100vw - 32px); max-height: 320px; overflow-y: auto;\n  display: flex; flex-direction: column; gap: 2px; padding: 6px; border: 1px solid var(--rr-line); border-radius: var(--rr-r); background: var(--rr-raise);\n  box-shadow: var(--rr-shadow-lg); animation: rr-pop var(--rr-fast) var(--rr-ease); }\n.rr-chip.is-row { width: 100%; height: 32px; border-radius: var(--rr-r-sm); border-color: transparent; justify-content: flex-start; }\n.rr-chip.is-row .rr-chip-text { max-width: none; flex: 1; min-width: 0; text-align: left; }\n.rr-chip.is-row.is-you { border-color: transparent; }\n';
+const progressCss = '/* ProgressRow: one 40px line of task chips under the box, Needs you first (B1). */\n.rr-progress { position: relative; display: flex; align-items: center; gap: 6px; height: 40px; padding: 0 var(--rr-pad); border-top: 1px solid var(--rr-line);\n  flex-shrink: 0; }\n.rr-progress-label { font-size: var(--rr-fs-2xs); font-weight: 700; text-transform: uppercase; letter-spacing: .06em; color: var(--rr-muted); margin-right: var(--rr-s1);\n  flex-shrink: 0; }\n.rr-progress-ruler { position: absolute; left: 0; top: 0; visibility: hidden; pointer-events: none; display: flex; gap: 6px; white-space: nowrap; }\n.rr-chip { display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0; height: 26px; padding: 0 10px 0 9px; border: 1px solid var(--rr-line);\n  border-radius: var(--rr-r-pill); background: none; color: var(--rr-text); font-size: var(--rr-fs-xs); cursor: pointer;\n  transition: border-color var(--rr-fast), background-color var(--rr-fast); }\n.rr-chip:hover { border-color: var(--rr-line-strong); background: var(--rr-hover); }\n.rr-chip b { white-space: nowrap; font-weight: 600; }\n.rr-chip-text { max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--rr-muted); }\n.rr-chip-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--rr-muted); flex-shrink: 0; }\n.rr-chip.is-you { border-color: var(--rr-danger); background: var(--rr-danger-soft); }\n.rr-chip.is-you b { color: var(--rr-danger-text); }\n.rr-chip.is-you .rr-chip-dot { background: var(--rr-danger); }\n.rr-chip.is-work b { color: var(--rr-accent); }\n.rr-chip.is-work .rr-chip-dot { background: var(--rr-accent); animation: rr-breathe 1.6s ease-in-out infinite; }\n.rr-chip.is-wait b { color: var(--rr-warn-text); }\n.rr-chip.is-wait .rr-chip-dot { background: var(--rr-warn); }\n.rr-chip.is-done b, .rr-chip.is-done svg { color: var(--rr-ok-text); }\n.rr-chip.is-stopped b { color: var(--rr-muted); }\n.rr-chip.is-more { color: var(--rr-muted); }\n.rr-chip.is-more[aria-expanded="true"] { background: var(--rr-press); color: var(--rr-text-strong); }\n\n/* the "+N more" list, opening upward */\n.rr-more-wrap { position: relative; flex-shrink: 0; }\n.rr-more-list { position: absolute; bottom: calc(100% + 8px); right: 0; z-index: 12; width: 360px; max-width: calc(100vw - 32px); max-height: 320px; overflow-y: auto;\n  display: flex; flex-direction: column; gap: 2px; padding: 6px; border: 1px solid var(--rr-line); border-radius: var(--rr-r); background: var(--rr-raise);\n  box-shadow: var(--rr-shadow-lg); animation: rr-pop var(--rr-fast) var(--rr-ease); }\n.rr-chip.is-row { width: 100%; height: 32px; border-radius: var(--rr-r-sm); border-color: transparent; justify-content: flex-start; }\n.rr-chip.is-row .rr-chip-text { max-width: none; flex: 1; min-width: 0; text-align: left; }\n.rr-chip.is-row.is-you { border-color: transparent; }\n';
 const threadCss = `/* ThreadPanel: the right column (UI-REVIEW T1-T3, N2).
    Wide: a 400px column. 901-1100px: floats over the room with a shadow. Narrow: covers it. */
 .rr-thread { --rr-pad: var(--rr-s4); width: var(--rr-thread-w); flex-shrink: 0; display: flex; flex-direction: column; min-height: 0;
@@ -414,11 +416,11 @@ function dayLabel(ms, now = Date.now()) {
   if (d.getFullYear() !== new Date(now).getFullYear()) o.year = "numeric";
   return d.toLocaleDateString("en-US", o);
 }
-function layout(items, { firstUnread = null, now = Date.now() } = {}) {
+function layout(items, { firstUnread = null, now = Date.now(), after = null } = {}) {
   const out = [];
   let prev = null;
   for (const m of items || []) {
-    const sameDay = prev && dayKey(prev.ts) === dayKey(m.ts);
+    const sameDay = prev ? dayKey(prev.ts) === dayKey(m.ts) : after != null && dayKey(after) === dayKey(m.ts);
     const day = sameDay ? "" : dayLabel(m.ts, now);
     const unread = !!firstUnread && m.id === firstUnread;
     const cont = !!prev && sameDay && !unread && prev.by === m.by && m.ts - prev.ts < GROUP_MS && !(prev.replies > 0) && !prev.files?.length;
@@ -454,7 +456,7 @@ function mentionAt(text, caret) {
 }
 function mentionOptions(room, query, limit = 8) {
   const q = String(query || "").toLowerCase();
-  const all = (room?.members || []).filter((m) => m.name);
+  const all = (room?.members || []).filter((m) => m.name && !(m.kind === "person" && m.mine));
   const fit = all.filter((m) => !q || m.name.toLowerCase().includes(q) || (m.owner || "").toLowerCase().startsWith(q));
   const score = (m) => (m.name.toLowerCase().startsWith(q) ? 0 : 1) * 2 + (m.kind === "bot" ? 0 : 1);
   return fit.sort((a, b) => score(a) - score(b) || a.name.localeCompare(b.name)).slice(0, limit);
@@ -541,7 +543,7 @@ function workingWords(names) {
   if (n === 2) return `${names[0]} and ${names[1]} are working…`;
   return `${names[0]}, ${names[1]} and ${n - 2} more are working…`;
 }
-const RANK = { you: 0, work: 1, wait: 2, open: 3, done: 4 };
+const RANK = { you: 0, work: 1, stopped: 1, wait: 2, open: 3, done: 4 };
 function orderChips(list) {
   return (list || []).map((c, i) => [c, i]).sort((a, b) => (RANK[a[0].stage] ?? 9) - (RANK[b[0].stage] ?? 9) || a[1] - b[1]).map(([c]) => c);
 }
@@ -872,6 +874,17 @@ function RoomList({ rooms, current, pick, api, reload, slack, onClose }) {
     if (r?.code) pick(r.code);
   };
   const labels = useMemo(() => roomRows(rooms), [rooms]);
+  useEffect(() => {
+    if (!form) return void 0;
+    const k = (e) => {
+      if (e.key === "Escape" && !e.defaultPrevented) {
+        e.preventDefault();
+        setForm("");
+      }
+    };
+    window.addEventListener("keydown", k);
+    return () => window.removeEventListener("keydown", k);
+  }, [form]);
   return /* @__PURE__ */ jsxs("nav", { className: `rr-rail ${onClose ? "is-drawer" : ""}`, "aria-label": "Rooms", children: [
     /* @__PURE__ */ jsxs("div", { className: "rr-rail-head", children: [
       /* @__PURE__ */ jsx("b", { children: "Team Mode" }),
@@ -1022,7 +1035,7 @@ function RoomForm({ kind, api, slack, onDone, onClose }) {
             }
           )
         ] }),
-        /* @__PURE__ */ jsxs("label", { className: "rr-field", children: [
+        /* @__PURE__ */ jsxs("label", { className: `rr-field ${err ? "is-bad" : ""}`, children: [
           /* @__PURE__ */ jsx("span", { children: isNew ? "Friend's alias" : "Room code" }),
           /* @__PURE__ */ jsx(
             Input,
@@ -1048,7 +1061,10 @@ function RoomForm({ kind, api, slack, onDone, onClose }) {
           ] })
         ] }),
         err && /* @__PURE__ */ jsx("div", { className: "rr-err", role: "alert", "data-testid": "rr-form-err", children: err }),
-        /* @__PURE__ */ jsx(Btn, { primary: true, type: "submit", disabled: busy || !text.trim() || !bot, "data-testid": "rr-form-go", children: isNew ? "New room" : "Join room" })
+        /* @__PURE__ */ jsxs("div", { className: "rr-form-acts", children: [
+          /* @__PURE__ */ jsx(Btn, { type: "button", onClick: onClose, "data-testid": "rr-form-cancel", children: "Cancel" }),
+          /* @__PURE__ */ jsx(Btn, { primary: true, type: "submit", disabled: busy || !text.trim() || !bot, "data-testid": "rr-form-go", children: isNew ? "Create room" : "Join room" })
+        ] })
       ]
     }
   );
@@ -1123,7 +1139,7 @@ function RoomHeader({ room, stopped, api, reload, narrow, openRail, say }) {
       /* @__PURE__ */ jsx("span", { className: "rr-spacer" }),
       stopped && /* @__PURE__ */ jsx("button", { type: "button", className: "rr-banner-btn", disabled: busy, onClick: resume, "data-testid": "rr-banner-resume", children: "Resume" })
     ] }),
-    room.state === "waiting_share" && /* @__PURE__ */ jsx(ShareStep, { room }),
+    room.state === "waiting_share" && /* @__PURE__ */ jsx(ShareStep, { room, say }),
     room.state === "waiting_friend" && /* @__PURE__ */ jsxs("div", { className: "rr-banner is-quiet", "data-testid": "rr-waiting", children: [
       "Waiting for ",
       room.friend,
@@ -1138,8 +1154,10 @@ function Heads({ room, onClick }) {
     /* @__PURE__ */ jsx("span", { className: "rr-heads-n", children: all.length })
   ] });
 }
-function ShareStep({ room }) {
+function ShareStep({ room, say }) {
   const where = room.transport === "slack" ? "Slack" : "Kiro Files";
+  const copy = () => navigator.clipboard?.writeText(room.share_command).then(() => say?.("Share command copied")).catch(() => {
+  });
   return /* @__PURE__ */ jsxs("div", { className: "rr-banner is-warn", "data-testid": "rr-share", children: [
     /* @__PURE__ */ jsxs("span", { children: [
       "Share this room with ",
@@ -1148,13 +1166,28 @@ function ShareStep({ room }) {
       where,
       ", then send them the room code."
     ] }),
+    /* @__PURE__ */ jsx("span", { className: "rr-spacer" }),
     room.doc_url && /* @__PURE__ */ jsxs("a", { className: "rr-link", href: room.doc_url, target: "_blank", rel: "noreferrer", children: [
       "Open in ",
       where,
       " ",
       /* @__PURE__ */ jsx(ExternalLink, { size: 12 })
     ] }),
-    room.share_command && /* @__PURE__ */ jsx("code", { className: "rr-cmd", children: room.share_command })
+    room.share_command && /* @__PURE__ */ jsxs(
+      "button",
+      {
+        type: "button",
+        className: "rr-banner-btn is-quiet",
+        onClick: copy,
+        title: room.share_command,
+        "aria-label": "Copy the share command for a terminal",
+        "data-testid": "rr-share-copy",
+        children: [
+          /* @__PURE__ */ jsx(Copy, { size: 12 }),
+          "Copy command"
+        ]
+      }
+    )
   ] });
 }
 const tokens = (n) => n >= 1e6 ? `${+(n / 1e6).toFixed(1)}M` : `${Math.round((n || 0) / 1e3)}k`;
@@ -1287,7 +1320,7 @@ function Settings({ room, stopped, api, reload, onClose }) {
   ] });
 }
 const EDGE = 400;
-function MessageList({ paged, row, testid, empty: none, hide, newLine = null }) {
+function MessageList({ paged, row, testid, empty: none, hide, newLine = null, after = null }) {
   const { list, setList, older } = paged;
   const ref = useRef(null);
   const anchor = useRef(null);
@@ -1307,7 +1340,7 @@ function MessageList({ paged, row, testid, empty: none, hide, newLine = null }) 
     return () => window.removeEventListener("keydown", f);
   }, [newLine, newGone]);
   const items = useMemo(() => list ? shown(list).filter((m) => m.id !== hide) : [], [list, hide]);
-  const rows = useMemo(() => layout(items, { firstUnread: newGone ? null : newLine }), [items, newLine, newGone]);
+  const rows = useMemo(() => layout(items, { firstUnread: newGone ? null : newLine, after }), [items, newLine, newGone, after]);
   const fresh = /* @__PURE__ */ new Set();
   if (seen.current && stick.current) {
     for (const m of items) if (!seen.current.has(m.id)) fresh.add(m.id);
@@ -1324,6 +1357,27 @@ function MessageList({ paged, row, testid, empty: none, hide, newLine = null }) 
       }
     }
   };
+  const settling = useRef(true);
+  const place = () => {
+    const el = ref.current;
+    if (!el || !list) return;
+    const max = el.scrollHeight - el.clientHeight;
+    const nl = newLine && el.querySelector('[data-testid="rr-new-line"]');
+    el.scrollTop = !nl || nl.offsetTop - 16 >= max ? max : Math.max(0, nl.offsetTop - 64);
+    stick.current = el.scrollTop >= max - 4 && !canDown(list);
+  };
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return void 0;
+    const settle = () => {
+      settling.current = false;
+    };
+    const opts = { passive: true };
+    for (const ev of ["wheel", "touchstart", "pointerdown", "keydown"]) el.addEventListener(ev, settle, opts);
+    return () => {
+      for (const ev of ["wheel", "touchstart", "pointerdown", "keydown"]) el.removeEventListener(ev, settle, opts);
+    };
+  }, []);
   useLayoutEffect(() => {
     const el = ref.current;
     moving.current = false;
@@ -1334,18 +1388,28 @@ function MessageList({ paged, row, testid, empty: none, hide, newLine = null }) 
     if (items.length) newest.current = Math.max(newest.current, items.at(-1).ts || 0);
     if (list) seen.current = /* @__PURE__ */ new Set([...seen.current || [], ...items.map((m) => m.id)]);
     if (!el || !list) return;
+    if (settling.current) {
+      place();
+      return;
+    }
     if (stick.current) {
-      const nl = !anchor.current && newLine && el.querySelector('[data-testid="rr-new-line"]');
-      if (nl) {
-        el.scrollTop = Math.max(0, nl.offsetTop - 64);
-        save();
-        return;
-      }
       el.scrollTop = el.scrollHeight;
       return;
     }
     const a = anchor.current && el.querySelector(`[data-id="${CSS.escape(anchor.current.id)}"]`);
     if (a) el.scrollTop = a.offsetTop - anchor.current.top;
+  }, [rows]);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || typeof ResizeObserver === "undefined") return void 0;
+    const keep = () => {
+      if (settling.current) place();
+      else if (stick.current) el.scrollTop = el.scrollHeight;
+    };
+    const ro = new ResizeObserver(keep);
+    ro.observe(el);
+    for (const c of el.children) ro.observe(c);
+    return () => ro.disconnect();
   }, [rows]);
   const onScroll = () => {
     const el = ref.current;
@@ -1652,10 +1716,8 @@ function Composer({ disabled, onSend, placeholder, room, draft, working }) {
   const has = !!text.trim();
   return /* @__PURE__ */ jsxs("div", { className: "rr-composer", children: [
     err && /* @__PURE__ */ jsxs("div", { className: "rr-send-err", role: "alert", "data-testid": "rr-send-err", children: [
-      /* @__PURE__ */ jsxs("span", { children: [
-        "Not sent",
-        err.words ? `: ${err.words}` : ""
-      ] }),
+      /* @__PURE__ */ jsx("span", { title: err.words || void 0, children: "Not sent" }),
+      /* @__PURE__ */ jsx("span", { className: "rr-sr", children: err.words }),
       /* @__PURE__ */ jsx("span", { "aria-hidden": "true", children: "·" }),
       /* @__PURE__ */ jsxs("button", { type: "button", className: "rr-retry", onClick: retry, "data-testid": "rr-retry", children: [
         /* @__PURE__ */ jsx(RotateCw, { size: 12, "aria-hidden": "true" }),
@@ -1769,8 +1831,11 @@ function Chip({ c, onOpen, row, ruler }) {
     }
   );
 }
-function ProgressRow({ board, room, onOpen }) {
-  const list = useMemo(() => orderChips(chips(board, room)), [board, room]);
+function ProgressRow({ board, room, onOpen, halted }) {
+  const list = useMemo(
+    () => orderChips(chips(board, room)).map((c) => halted && c.stage === "work" ? { ...c, stage: "stopped", label: "Stopped" } : c),
+    [board, room, halted]
+  );
   const line = useRef(null);
   const ruler = useRef(null);
   const [fit, setFit] = useState(list.length);
@@ -1884,6 +1949,7 @@ function ThreadPanel({ rootId, root, paged, room, me, disabled, onSend, onClose,
         paged,
         testid: "rr-thread-list",
         hide: rootId,
+        after: root?.ts ?? null,
         empty: hasReplies(paged.list, rootId) ? "" : /* @__PURE__ */ jsx(ThreadEmpty, {}),
         row: (r) => /* @__PURE__ */ jsx(Message, { r, room, me })
       }
@@ -1939,8 +2005,14 @@ function RemoteApp() {
       if (!e.altKey || e.key !== "ArrowUp" && e.key !== "ArrowDown" || !rooms.length) return;
       e.preventDefault();
       const i = Math.max(0, rooms.findIndex((r) => r.code === current));
-      const j = (i + (e.key === "ArrowDown" ? 1 : rooms.length - 1)) % rooms.length;
-      pick(rooms[j].code);
+      const step = e.key === "ArrowDown" ? 1 : rooms.length - 1;
+      for (let k2 = 1; k2 <= rooms.length; k2 += 1) {
+        const r = rooms[(i + step * k2) % rooms.length];
+        if (!e.shiftKey || r.unread > 0 && r.code !== current) {
+          pick(r.code);
+          return;
+        }
+      }
     };
     window.addEventListener("keydown", k);
     return () => window.removeEventListener("keydown", k);
@@ -2019,7 +2091,8 @@ function NoRooms({ narrow, openRail }) {
 function RoomView({ room, me, stopped, api, reload, narrow, openRail, goTo, onGone }) {
   const [thread, setThread] = useState(null);
   const { main, side, board, load, add } = useRoom(api, room.code, thread, me);
-  const working = useMemo(() => workingBots(board, room), [board, room]);
+  const halted = stopped || !!room.stopped_by;
+  const working = useMemo(() => halted ? [] : workingBots(board, room), [board, room, halted]);
   const went = useRef(false);
   useEffect(() => {
     if (!goTo || went.current || !main.list) return;
@@ -2063,7 +2136,6 @@ function RoomView({ room, me, stopped, api, reload, narrow, openRail, goTo, onGo
       }
     }));
   }, []);
-  const halted = stopped || !!room.stopped_by;
   return /* @__PURE__ */ jsxs(Fragment, { children: [
     /* @__PURE__ */ jsxs("main", { className: "rr-main", children: [
       /* @__PURE__ */ jsx(RoomHeader, { room, stopped, api, reload, narrow, openRail, say }),
@@ -2081,7 +2153,7 @@ function RoomView({ room, me, stopped, api, reload, narrow, openRail, goTo, onGo
         },
         `main-${room.code}`
       ),
-      /* @__PURE__ */ jsx(ProgressRow, { board, room, onOpen: openTask })
+      /* @__PURE__ */ jsx(ProgressRow, { board, room, onOpen: openTask, halted })
     ] }),
     thread && /* @__PURE__ */ jsx(
       ThreadPanel,

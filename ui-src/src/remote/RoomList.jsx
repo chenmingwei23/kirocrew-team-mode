@@ -12,6 +12,13 @@ export default function RoomList({ rooms, current, pick, api, reload, slack, onC
   const [form, setForm] = useState('') // '' | 'new' | 'join'
   const done = async (r) => { setForm(''); await reload(); if (r?.code) pick(r.code) }
   const labels = useMemo(() => roomRows(rooms), [rooms])
+  // Esc closes the dialog wherever focus is (a disabled button drops focus to the page)
+  useEffect(() => {
+    if (!form) return undefined
+    const k = (e) => { if (e.key === 'Escape' && !e.defaultPrevented) { e.preventDefault(); setForm('') } }
+    window.addEventListener('keydown', k)
+    return () => window.removeEventListener('keydown', k)
+  }, [form])
   return (
     <nav className={`rr-rail ${onClose ? 'is-drawer' : ''}`} aria-label="Rooms">
       <div className="rr-rail-head">
@@ -87,7 +94,7 @@ function RoomForm({ kind, api, slack, onDone, onClose }) {
       {isNew && <label className="rr-field"><span>Room name <i>(optional)</i></span>
         <Input value={title} onChange={(e) => setTitle(e.target.value)} autoFocus maxLength={80}
           placeholder="Release notes" aria-label="Room name" data-testid="rr-form-title" /></label>}
-      <label className="rr-field"><span>{isNew ? "Friend's alias" : 'Room code'}</span>
+      <label className={`rr-field ${err ? 'is-bad' : ''}`}><span>{isNew ? "Friend's alias" : 'Room code'}</span>
         <Input value={text} onChange={(e) => setText(e.target.value)} autoFocus={!isNew}
           placeholder={isNew ? 'bob' : 'K7Q-29M'} aria-label={isNew ? "Friend's alias" : 'Room code'} data-testid="rr-form-text" /></label>
       {bots && !usable.length
@@ -102,7 +109,11 @@ function RoomForm({ kind, api, slack, onDone, onClose }) {
           <option value="slack" disabled={!slack?.ready}>{slack?.ready ? 'Slack' : 'Slack (set a Slack token first, see HOWTO)'}</option>
         </select></label>}
       {err && <div className="rr-err" role="alert" data-testid="rr-form-err">{err}</div>}
-      <Btn primary type="submit" disabled={busy || !text.trim() || !bot} data-testid="rr-form-go">{isNew ? 'New room' : 'Join room'}</Btn>
+      {/* R8: Cancel and the main button bottom right; the main button names its result */}
+      <div className="rr-form-acts">
+        <Btn type="button" onClick={onClose} data-testid="rr-form-cancel">Cancel</Btn>
+        <Btn primary type="submit" disabled={busy || !text.trim() || !bot} data-testid="rr-form-go">{isNew ? 'Create room' : 'Join room'}</Btn>
+      </div>
     </form>
   )
 }

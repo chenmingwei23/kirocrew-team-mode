@@ -40,7 +40,7 @@ export default function RoomHeader({ room, stopped, api, reload, narrow, openRai
         <Square size={14} aria-hidden="true" /><b>{room.stopped_by ? `${room.stopped_by} stopped all Bots in this room.` : 'All Bots in this room are stopped.'}</b>
         <span className="rr-banner-sub">Messages still reach people.</span><span className="rr-spacer" />
         {stopped && <button type="button" className="rr-banner-btn" disabled={busy} onClick={resume} data-testid="rr-banner-resume">Resume</button>}</div>}
-      {room.state === 'waiting_share' && <ShareStep room={room} />}
+      {room.state === 'waiting_share' && <ShareStep room={room} say={say} />}
       {room.state === 'waiting_friend' && <div className="rr-banner is-quiet" data-testid="rr-waiting">Waiting for {room.friend} to join.</div>}
     </>
   )
@@ -58,13 +58,18 @@ function Heads({ room, onClick }) {
 
 // The host's one step after New room: share the document in Kiro Files. Kiro Files asks a
 // person to confirm a share, so the page links there and never shares by itself.
-function ShareStep({ room }) {
+// R2: one sentence, the link, and the terminal command behind a small Copy button (its words
+// in the tooltip), so nobody has to read a command line to get going.
+function ShareStep({ room, say }) {
   const where = room.transport === 'slack' ? 'Slack' : 'Kiro Files'
+  const copy = () => navigator.clipboard?.writeText(room.share_command).then(() => say?.('Share command copied')).catch(() => {})
   return (
     <div className="rr-banner is-warn" data-testid="rr-share">
       <span>Share this room with <b>{room.friend}</b> in {where}, then send them the room code.</span>
+      <span className="rr-spacer" />
       {room.doc_url && <a className="rr-link" href={room.doc_url} target="_blank" rel="noreferrer">Open in {where} <ExternalLink size={12} /></a>}
-      {room.share_command && <code className="rr-cmd">{room.share_command}</code>}
+      {room.share_command && <button type="button" className="rr-banner-btn is-quiet" onClick={copy} title={room.share_command}
+        aria-label="Copy the share command for a terminal" data-testid="rr-share-copy"><Copy size={12} />Copy command</button>}
     </div>
   )
 }

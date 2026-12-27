@@ -81,7 +81,8 @@ export default function Composer({ disabled, onSend, placeholder, room, draft, w
   return (
     <div className="rr-composer">
       {err && <div className="rr-send-err" role="alert" data-testid="rr-send-err">
-        <span>Not sent{err.words ? `: ${err.words}` : ''}</span><span aria-hidden="true">·</span>
+        {/* R7: two words; the reason sits in the tooltip and is read out by screen readers */}
+        <span title={err.words || undefined}>Not sent</span><span className="rr-sr">{err.words}</span><span aria-hidden="true">·</span>
         <button type="button" className="rr-retry" onClick={retry} data-testid="rr-retry"><RotateCw size={12} aria-hidden="true" />Retry</button></div>}
       <div className={`rr-box ${disabled ? 'is-off' : ''} ${has ? 'has-text' : 'is-empty'}`}>
         {open && <ul className="rr-at-list" role="listbox" id={listId} aria-label="People and Bots" data-testid="rr-at-list">

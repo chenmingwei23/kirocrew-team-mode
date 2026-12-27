@@ -41,7 +41,7 @@ export default function ThreadPanel({ rootId, root, paged, room, me, disabled, o
       {n > 0 && <div className="rr-thread-sep" data-testid="rr-thread-count"><span>{replyText(n)}</span></div>}
       {/* MessageList also draws a non-string `empty` above a full list once its oldest page is
           in, so the empty card goes in only while there is no reply to show */}
-      <MessageList paged={paged} testid="rr-thread-list" hide={rootId}
+      <MessageList paged={paged} testid="rr-thread-list" hide={rootId} after={root?.ts ?? null}
         empty={hasReplies(paged.list, rootId) ? '' : <ThreadEmpty />}
         row={(r) => <Message r={r} room={room} me={me} />} />
       <Composer key={`thread-${rootId}`} draft={draftKey(room.code, rootId)} room={room} disabled={disabled} onSend={onSend} placeholder="Reply…" />
