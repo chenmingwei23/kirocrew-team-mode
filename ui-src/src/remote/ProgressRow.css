@@ -1,0 +1,33 @@
+/* ProgressRow: one 40px line of task chips under the box, Needs you first (B1). */
+.rr-progress { position: relative; display: flex; align-items: center; gap: 6px; height: 40px; padding: 0 var(--rr-pad); border-top: 1px solid var(--rr-line);
+  flex-shrink: 0; }
+.rr-progress-label { font-size: var(--rr-fs-2xs); font-weight: 700; text-transform: uppercase; letter-spacing: .06em; color: var(--rr-muted); margin-right: var(--rr-s1);
+  flex-shrink: 0; }
+.rr-progress-ruler { position: absolute; left: 0; top: 0; visibility: hidden; pointer-events: none; display: flex; gap: 6px; white-space: nowrap; }
+.rr-chip { display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0; height: 26px; padding: 0 10px 0 9px; border: 1px solid var(--rr-line);
+  border-radius: var(--rr-r-pill); background: none; color: var(--rr-text); font-size: var(--rr-fs-xs); cursor: pointer;
+  transition: border-color var(--rr-fast), background-color var(--rr-fast); }
+.rr-chip:hover { border-color: var(--rr-line-strong); background: var(--rr-hover); }
+.rr-chip b { white-space: nowrap; font-weight: 600; }
+.rr-chip-text { max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--rr-muted); }
+.rr-chip-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--rr-muted); flex-shrink: 0; }
+.rr-chip.is-you { border-color: var(--rr-danger); background: var(--rr-danger-soft); }
+.rr-chip.is-you b { color: var(--rr-danger-text); }
+.rr-chip.is-you .rr-chip-dot { background: var(--rr-danger); }
+.rr-chip.is-work b { color: var(--rr-accent); }
+.rr-chip.is-work .rr-chip-dot { background: var(--rr-accent); animation: rr-breathe 1.6s ease-in-out infinite; }
+.rr-chip.is-wait b { color: var(--rr-warn-text); }
+.rr-chip.is-wait .rr-chip-dot { background: var(--rr-warn); }
+.rr-chip.is-done b, .rr-chip.is-done svg { color: var(--rr-ok-text); }
+.rr-chip.is-stopped b { color: var(--rr-muted); }
+.rr-chip.is-more { color: var(--rr-muted); }
+.rr-chip.is-more[aria-expanded="true"] { background: var(--rr-press); color: var(--rr-text-strong); }
+
+/* the "+N more" list, opening upward */
+.rr-more-wrap { position: relative; flex-shrink: 0; }
+.rr-more-list { position: absolute; bottom: calc(100% + 8px); right: 0; z-index: 12; width: 360px; max-width: calc(100vw - 32px); max-height: 320px; overflow-y: auto;
+  display: flex; flex-direction: column; gap: 2px; padding: 6px; border: 1px solid var(--rr-line); border-radius: var(--rr-r); background: var(--rr-raise);
+  box-shadow: var(--rr-shadow-lg); animation: rr-pop var(--rr-fast) var(--rr-ease); }
+.rr-chip.is-row { width: 100%; height: 32px; border-radius: var(--rr-r-sm); border-color: transparent; justify-content: flex-start; }
+.rr-chip.is-row .rr-chip-text { max-width: none; flex: 1; min-width: 0; text-align: left; }
+.rr-chip.is-row.is-you { border-color: transparent; }

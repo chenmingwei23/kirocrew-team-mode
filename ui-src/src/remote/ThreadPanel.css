@@ -1,0 +1,41 @@
+/* ThreadPanel: the right column (UI-REVIEW T1-T3, N2).
+   Wide: a 400px column. 901-1100px: floats over the room with a shadow. Narrow: covers it. */
+.rr-thread { --rr-pad: var(--rr-s4); width: var(--rr-thread-w); flex-shrink: 0; display: flex; flex-direction: column; min-height: 0;
+  border-left: 1px solid var(--rr-line); background: var(--rr-bg); animation: rr-slide var(--rr-mid) var(--rr-ease); }
+@media (max-width: 1100px) and (min-width: 901px) {
+  .rr-thread:not(.is-overlay) { position: absolute; z-index: 20; top: 0; right: 0; bottom: 0; box-shadow: var(--rr-shadow-lg); }
+}
+.rr-thread.is-overlay { position: absolute; inset: 0; z-index: 20; width: auto; border-left: 0; animation-name: rr-sheet; }
+@keyframes rr-sheet { from { transform: translateX(100%); } }
+
+/* head: "Thread  #room" and close, the same 52px as the room's header */
+.rr-thread-head { display: flex; align-items: center; gap: var(--rr-s1); height: var(--rr-head-h); flex-shrink: 0; padding: 0 10px 0 var(--rr-s4);
+  border-bottom: 1px solid var(--rr-line); }
+.rr-thread.is-overlay .rr-thread-head { padding-left: 6px; }
+.rr-thread-title { display: flex; align-items: baseline; gap: var(--rr-s2); min-width: 0; }
+.rr-thread-title b { font-size: 16px; font-weight: 700; color: var(--rr-text-strong); flex-shrink: 0; }
+.rr-thread-room { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--rr-muted); font-size: var(--rr-fs-xs); }
+.rr-thread-head .rr-icon { width: 28px; height: 28px; border-radius: var(--rr-r-sm); }
+.rr-thread-back { display: inline-flex; align-items: center; gap: 2px; height: 30px; padding: 0 10px 0 4px; margin-right: var(--rr-s1); border: 0;
+  border-radius: var(--rr-r-sm); background: none; color: var(--rr-accent); font-size: var(--rr-fs); font-weight: 600; cursor: pointer; }
+.rr-thread-back:hover { background: var(--rr-hover); }
+
+/* the thread's first message: on top, its own scroll when it is long */
+.rr-thread-root { max-height: 40%; overflow-y: auto; padding: var(--rr-s2) 0 var(--rr-s1); flex-shrink: 0; }
+.rr-thread-root .rr-tools { top: var(--rr-s1); }
+.rr-thread-gone { margin: 0 var(--rr-pad); padding: 10px var(--rr-s3); border-radius: var(--rr-r); background: var(--rr-hover);
+  color: var(--rr-muted); font-size: var(--rr-fs-sm); }
+
+/* "3 replies": the same line and pill as a day line in the room */
+.rr-thread-sep { position: relative; display: flex; align-items: center; flex-shrink: 0; margin: 4px var(--rr-pad) 6px; }
+.rr-thread-sep::after { content: ""; flex: 1; margin-left: 10px; border-top: 1px solid var(--rr-line); }
+.rr-thread-sep span { padding: 1px 10px; border: 1px solid var(--rr-line); border-radius: var(--rr-r-pill); background: var(--rr-bg);
+  color: var(--rr-muted); font-size: var(--rr-fs-xs); font-weight: 600; white-space: nowrap; }
+
+/* no replies yet */
+.rr-thread-empty { display: flex; flex-direction: column; align-items: center; gap: var(--rr-s1); margin: auto; padding: 24px var(--rr-pad); max-width: 280px;
+  text-align: center; color: var(--rr-muted); font-size: var(--rr-fs-sm); line-height: 1.4; }
+.rr-thread-empty b { color: var(--rr-text-strong); font-size: var(--rr-fs); font-weight: 600; }
+.rr-thread-empty-icon { display: grid; place-items: center; width: 36px; height: 36px; margin-bottom: 2px; border-radius: var(--rr-r);
+  background: var(--rr-accent-soft); color: var(--rr-accent); }
+.rr-scroll > .rr-empty:has(.rr-thread-empty) { margin: auto; padding: 0; text-align: center; }

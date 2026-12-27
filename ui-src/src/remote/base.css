@@ -1,0 +1,86 @@
+/* Shared by every part of the room page: the root, small atoms (icon button, kbd, avatar),
+   page states (loading, error), the toast, and all motion. Values come from tokens.css. */
+.rr {
+  display: flex; flex-direction: column; flex: 1; height: 100%; min-height: 0; position: relative; overflow: hidden;
+  font-family: var(--rr-font); font-size: var(--rr-fs); line-height: var(--rr-lh); color: var(--rr-text); background: var(--rr-bg);
+  -webkit-font-smoothing: antialiased;
+}
+.rr * { box-sizing: border-box; }
+.rr button, .rr textarea, .rr select, .rr input { font-family: inherit; }
+.rr :focus-visible { outline: none; box-shadow: var(--rr-ring); }
+.rr kbd { font-family: var(--rr-font); font-size: var(--rr-fs-2xs); padding: 0 var(--rr-s1); border: 1px solid var(--rr-line); border-bottom-width: 2px;
+  border-radius: var(--rr-s1); background: var(--rr-raise); color: var(--rr-muted); }
+.rr code { font-family: var(--rr-mono); font-size: .88em; padding: 1px 5px; border-radius: var(--rr-s1); background: var(--rr-press); }
+.rr-grid { flex: 1; min-height: 0; display: flex; position: relative; }
+.rr-main { flex: 1; min-width: 0; display: flex; flex-direction: column; position: relative; }
+.rr-spacer { flex: 1; }
+.rr-row { display: flex; align-items: center; gap: var(--rr-s2); }
+.rr-muted { color: var(--rr-muted); font-size: var(--rr-fs-xs); font-weight: 400; }
+.rr-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.rr-empty { margin: auto; color: var(--rr-muted); padding: 24px; text-align: center; }
+.rr-err { color: var(--rr-danger-text); font-size: var(--rr-fs-sm); }
+.rr-ok { color: var(--rr-ok-text); }
+
+.rr-icon { display: inline-grid; place-items: center; flex-shrink: 0; width: 30px; height: 30px; padding: 0; border: 0; border-radius: var(--rr-r);
+  background: none; color: var(--rr-muted); cursor: pointer; transition: background-color var(--rr-fast), color var(--rr-fast); }
+.rr-icon.is-sm { width: 26px; height: 26px; border-radius: var(--rr-r-sm); }
+.rr-icon:hover:not(:disabled), .rr-icon[aria-expanded="true"] { background: var(--rr-press); color: var(--rr-text-strong); }
+.rr-icon:disabled { opacity: .45; cursor: default; }
+
+/* avatars: a person is coloured initials, a Bot a tinted tile with a Bot glyph */
+.rr-av-wrap { --av: 36px; position: relative; display: inline-flex; flex-shrink: 0; width: var(--av); height: var(--av); }
+.rr.is-narrow .rr-av-wrap { --av: 32px; }
+.rr-av { --h: 260; width: 100%; height: 100%; display: grid; place-items: center; border-radius: calc(var(--av) * var(--rr-av-r));
+  font-size: calc(var(--av) * .38); font-weight: 700; letter-spacing: .01em; color: #fff; user-select: none;
+  background: linear-gradient(145deg, hsl(var(--h) 62% var(--rr-av-l1)), hsl(calc(var(--h) + 24) 58% var(--rr-av-l2))); }
+.rr-av.is-bot { background: color-mix(in srgb, hsl(var(--h) 60% 52%) 18%, var(--rr-raise)); color: hsl(var(--h) 62% var(--rr-bot-ink));
+  border: 1px solid color-mix(in srgb, hsl(var(--h) 60% 52%) 35%, transparent); }
+.rr-theirs { position: absolute; right: -3px; bottom: -3px; width: 15px; height: 15px; border-radius: 50%; display: grid; place-items: center;
+  background: var(--rr-warn); color: #1b1300; box-shadow: 0 0 0 2px var(--rr-bg); }
+
+/* page states */
+.rr-state { margin: auto; display: flex; flex-direction: column; align-items: center; gap: var(--rr-s2); max-width: 340px; padding: 32px; text-align: center; }
+.rr-state b { font-size: var(--rr-fs-title); color: var(--rr-text-strong); }
+.rr-state-icon { width: 52px; height: 52px; display: grid; place-items: center; border-radius: var(--rr-r-xl); margin-bottom: var(--rr-s1);
+  background: var(--rr-accent-soft); color: var(--rr-accent); }
+.rr-state-icon.is-danger { background: var(--rr-danger-soft); color: var(--rr-danger); }
+.rr-skel { display: block; height: 12px; border-radius: var(--rr-r-sm); background: var(--rr-press); position: relative; overflow: hidden; }
+.rr-skel::after { content: ""; position: absolute; inset: 0; transform: translateX(-100%);
+  background: linear-gradient(90deg, transparent, var(--rr-hover), transparent); animation: rr-shimmer 1.4s infinite; }
+.rr-skel-room { height: 14px; margin: 9px var(--rr-s3); }
+.rr-skel-list { padding: 18px var(--rr-pad); display: flex; flex-direction: column; gap: 22px; }
+.rr-skel-row { display: flex; gap: var(--rr-gap); }
+.rr-skel-av { width: 36px; height: 36px; border-radius: 9px; flex-shrink: 0; }
+.rr-skel-lines { flex: 1; display: flex; flex-direction: column; gap: 9px; padding-top: 3px; }
+
+/* toast */
+.rr-toast { position: absolute; bottom: 86px; left: 50%; transform: translateX(-50%); z-index: 40; display: inline-flex; align-items: center; gap: 10px;
+  padding: var(--rr-s2) var(--rr-s2) var(--rr-s2) 14px; border: 1px solid var(--rr-line); border-radius: var(--rr-r-lg); background: var(--rr-raise);
+  color: var(--rr-text); font-size: var(--rr-fs-sm); box-shadow: var(--rr-shadow-lg); animation: rr-rise var(--rr-mid) var(--rr-ease); }
+.rr-toast-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--rr-danger); }
+.rr-toast-btn { border: 0; background: var(--rr-press); color: var(--rr-text-strong); font-size: var(--rr-fs-xs); font-weight: 700; padding: var(--rr-s1) 10px;
+  border-radius: var(--rr-r-sm); cursor: pointer; }
+
+/* note (D4): a short dark pill 16px above the box, 2 s */
+.rr-note-wrap { position: relative; height: 0; z-index: 12; }
+.rr-note { position: absolute; left: 50%; bottom: var(--rr-s4); transform: translateX(-50%); height: 36px; display: inline-flex; align-items: center;
+  padding: 0 var(--rr-s4); border-radius: var(--rr-r); background: var(--rr-text-strong); color: var(--rr-bg); font-size: var(--rr-fs-sm); font-weight: 600;
+  white-space: nowrap; box-shadow: var(--rr-shadow-lg); animation: rr-rise .16s var(--rr-ease); }
+
+/* B2: the message a task chip opened flashes once */
+.rr-flash > .rr-msg { animation: rr-flash 1.2s var(--rr-ease); }
+@keyframes rr-flash { 0%, 40% { background: var(--rr-warn-soft); } }
+
+/* motion: only where it says something (a new row, a panel arriving, work in progress) */
+@keyframes rr-shimmer { to { transform: translateX(100%); } }
+@keyframes rr-arrive { from { opacity: 0; transform: translateY(6px); } }
+@keyframes rr-pop { from { opacity: 0; transform: translateY(4px) scale(.98); } }
+@keyframes rr-rise { from { opacity: 0; transform: translate(-50%, 6px); } }
+@keyframes rr-slide { from { opacity: .4; transform: translateX(16px); } }
+@keyframes rr-drawer { from { transform: translateX(-100%); } }
+@keyframes rr-fade { from { opacity: 0; } }
+@keyframes rr-turn { to { transform: rotate(360deg); } }
+@keyframes rr-breathe { 50% { opacity: .35; } }
+@media (prefers-reduced-motion: reduce) {
+  .rr *, .rr *::before, .rr *::after { animation: none !important; transition: none !important; }
+}

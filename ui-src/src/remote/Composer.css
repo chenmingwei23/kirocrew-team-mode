@@ -1,0 +1,46 @@
+/* Composer: the message box, its bottom bar and the @ list. One frame only: the box draws the
+   border, the textarea inside draws none (no second ring on focus). */
+.rr-composer { padding: 0 var(--rr-pad) 14px; flex-shrink: 0; }
+.rr-send-err { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; font-size: var(--rr-fs-xs); line-height: 16px; color: var(--rr-danger-text); }
+.rr-retry { display: inline-flex; align-items: center; gap: var(--rr-s1); padding: 0 var(--rr-s1); height: 20px; border: 0; border-radius: var(--rr-r-xs); background: none;
+  color: var(--rr-danger-text); font-size: var(--rr-fs-xs); font-weight: 600; cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
+.rr-retry:hover { background: var(--rr-danger-soft); }
+
+.rr-box { position: relative; display: flex; flex-direction: column; min-height: 80px; border: 1px solid var(--rr-line-strong); border-radius: var(--rr-r);
+  background: var(--rr-raise); transition: border-color var(--rr-fast); }
+.rr-box:focus-within { border-color: var(--rr-accent); }
+.rr-box.is-off { opacity: .6; }
+.rr-box textarea, .rr-box textarea:focus, .rr-box textarea:focus-visible { border: 0; outline: none; box-shadow: none; }
+.rr-box textarea { display: block; width: 100%; resize: none; background: none; color: var(--rr-text); font-size: var(--rr-fs); line-height: 22px;
+  padding: 9px 12px 0; margin: 0; min-height: 44px; max-height: 40vh; overflow-y: auto; }
+.rr-box textarea::placeholder { color: var(--rr-muted); }
+
+/* bottom bar: @ on the left, the key hint (focused and empty only), send on the right */
+.rr-box-bar { height: 36px; display: flex; align-items: center; gap: var(--rr-s2); padding: 0 var(--rr-s1); margin-top: auto; }
+.rr-box-btn { width: 28px; height: 28px; display: grid; place-items: center; flex-shrink: 0; padding: 0; border: 0; border-radius: var(--rr-r-sm); background: none;
+  color: var(--rr-muted); cursor: pointer; transition: background-color var(--rr-fast), color var(--rr-fast); }
+.rr-box-btn:hover:not(:disabled) { background: var(--rr-press); color: var(--rr-text-strong); }
+.rr-box-btn:disabled { opacity: .45; cursor: default; }
+.rr-box-hint { font-size: var(--rr-fs-xs); color: var(--rr-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; opacity: 0; transition: opacity var(--rr-fast); }
+.rr-box.is-empty:focus-within .rr-box-hint { opacity: 1; }
+.rr.is-narrow .rr-box-hint { display: none; }
+.rr-send { width: 28px; height: 28px; display: grid; place-items: center; flex-shrink: 0; padding: 0; border: 0; border-radius: var(--rr-r-sm); background: var(--rr-accent);
+  color: var(--rr-on-accent); cursor: pointer; transition: background-color var(--rr-fast), color var(--rr-fast); }
+.rr-send:disabled { background: none; color: var(--rr-muted); cursor: default; }
+
+/* @ list: sits on the box's top edge, 320px wide, 36px rows, up to 6 rows then scrolls */
+.rr-at-list { position: absolute; left: 0; bottom: calc(100% + var(--rr-s1)); z-index: 10; width: 320px; max-width: 100%; margin: 0; padding: var(--rr-s1); list-style: none;
+  max-height: calc(6 * 36px + 2 * var(--rr-s1) + 2px); overflow-y: auto; border: 1px solid var(--rr-line); border-radius: var(--rr-r); background: var(--rr-raise);
+  box-shadow: var(--rr-shadow-lg); animation: rr-pop var(--rr-fast) var(--rr-ease); }
+.rr-at-opt { display: flex; align-items: center; gap: var(--rr-s2); height: 36px; padding: 0 var(--rr-s2); border-radius: var(--rr-r-sm); cursor: pointer; }
+.rr-at-opt b { font-size: 14px; font-weight: 600; color: var(--rr-text-strong); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rr-at-note { font-size: var(--rr-fs-xs); color: var(--rr-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rr-at-opt.is-on { background: var(--rr-press); }
+
+/* M13: an 18px line under the box while a Bot works on this room */
+.rr-working { display: flex; align-items: center; gap: 6px; height: 18px; margin-top: 2px; padding-left: 2px; font-size: var(--rr-fs-xs); color: var(--rr-muted); }
+.rr-dots { display: inline-flex; gap: 3px; }
+.rr-dots i { width: 4px; height: 4px; border-radius: 50%; background: currentColor; animation: rr-dot 1.2s ease-in-out infinite; }
+.rr-dots i:nth-child(2) { animation-delay: .15s; }
+.rr-dots i:nth-child(3) { animation-delay: .3s; }
+@keyframes rr-dot { 0%, 60%, 100% { transform: none; opacity: .5; } 30% { transform: translateY(-3px); opacity: 1; } }

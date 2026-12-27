@@ -1,0 +1,102 @@
+/* MessageList: the scrolled list (paged), rows, grouping, day and New lines, hover actions,
+   file cards, the thread link and the room's first screen. Sizes follow UI-REVIEW section 2. */
+.rr-scroll-wrap { flex: 1; min-height: 0; position: relative; display: flex; flex-direction: column; }
+.rr-scroll { flex: 1; min-height: 0; overflow-y: auto; padding: var(--rr-s2) 0 var(--rr-s4); scrollbar-width: thin; overscroll-behavior: contain; }
+.rr-arrive { animation: rr-arrive .32s var(--rr-ease); }
+
+/* a row: a block starts with 8px above and 4px below; a continuation has 2px each side */
+.rr-msg { position: relative; display: flex; gap: var(--rr-gap); padding: var(--rr-s2) var(--rr-pad) var(--rr-s1); transition: background-color .08s; outline: none; }
+.rr-msg.is-cont { padding-top: 2px; padding-bottom: 2px; }
+.rr-msg:hover, .rr-msg:focus-within { background: var(--rr-hover); }
+.rr-msg.is-active { background: var(--rr-accent-soft); }
+.rr-msg.is-me { background: var(--rr-warn-soft); box-shadow: inset 2px 0 0 var(--rr-warn); }
+.rr-msg:focus-visible { box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--rr-accent) 70%, transparent); }
+.rr-msg.is-me:focus-visible { box-shadow: inset 2px 0 0 var(--rr-warn), inset 0 0 0 2px color-mix(in srgb, var(--rr-accent) 70%, transparent); }
+.rr-gutter { width: var(--rr-gutter); flex-shrink: 0; display: flex; justify-content: flex-end; padding-top: 2px; }
+.rr-msg.is-cont .rr-gutter { padding-top: 0; }
+.rr-hover-time { visibility: hidden; font-size: var(--rr-fs-2xs); color: var(--rr-muted); line-height: 22px; white-space: nowrap; }
+.rr-msg:hover .rr-hover-time, .rr-msg:focus-within .rr-hover-time { visibility: visible; }
+.rr-msg-body { min-width: 0; flex: 1; }
+
+/* name line: name 15/700, a quiet BOT tag (owner in its tooltip), 12px time */
+.rr-msg-head { display: flex; align-items: baseline; flex-wrap: wrap; column-gap: 6px; line-height: 22px; }
+.rr-name { font-weight: 700; color: var(--rr-text-strong); font-size: var(--rr-fs); }
+.rr-tag { align-self: center; height: 16px; font-size: var(--rr-fs-tag); font-weight: 600; line-height: 16px; padding: 0 var(--rr-s1); border-radius: var(--rr-r-xs);
+  background: var(--rr-press); color: var(--rr-muted); text-transform: uppercase; letter-spacing: .04em; cursor: default; }
+.rr-time { font-size: var(--rr-fs-xs); color: var(--rr-muted); cursor: default; }
+.rr-time:hover { text-decoration: underline; }
+.rr-result { align-self: center; display: inline-flex; align-items: center; gap: 3px; font-size: var(--rr-fs-2xs); font-weight: 600; padding: 0 6px; line-height: 16px;
+  border-radius: var(--rr-r-pill); color: var(--rr-ok-text); background: var(--rr-ok-soft); }
+
+/* text: 15/22; inline code 13px mono; long links break */
+.rr-text { white-space: pre-wrap; overflow-wrap: anywhere; word-break: break-word; font-size: var(--rr-fs); line-height: 22px; color: var(--rr-text); }
+.rr-text code { font-size: 13px; }
+.rr-at { color: var(--rr-accent); font-weight: 500; padding: 0 2px; border-radius: var(--rr-r-xs); background: var(--rr-accent-soft); }
+.rr-at.is-me { color: var(--rr-warn-text); background: var(--rr-warn-soft); }
+
+/* hover actions: a small bar on the row's top right, over the row above; it does not move layout */
+.rr-tools { position: absolute; top: -14px; right: var(--rr-pad); height: 32px; display: flex; align-items: center; gap: 0; padding: 1px;
+  border: 1px solid var(--rr-line); border-radius: var(--rr-r); background: var(--rr-raise); box-shadow: var(--rr-shadow);
+  opacity: 0; pointer-events: none; transform: translateY(2px); transition: opacity var(--rr-fast) var(--rr-ease), transform var(--rr-fast) var(--rr-ease); z-index: 3; }
+.rr-msg:hover .rr-tools, .rr-msg:focus-within .rr-tools { opacity: 1; pointer-events: auto; transform: none; }
+.rr-tool { position: relative; width: 28px; height: 28px; display: grid; place-items: center; border: 0; border-radius: var(--rr-r-sm); background: none;
+  color: var(--rr-muted); cursor: pointer; }
+.rr-tool:hover, .rr-tool:focus-visible { background: var(--rr-press); color: var(--rr-text-strong); }
+.rr-tip { position: absolute; top: calc(100% + 6px); right: 0; z-index: 4; display: inline-flex; align-items: center; gap: 6px; padding: 0 var(--rr-s2); height: 26px;
+  border-radius: var(--rr-r-sm); background: var(--rr-text-strong); color: var(--rr-bg); font-size: var(--rr-fs-xs); font-weight: 600; white-space: nowrap;
+  opacity: 0; pointer-events: none; transition: opacity var(--rr-fast) var(--rr-ease); box-shadow: var(--rr-shadow); }
+.rr-tip kbd { background: none; color: inherit; opacity: .7; border-color: currentColor; }
+.rr-tool:hover .rr-tip, .rr-tool:focus-visible .rr-tip { opacity: 1; transition-delay: .25s; }
+
+/* thread link under a message: one 28px line, a box on hover */
+.rr-replies { display: inline-flex; align-items: center; gap: 6px; height: 28px; margin: 2px 0 0 -6px; padding: 0 var(--rr-s2) 0 6px; min-width: 240px;
+  border: 1px solid transparent; border-radius: var(--rr-r-sm); background: none; color: var(--rr-accent); font-size: var(--rr-fs-sm); cursor: pointer; text-align: left; }
+.rr-replies b { font-weight: 600; }
+.rr-replies-more { margin-left: auto; display: inline-flex; align-items: center; gap: 2px; color: var(--rr-muted); font-size: var(--rr-fs-sm); opacity: 0; transition: opacity var(--rr-fast); }
+.rr-replies:hover { border-color: var(--rr-line); background: var(--rr-raise); }
+.rr-replies:hover .rr-replies-more, .rr-replies:focus-visible .rr-replies-more { opacity: 1; }
+
+/* file cards: 56px high, up to 360px wide */
+.rr-files { display: flex; flex-wrap: wrap; gap: var(--rr-s2); margin-top: var(--rr-s1); }
+.rr-file { display: flex; align-items: center; gap: var(--rr-s3); width: min(100%, 360px); height: 56px; padding: var(--rr-s2) var(--rr-s3); border: 1px solid var(--rr-line);
+  border-radius: var(--rr-r); background: var(--rr-raise); color: var(--rr-text); text-decoration: none; transition: border-color var(--rr-fast); }
+.rr-file:hover { border-color: var(--rr-line-strong); }
+.rr-file-icon { width: 36px; height: 36px; display: grid; place-items: center; flex-shrink: 0; border-radius: var(--rr-r); background: var(--rr-accent-soft); color: var(--rr-accent); }
+.rr-file-meta { min-width: 0; flex: 1; display: flex; flex-direction: column; }
+.rr-file-meta b { font-size: 14px; font-weight: 600; line-height: 20px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--rr-text-strong); }
+.rr-file-meta span { font-size: var(--rr-fs-xs); line-height: 16px; color: var(--rr-muted); }
+.rr-file-go { color: var(--rr-muted); flex-shrink: 0; opacity: 0; transition: opacity var(--rr-fast); }
+.rr-file:hover .rr-file-go, .rr-file:focus-visible .rr-file-go { opacity: 1; }
+
+/* day line and New line. shortcut: the day pill does not stick to the top (M5) because each
+   row is its own wrapper, so a sticky pill would stick for one message only and draw its line
+   through it; making it stick needs rows grouped per day in the list markup. */
+.rr-day { position: relative; display: flex; justify-content: center; margin: var(--rr-s3) 0 var(--rr-s1); }
+.rr-day::before { content: ""; position: absolute; left: 0; right: 0; top: 50%; border-top: 1px solid var(--rr-line); }
+.rr-day span { position: relative; height: 24px; display: inline-flex; align-items: center; padding: 0 14px; border: 1px solid var(--rr-line);
+  border-radius: var(--rr-r-pill); background: var(--rr-bg); font-size: var(--rr-fs-xs); font-weight: 600; color: var(--rr-text-strong); }
+.rr-new { position: relative; display: flex; justify-content: flex-end; margin: var(--rr-s1) 0 0; padding: 0 var(--rr-pad); height: 16px; }
+.rr-new::before { content: ""; position: absolute; left: 0; right: 0; top: 50%; border-top: 1px solid var(--rr-danger); }
+.rr-new span { position: relative; padding: 0 var(--rr-s1) 0 6px; background: var(--rr-bg); color: var(--rr-danger); font-size: var(--rr-fs-2xs); font-weight: 700; line-height: 16px; }
+
+/* the room's first screen */
+.rr-intro { padding: 32px var(--rr-pad) var(--rr-s4); display: flex; flex-direction: column; align-items: flex-start; gap: var(--rr-s2); }
+.rr-intro-icon { width: 48px; height: 48px; display: grid; place-items: center; border-radius: var(--rr-r-xl); background: var(--rr-accent-soft); color: var(--rr-accent); }
+.rr-intro h2 { margin: var(--rr-s1) 0 0; font-size: var(--rr-fs-hero); line-height: 28px; font-weight: 700; color: var(--rr-text-strong); letter-spacing: -.01em; }
+.rr-intro-say { margin: 0; font-size: 14px; line-height: 20px; color: var(--rr-muted); }
+.rr-intro-people { display: flex; flex-wrap: wrap; gap: 6px; margin: var(--rr-s1) 0; }
+.rr-person { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px 0 4px; border: 1px solid var(--rr-line); border-radius: var(--rr-r-pill);
+  font-size: var(--rr-fs-sm); font-weight: 600; color: var(--rr-text); }
+.rr-intro-try { font: inherit; font-family: var(--rr-mono); font-size: 13px; padding: 1px 6px; border: 1px solid var(--rr-line); border-radius: var(--rr-r-xs);
+  background: var(--rr-press); color: var(--rr-text); cursor: pointer; }
+.rr-intro-try:hover { border-color: var(--rr-accent); color: var(--rr-text-strong); }
+.rr-scroll > .rr-empty { margin: auto 0 0; padding: 0; text-align: left; }
+.rr-scroll > .rr-empty:not(:has(.rr-intro)) { margin: auto; padding: 24px; text-align: center; font-size: var(--rr-fs-sm); }
+
+/* an older page loading: two skeleton rows */
+.rr-more-rows { padding: var(--rr-s3) var(--rr-pad) var(--rr-s1); display: flex; flex-direction: column; gap: var(--rr-s4); }
+
+/* jump to latest: a pill in the middle of the list's bottom edge */
+.rr-jump { position: absolute; left: 50%; bottom: var(--rr-s3); transform: translateX(-50%); z-index: 4; display: inline-flex; align-items: center; gap: 6px; height: 32px;
+  padding: 0 14px; border: 0; border-radius: var(--rr-r-pill); background: var(--rr-accent); color: var(--rr-on-accent); font-size: var(--rr-fs-sm); font-weight: 600;
+  cursor: pointer; box-shadow: var(--rr-shadow); animation: rr-rise .18s var(--rr-ease); white-space: nowrap; }

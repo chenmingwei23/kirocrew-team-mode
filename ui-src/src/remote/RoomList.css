@@ -1,0 +1,75 @@
+/* RoomList: the left column (a drawer on narrow screens), New room and Join room.
+   UI-REVIEW S1-S7, D1. Rows are 28px, 15px; unread rows are bold and bright with a count;
+   the open room is the only solid colour in the rail. */
+.rr-rail {
+  /* a room name with nothing new: between --rr-muted and --rr-text, so it reads at 4.5:1 or
+     more on both themes (measured 6.5:1 dark, 8:1 light) and still sits below unread rows (S4) */
+  --rr-room-ink: var(--rr-muted-strong, color-mix(in srgb, var(--rr-muted) 70%, var(--rr-text)));
+  width: var(--rr-rail-w); flex-shrink: 0; display: flex; flex-direction: column; background: var(--rr-rail); border-right: 1px solid var(--rr-line);
+}
+.rr-rail-head { display: flex; align-items: center; gap: 2px; height: var(--rr-head-h); flex-shrink: 0; padding: 0 10px 0 var(--rr-s4); border-bottom: 1px solid var(--rr-line); }
+.rr-rail-head b { font-size: 16px; font-weight: 700; color: var(--rr-text-strong); letter-spacing: -.01em; }
+.rr-rail-head .rr-icon { width: 28px; height: 28px; border-radius: var(--rr-r-sm); }
+.rr-section { display: flex; align-items: center; gap: 6px; padding: 14px var(--rr-s4) var(--rr-s1); font-size: var(--rr-fs-xs); font-weight: 600; color: var(--rr-muted); }
+.rr-section-n { font-weight: 500; opacity: .8; }
+.rr-rooms { flex: 1; overflow-y: auto; padding: 2px var(--rr-s2) 10px; display: flex; flex-direction: column; gap: 1px; scrollbar-width: thin; }
+
+/* one room row */
+.rr-room { display: flex; align-items: center; gap: var(--rr-s2); width: 100%; min-height: 28px; padding: 3px var(--rr-s2) 3px 10px; border: 0;
+  border-radius: var(--rr-r-sm); background: none; color: var(--rr-room-ink); text-align: left; cursor: pointer; font-size: var(--rr-fs);
+  font-weight: 400; line-height: 22px; transition: background-color var(--rr-fast), color var(--rr-fast); }
+.rr-room:hover { background: var(--rr-hover); color: var(--rr-text); }
+.rr-room:active { background: var(--rr-press); }
+.rr-room-icon { display: grid; place-items: center; width: 16px; flex-shrink: 0; color: var(--rr-muted); }
+.rr-room-name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* the room code, only when two rows share a name: the name keeps its width, the code is cut first */
+.rr-room-code { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-family: var(--rr-mono); font-size: var(--rr-fs-xs); font-weight: 400; color: var(--rr-muted); letter-spacing: .02em; }
+.rr-room:not(:has(.rr-room-code)) .rr-room-name { flex: 1 1 auto; }
+
+/* unread: bright and bold, with a quiet count on the right */
+.rr-room.is-unread { color: var(--rr-text-strong); font-weight: 600; }
+.rr-room.is-unread .rr-room-icon { color: var(--rr-text-strong); }
+.rr-badge { min-width: 18px; height: 18px; padding: 0 5px; margin-left: auto; display: inline-grid; place-items: center; border-radius: 9px; flex-shrink: 0;
+  background: var(--rr-press); color: var(--rr-text-strong); font-size: var(--rr-fs-2xs); font-weight: 700;
+  line-height: 1; font-variant-numeric: tabular-nums; }
+/* R3: an ordinary unread count is neutral. Red is for Needs you only; the rooms list has no
+   per-room Needs you or "mentions me" count yet (backend gap in UI-POLISH.md), so no row is red.
+   shortcut: neutral for every row; add a red variant once the room carries that count. */
+
+/* the open room: the one solid colour in the rail (S3); its code hides, the header names it */
+.rr-room[aria-current="true"] { background: var(--rr-accent); color: var(--rr-on-accent); font-weight: 600; }
+.rr-room[aria-current="true"] .rr-room-icon { color: inherit; opacity: .85; }
+.rr-room[aria-current="true"] .rr-room-code { display: none; }
+
+/* no rooms yet */
+.rr-rail-empty { display: flex; flex-direction: column; align-items: flex-start; gap: var(--rr-s1); margin: var(--rr-s2) var(--rr-s1); padding: var(--rr-s3);
+  border: 1px dashed var(--rr-line-strong); border-radius: var(--rr-r); color: var(--rr-muted); font-size: var(--rr-fs-sm); line-height: 1.4; }
+.rr-rail-empty b { color: var(--rr-text-strong); font-size: var(--rr-fs); font-weight: 600; }
+.rr-rail-empty-icon { display: grid; place-items: center; width: 30px; height: 30px; margin-bottom: 2px; border-radius: var(--rr-r);
+  background: var(--rr-accent-soft); color: var(--rr-accent); }
+.rr-rail-empty-acts { display: flex; align-items: center; gap: 6px; margin-top: 2px; }
+.rr-link { padding: 0; border: 0; background: none; color: var(--rr-accent); font-size: var(--rr-fs-sm); font-weight: 600; cursor: pointer; }
+.rr-link:hover { text-decoration: underline; }
+
+.rr-rail-foot { padding: 10px var(--rr-s4); border-top: 1px solid var(--rr-line); display: flex; align-items: center; gap: 3px; }
+.rr.is-narrow .rr-rail-foot { display: none; }
+
+/* New room / Join room: a centred dialog over the page (D1); inside the drawer, over the drawer */
+.rr-dialog-wrap { position: absolute; inset: 0; z-index: 35; display: grid; place-items: start center; padding: 12vh var(--rr-s3) var(--rr-s3);
+  background: var(--rr-scrim); animation: rr-fade var(--rr-mid); }
+.rr-form { width: min(440px, 100%); display: flex; flex-direction: column; gap: var(--rr-s3); padding: var(--rr-s5); border: 1px solid var(--rr-line);
+  border-radius: var(--rr-r-xl); background: var(--rr-raise); box-shadow: var(--rr-shadow-lg); animation: rr-pop .16s var(--rr-ease); }
+.rr-form-head b { font-size: var(--rr-fs-title); font-weight: 700; color: var(--rr-text-strong); }
+.rr-form > button { justify-content: center; }
+.rr-form-hint { color: var(--rr-muted); font-size: var(--rr-fs-sm); margin-top: -8px; }
+.rr-field { display: flex; flex-direction: column; gap: var(--rr-s1); font-size: var(--rr-fs-xs); font-weight: 600; color: var(--rr-muted); }
+.rr-field i { font-style: normal; font-weight: 400; }
+.rr-field.is-bad input { border-color: var(--rr-danger); }
+.rr-form-acts { display: flex; justify-content: flex-end; gap: var(--rr-s2); margin-top: var(--rr-s1); }
+.rr-select { padding: 7px var(--rr-s2); border: 1px solid var(--rr-line); border-radius: var(--rr-r-sm); background: var(--rr-bg); color: var(--rr-text); font-size: var(--rr-fs-sm); }
+
+/* drawer (narrow) */
+.rr-rail.is-drawer { position: absolute; z-index: 30; top: 0; bottom: 0; left: 0; width: min(var(--rr-rail-w), 86%); box-shadow: var(--rr-shadow-lg);
+  animation: rr-drawer var(--rr-mid) var(--rr-ease); }
+.rr-scrim { position: absolute; inset: 0; z-index: 25; border: 0; padding: 0; background: var(--rr-scrim); animation: rr-fade var(--rr-mid); cursor: default; }
