@@ -25,8 +25,10 @@ with which of my Bots, and what I last read. Everything else is read from Kiro F
 
 from __future__ import annotations
 
+import logging
 import re
 import secrets
+import threading
 import time
 from datetime import datetime, timezone
 from pathlib import Path
@@ -139,6 +141,60 @@ def read_doc(g: dict, max_age: float = 10.0) -> dict:
     head = parse_doc(transport.of(g).read_text(g))
     _doc_cache[g["doc"]] = (time.monotonic(), head)
     return head
+
+
+#: What the room list shows without asking Kiro Files or Slack: per room document, who the
+#: room is shared with and its rules, as the last full view or background read found them.
+_facts: dict[str, tuple[float, dict]] = {}
+_refreshing: set[str] = set()
+_refresh_lock = threading.Lock()
+FACTS_MAX_AGE = 30.0
+SHARE_MAX_AGE = 5.0
+_log = logging.getLogger("kirocrew.app.team-mode")
+
+
+def _read_facts(g: dict, need_share: bool) -> dict:
+    """Who the room is shared with (only asked while *need_share*) and its rules, read from
+    the transport and kept in :data:`_facts`."""
+    shared = transport.of(g).shared_with(g) if need_share else None
+    try:
+        rules = read_doc(g)["rules"]
+    except kf.KfError:
+        rules = ""
+    f = {"shared": shared, "rules": rules}
+    _facts[g["doc"]] = (time.monotonic(), f)
+    return f
+
+
+def _refresh_later(root: Path, g: dict, need_share: bool) -> None:
+    """On a thread of its own, one at a time per room: read the room into my log
+    (:func:`sync`, a backstop for a source that is down) and :func:`_read_facts`."""
+    with _refresh_lock:
+        if g["doc"] in _refreshing:
+            return
+        _refreshing.add(g["doc"])
+
+    def go():
+        try:
+            sync(root, g["code"])
+            _read_facts(g, need_share)
+        except Exception as exc:  # a background read never fails a page; the next list tries again
+            _log.info("team-mode: refreshing room %s: %s", g.get("code"), exc)
+        finally:
+            with _refresh_lock:
+                _refreshing.discard(g["doc"])
+    threading.Thread(target=go, name=f"team-mode-facts-{g.get('code')}", daemon=True).start()
+
+
+def _cached_facts(root: Path, g: dict, need_share: bool) -> dict | None:
+    """The kept facts of room *g* (``None`` before the first read), with a background read
+    started when they are missing or older than :data:`FACTS_MAX_AGE`. Never calls the
+    transport on this thread."""
+    hit = _facts.get(g["doc"])
+    # a room waiting for its share is read more often: the person's share should show soon
+    if hit is None or time.monotonic() - hit[0] > (SHARE_MAX_AGE if need_share else FACTS_MAX_AGE):
+        _refresh_later(root, g, need_share)
+    return hit[1] if hit else None
 
 
 def raw_comments(g: dict, max_age: float = 1.5) -> list[dict]:
@@ -374,8 +430,10 @@ def new(root: Path, friend: object, title: object = "", bot: str | None = None,
         raise RoomError("self_friend", "make the room for someone else")
     code = make_code()
     title = " ".join(str(title or f"{me} + {friend}").split())[:60]
+    text = doc_text(code, me, friend, title, room_rules.DEFAULT)
     try:
-        place = tx.create(code, title, me, friend, doc_text(code, me, friend, title, room_rules.DEFAULT))
+        # one step after another: the document goes into the folder made just before it
+        place = tx.create(code, title, me, friend, text)
     except kf.KfError as exc:
         raise RoomError(exc.code, exc.detail) from exc
     ledger.append(root, FILE, "croom/opened", "owner",
@@ -383,7 +441,12 @@ def new(root: Path, friend: object, title: object = "", bot: str | None = None,
                    **({"folder_id": place["folder_id"]} if place.get("folder_id") else {}),
                    "title": title, "host": True, "host_alias": me, "friend": friend, "bots": [bot] if bot else []})
     g = get(root, code)
-    return {**view(root, code), "next": share_step(g), "subscribe": subscribe_hint(code)}
+    # a room made this moment: nobody is let in yet, it has no message, and its rules are the
+    # ones just written; nothing needs reading back
+    head = parse_doc(text)
+    _doc_cache[g["doc"]] = (time.monotonic(), head)
+    _facts[g["doc"]] = (time.monotonic(), {"shared": [], "rules": head["rules"]})
+    return {**view(root, code, [], local=True), "next": share_step(g), "subscribe": subscribe_hint(code)}
 
 
 def subscribe_hint(code: str) -> str:
@@ -546,29 +609,32 @@ def page(root: Path, code: object, *, before: int | None = None, after: int | No
             "older": p["older"], "newer": p["newer"], "more_newer": p["more_newer"]}
 
 
-def view(root: Path, code: object, msgs: list[dict] | None = None) -> dict:
-    """The page's Room."""
+def view(root: Path, code: object, msgs: list[dict] | None = None, *, local: bool = False) -> dict:
+    """The page's Room. With *local* (the room list) it is built from my own state only: my
+    log as the room's source keeps it (``source.py``), and the share list and rules as last
+    read (:func:`_cached_facts`), so no call to Kiro Files or Slack waits on it."""
     from . import rstore
     g = get(root, code)
     me = g["friend"] if not g["host"] else g["host_alias"]
     if msgs is None:
         try:
-            _g, msgs = messages(root, g["code"])
+            _g, msgs = messages(root, g["code"], sync_first=not local)
         except RoomError:
             msgs = []
     d = rstore.derived(root, g["code"])
     mem = members(g, msgs, me, d)
     friend_here = g["friend"].lower() in {o.lower() for o in d.owners} if g["host"] else True
-    if g["host"] and not friend_here:
-        got = transport.of(g).shared_with(g)
+    need_share = g["host"] and not friend_here
+    facts = _cached_facts(root, g, need_share) if local else _read_facts(g, need_share)
+    if need_share:
+        # shortcut: before the first background read (a fresh gateway) the share list is not
+        # known, and the room shows its share step; the next list, a few seconds on, has it
+        got = facts["shared"] if facts else []
         shared = [a.lower() for a in got] if got is not None else [g["friend"].lower()]
         state = "waiting_friend" if g["friend"].lower() in shared else "waiting_share"
     else:
         state = "live"
-    try:
-        rules = read_doc(g)["rules"]
-    except kf.KfError:
-        rules = ""
+    rules = facts["rules"] if facts else ""
     b = limits.room_budget(root, g["code"])
     seen = g["seen"] * 1000
     return {"code": g["code"], "title": g["title"], "host": g["host"], "friend": g["friend"],
@@ -583,6 +649,35 @@ def view(root: Path, code: object, msgs: list[dict] | None = None) -> dict:
             "rules": {"text": rules, "editable": g["host"], "max": room_rules.MAX_CHARS},
             "stopped_by": d.stopped_by,
             "wake_filter": {"on": False, "ready": False}}
+
+
+def room_list(root: Path, data_dir: Path) -> dict:
+    """``GET /rooms`` (API.md), from my own state only: each room's :func:`view` with
+    *local*. The rooms' sources keep the logs fresh; nothing here calls Kiro Files or Slack."""
+    from . import slack_socket, transport_slack
+    out, me = [], kf.whoami_cached()
+    for code, g in rooms(root).items():
+        me = me or (g["host_alias"] if g["host"] else g["friend"])
+        try:
+            out.append(view(root, code, local=True))
+        except RoomError:
+            continue
+    out.sort(key=lambda r: r["last_ts"], reverse=True)
+    if not kf.whoami_cached():  # the sign-in is read once, off this request
+        with _refresh_lock:
+            start = "whoami" not in _refreshing
+            _refreshing.add("whoami")
+        if start:
+            def who():
+                try:
+                    kf.whoami()
+                finally:
+                    with _refresh_lock:
+                        _refreshing.discard("whoami")
+            threading.Thread(target=who, name="team-mode-whoami", daemon=True).start()
+    # whether New room can offer Slack (a bot token is set) and whether it is pushed
+    slack = {"ready": transport_slack.ready(data_dir), "push": slack_socket.ready(data_dir)}
+    return {"me": me, "stopped": limits.stopped(root), "rooms": out, "slack": slack}
 
 
 def kf_web() -> str:
