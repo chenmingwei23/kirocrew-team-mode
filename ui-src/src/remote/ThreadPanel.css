@@ -1,0 +1,12 @@
+/* ThreadPanel: the right column (covers the room on narrow screens). */
+.rr-thread { --rr-pad: var(--rr-s4); width: var(--rr-thread-w); flex-shrink: 0; display: flex; flex-direction: column; border-left: 1px solid var(--rr-line);
+  background: var(--rr-bg); animation: rr-slide var(--rr-mid) var(--rr-ease); }
+.rr-thread.is-overlay { position: absolute; inset: 0; z-index: 20; width: auto; border-left: 0; }
+.rr-thread-head { display: flex; align-items: center; height: var(--rr-head-h); flex-shrink: 0; padding: 0 10px 0 var(--rr-s4); border-bottom: 1px solid var(--rr-line); }
+.rr-thread-title { display: flex; align-items: baseline; gap: var(--rr-s2); min-width: 0; }
+.rr-thread-title b { font-size: var(--rr-fs-title); color: var(--rr-text-strong); }
+.rr-thread-title .rr-muted { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rr-thread-root { max-height: 40%; overflow-y: auto; padding-top: var(--rr-s2); flex-shrink: 0; }
+.rr-thread-root .rr-tools { top: var(--rr-s1); }
+.rr-sep { display: flex; align-items: center; gap: 10px; margin: 6px var(--rr-pad) 2px; color: var(--rr-muted); font-size: var(--rr-fs-xs); font-weight: 600; }
+.rr-sep::after { content: ""; flex: 1; border-top: 1px solid var(--rr-line); }

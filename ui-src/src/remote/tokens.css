@@ -1,0 +1,99 @@
+/* Team Mode room page: the one place for colour, space, type size, radius, shadow and motion.
+   Every component file reads these --rr-* variables and nothing else for its look.
+   Colours start from the host theme's own tokens (--bg, --text, --accent ...), so any host
+   palette works; the two sets below tune what must differ between a dark and a light page.
+   The host marks the theme on <html data-theme="...-dark|...-light">. Dark is the default. */
+.rr {
+  /* type */
+  --rr-font: var(--font-body, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif);
+  --rr-mono: var(--mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  --rr-fs-title: 17px;
+  --rr-fs: 15px;
+  --rr-fs-sm: 13px;
+  --rr-fs-xs: 12px;
+  --rr-fs-2xs: 11px;
+  --rr-lh: 1.46;
+
+  /* space */
+  --rr-s1: 4px;
+  --rr-s2: 8px;
+  --rr-s3: 12px;
+  --rr-s4: 16px;
+  --rr-s5: 20px;
+  --rr-pad: var(--rr-s5);      /* left/right padding of a message row */
+  --rr-gutter: 36px;           /* avatar column */
+  --rr-gap: 10px;              /* avatar to text */
+  --rr-head-h: 52px;           /* header height, rail and thread match it */
+  --rr-rail-w: 260px;
+  --rr-thread-w: 400px;
+
+  /* radius */
+  --rr-r-sm: 6px;
+  --rr-r: 8px;
+  --rr-r-lg: 10px;
+  --rr-r-xl: 14px;
+  --rr-r-pill: 999px;
+
+  /* colour: surfaces and lines */
+  --rr-bg: var(--bg);
+  --rr-raise: var(--bg-elevated, var(--bg));
+  --rr-text: var(--text);
+  --rr-text-strong: var(--text-strong, var(--text));
+  --rr-muted: var(--muted);
+  --rr-line: var(--border);
+  --rr-line-strong: var(--border-strong, var(--border));
+  --rr-accent: var(--accent);
+  --rr-on-accent: var(--accent-fg, #fff);
+  --rr-accent-soft: var(--accent-subtle, color-mix(in srgb, var(--accent) 14%, transparent));
+  --rr-danger: var(--danger, #e5484d);
+  --rr-danger-text: var(--danger-text, var(--rr-danger));
+  --rr-ok: var(--ok, #2f9e6b);
+  --rr-ok-text: var(--ok-text, var(--rr-ok));
+
+  /* motion */
+  --rr-ease: cubic-bezier(.2, .8, .2, 1);
+  --rr-fast: .12s;
+  --rr-mid: .2s;
+
+  /* dark set (default) */
+  color-scheme: dark;
+  --rr-rail: color-mix(in srgb, var(--bg) 94%, var(--text) 6%);
+  --rr-hover: color-mix(in srgb, var(--text) 4.5%, transparent);
+  --rr-press: color-mix(in srgb, var(--text) 8%, transparent);
+  --rr-warn: var(--warn, #e0ae2e);
+  --rr-warn-text: var(--warn-text, var(--rr-warn));
+  --rr-warn-soft: color-mix(in srgb, var(--rr-warn) 13%, transparent);
+  --rr-danger-soft: color-mix(in srgb, var(--rr-danger) 13%, transparent);
+  --rr-ok-soft: color-mix(in srgb, var(--rr-ok) 15%, transparent);
+  --rr-av-l1: 58%;             /* avatar gradient lightness, top */
+  --rr-av-l2: 44%;             /* and bottom */
+  --rr-bot-ink: 66%;           /* a Bot avatar's glyph lightness */
+  --rr-shadow: 0 1px 2px rgb(0 0 0 / .25), 0 4px 14px rgb(0 0 0 / .25);
+  --rr-shadow-lg: 0 10px 32px rgb(0 0 0 / .45), 0 1px 3px rgb(0 0 0 / .3);
+  --rr-scrim: rgb(0 0 0 / .5);
+  --rr-ring: 0 0 0 2px var(--rr-bg), 0 0 0 4px color-mix(in srgb, var(--rr-accent) 75%, transparent);
+}
+
+/* light set */
+:root[data-theme$="light"] .rr {
+  color-scheme: light;
+  --rr-rail: color-mix(in srgb, var(--bg) 96%, var(--text) 4%);
+  --rr-hover: color-mix(in srgb, var(--text) 3.5%, transparent);
+  --rr-press: color-mix(in srgb, var(--text) 7%, transparent);
+  --rr-warn: var(--warn, #b7791f);
+  --rr-warn-soft: color-mix(in srgb, #f5c542 18%, transparent);
+  --rr-danger-soft: color-mix(in srgb, var(--rr-danger) 9%, transparent);
+  --rr-ok-soft: color-mix(in srgb, var(--rr-ok) 11%, transparent);
+  --rr-av-l1: 56%;
+  --rr-av-l2: 42%;
+  --rr-bot-ink: 40%;
+  --rr-shadow: 0 1px 2px rgb(16 24 40 / .06), 0 4px 14px rgb(16 24 40 / .08);
+  --rr-shadow-lg: 0 10px 32px rgb(16 24 40 / .16), 0 1px 3px rgb(16 24 40 / .1);
+  --rr-scrim: rgb(16 24 40 / .32);
+}
+
+/* narrow screens: tighter rows, smaller avatars */
+.rr.is-narrow {
+  --rr-pad: 14px;
+  --rr-gutter: 32px;
+}

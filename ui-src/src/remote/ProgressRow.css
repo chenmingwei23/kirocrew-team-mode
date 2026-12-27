@@ -1,0 +1,19 @@
+/* ProgressRow: one line of task chips under the box, Needs you first. */
+.rr-progress { display: flex; align-items: center; gap: 6px; padding: var(--rr-s2) var(--rr-pad); border-top: 1px solid var(--rr-line); overflow-x: auto;
+  scrollbar-width: none; flex-shrink: 0; }
+.rr-progress-label { font-size: var(--rr-fs-2xs); font-weight: 700; text-transform: uppercase; letter-spacing: .06em; color: var(--rr-muted); margin-right: var(--rr-s1); }
+.rr-chip { display: inline-flex; align-items: center; gap: 6px; max-width: 300px; flex-shrink: 0; height: 28px; padding: 0 11px 0 9px; border: 1px solid var(--rr-line);
+  border-radius: var(--rr-r-pill); background: var(--rr-raise); color: var(--rr-text); font-size: 12.5px; cursor: pointer;
+  transition: border-color var(--rr-fast), background-color var(--rr-fast); }
+.rr-chip:hover { border-color: var(--rr-line-strong); background: var(--rr-hover); }
+.rr-chip b { white-space: nowrap; font-weight: 700; }
+.rr-chip-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--rr-muted); }
+.rr-chip-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--rr-muted); flex-shrink: 0; }
+.rr-chip.is-you { border-color: color-mix(in srgb, var(--rr-danger) 55%, transparent); background: var(--rr-danger-soft); }
+.rr-chip.is-you b { color: var(--rr-danger-text); }
+.rr-chip.is-you .rr-chip-dot { background: var(--rr-danger); box-shadow: 0 0 0 3px color-mix(in srgb, var(--rr-danger) 22%, transparent); }
+.rr-chip.is-work b { color: var(--rr-accent); }
+.rr-chip.is-work .rr-chip-dot { background: var(--rr-accent); animation: rr-breathe 1.6s ease-in-out infinite; }
+.rr-chip.is-wait b { color: var(--rr-warn-text); }
+.rr-chip.is-wait .rr-chip-dot { background: var(--rr-warn); }
+.rr-chip.is-done b, .rr-chip.is-done svg { color: var(--rr-ok-text); }
