@@ -121,7 +121,8 @@ const roomHeaderCss = `/* RoomHeader: the room's name bar, its banners (stopped,
   background: none; color: var(--rr-muted); cursor: pointer; font-size: var(--rr-fs-sm); font-weight: 600; }
 .rr-heads:hover { background: var(--rr-hover); color: var(--rr-text); }
 .rr-heads-stack { display: inline-flex; }
-.rr-heads-stack > .rr-av-wrap + .rr-av-wrap { margin-left: -6px; }
+.rr-heads-stack > .rr-av-wrap + .rr-av-wrap { margin-left: -4px; }
+.rr-heads-stack .rr-av.is-person { font-size: 10px; }
 .rr-heads-stack .rr-av { box-shadow: 0 0 0 2px var(--rr-bg); }
 .rr-heads-n { font-variant-numeric: tabular-nums; }
 .rr.is-narrow .rr-heads-stack > .rr-av-wrap:nth-child(n + 3) { display: none; }
