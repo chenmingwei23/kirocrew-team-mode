@@ -33,6 +33,8 @@ def world(tmp_path, monkeypatch):
         monkeypatch.setenv("FAKE_KF_USER", u)
         croom._list_cache.clear()
         croom._doc_cache.clear()
+        croom._facts.clear()
+        kf._who.clear()
 
     def share(folder, user):  # what the owner runs once in a terminal
         env = {**__import__("os").environ, "FAKE_KF_USER": "alice"}

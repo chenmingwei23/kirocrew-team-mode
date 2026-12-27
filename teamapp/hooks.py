@@ -606,21 +606,8 @@ def _slug(v: object) -> str:
 
 @_croom("rooms.list")
 async def _r_list(request, ctx, root):
-    from . import croom, kf
-
-    def build():
-        out = []
-        for code in croom.rooms(root):
-            try:
-                out.append(croom.view(root, code))
-            except croom.RoomError:
-                continue
-        out.sort(key=lambda r: r["last_ts"], reverse=True)
-        from . import slack_socket, transport_slack
-        # whether New room can offer Slack (a bot token is set) and whether it is pushed
-        slack = {"ready": transport_slack.ready(Path(ctx.data_dir)), "push": slack_socket.ready(Path(ctx.data_dir))}
-        return {"me": kf.whoami(), "stopped": limits.stopped(root), "rooms": out, "slack": slack}
-    return await asyncio.to_thread(build)
+    from . import croom
+    return await asyncio.to_thread(croom.room_list, root, Path(ctx.data_dir))
 
 
 @_croom("rooms.new")

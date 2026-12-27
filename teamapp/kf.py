@@ -14,6 +14,7 @@ from __future__ import annotations
 import json
 import os
 import subprocess
+import time
 from pathlib import Path
 from typing import Any
 
@@ -94,12 +95,29 @@ def json_lines(text: str) -> list[dict]:
     return out
 
 
-def whoami() -> str:
+#: The sign-in, kept a few minutes: each ``kiro-files`` call costs about a second.
+WHOAMI_MAX_AGE = 300.0
+_who: dict[str, tuple[float, str]] = {}
+
+
+def whoami(max_age: float = WHOAMI_MAX_AGE) -> str:
+    hit = _who.get("me")
+    if hit and time.monotonic() - hit[0] < max_age:
+        return hit[1]
     try:
         d = json.loads(ok(["whoami", "--json"], timeout=20))
-        return str(d.get("displayName") or "").strip()
+        me = str(d.get("displayName") or "").strip()
     except (KfError, ValueError):
         return ""
+    if me:  # a failed or empty answer is asked again next time
+        _who["me"] = (time.monotonic(), me)
+    return me
+
+
+def whoami_cached() -> str:
+    """The last sign-in :func:`whoami` read, without calling Kiro Files ("" when none yet)."""
+    hit = _who.get("me")
+    return hit[1] if hit else ""
 
 
 def ls(path: str) -> list[dict]:
@@ -111,9 +129,15 @@ def mkdir(path: str) -> None:
 
 
 def write_new(path: str, text: str) -> str:
-    """A new document at *path*; its ``art_`` id."""
-    out = ok(["tee", path], stdin=text)
-    del out
+    """A new document at *path*; its ``art_`` id, which ``tee`` names on stderr (its link);
+    ``stat`` only when it does not."""
+    p = run(["tee", path], stdin=text)
+    if p.returncode != 0:
+        _refuse(p)
+    for word in (p.stderr or "").split():
+        aid = word.rstrip(".,").rsplit("/", 1)[-1]
+        if aid.startswith("art_") and len(aid) > 4:
+            return aid
     st = ok(["stat", path], timeout=30)
     for line in st.splitlines():
         if line.strip().startswith("Id:"):

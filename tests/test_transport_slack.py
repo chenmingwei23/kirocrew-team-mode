@@ -163,6 +163,7 @@ def slack(tmp_path, monkeypatch):
         monkeypatch.setitem(transport._ONE, "slack", tx)
         croom._list_cache.clear()
         croom._doc_cache.clear()
+        croom._facts.clear()
         return d / "ledger"
 
     fake.crew, fake.as_crew, fake.txs = crew, as_crew, {}
