@@ -44,6 +44,8 @@
   --rr-text: var(--text);
   --rr-text-strong: var(--text-strong, var(--text));
   --rr-muted: var(--muted);
+  /* quiet text that must still read at 4.5:1 on the rail (a room with nothing new) */
+  --rr-muted-strong: color-mix(in srgb, var(--rr-muted) 70%, var(--rr-text));
   --rr-line: var(--border);
   --rr-line-strong: var(--border-strong, var(--border));
   --rr-accent: var(--accent);
