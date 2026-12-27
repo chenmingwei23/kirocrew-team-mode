@@ -1,10 +1,332 @@
 import { jsxs, jsx, Fragment } from "react/jsx-runtime";
-import { useState, useCallback, useEffect, useRef, useMemo, useLayoutEffect } from "react";
+import { useState, useCallback, useEffect, useMemo, useRef, useLayoutEffect } from "react";
 import { useAppApi } from "@kirocrew/app-sdk";
 import { Btn, Input } from "@kirocrew/app-sdk/ui";
-import { Plus, LogIn, ChevronDown, Check, Copy, X, Square, ExternalLink, ArrowDown, MessageSquare, ArrowUp, CircleCheck, Bot, User, Globe } from "lucide-react";
+import { X, Plus, LogIn, MessageSquare, Hash, PanelLeft, ChevronDown, Check, Copy, Settings as Settings$1, Square, ExternalLink, ArrowDown, AtSign, SendHorizontal, CircleCheck, Bot, Globe, FileText } from "lucide-react";
 import { u as useBots } from "./useBots.mjs";
-const css = '/* Team Mode one-screen room page. System font; every colour reads a host theme token, so\n   light and dark both work. Classes are prefixed rr- so nothing leaks into the host. */\n.rr { display: flex; flex-direction: column; flex: 1; height: 100%; min-height: 0; position: relative;\n  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; font-size: 14px; color: var(--text); background: var(--bg); }\n.rr * { box-sizing: border-box; }\n.rr button, .rr textarea, .rr select, .rr input { font-family: inherit; }\n.rr-grid { flex: 1; min-height: 0; display: flex; }\n.rr-spacer { flex: 1; }\n.rr-row { display: flex; align-items: center; gap: 8px; }\n.rr-muted { color: var(--muted); font-size: 12px; }\n.rr-empty { margin: auto; color: var(--muted); padding: 24px; }\n.rr-err { color: var(--danger-text, var(--danger)); font-size: 12.5px; }\n.rr-x { display: grid; place-items: center; width: 24px; height: 24px; border: 0; border-radius: var(--radius-sm); background: none; color: var(--muted); cursor: pointer; }\n.rr-x:hover { background: var(--bg-hover); color: var(--text); }\n\n/* left */\n.rr-rail { width: 240px; flex-shrink: 0; display: flex; flex-direction: column; border-right: 1px solid var(--border); }\n.rr-rooms { flex: 1; overflow-y: auto; padding: 10px 8px; display: flex; flex-direction: column; gap: 2px; }\n.rr-room { display: flex; align-items: center; gap: 8px; width: 100%; padding: 8px 10px; border: 0; border-radius: var(--radius-md);\n  background: none; color: var(--text); text-align: left; cursor: pointer; font-size: 14px; }\n.rr-room:hover { background: var(--bg-hover); }\n.rr-room[aria-current="true"] { background: var(--accent-subtle); color: var(--text-strong); font-weight: 600; }\n.rr-room-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }\n.rr-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); flex-shrink: 0; }\n.rr-rail-acts { padding: 10px; border-top: 1px solid var(--border); display: flex; flex-direction: column; gap: 6px; }\n.rr-rail-acts > button { justify-content: center; }\n.rr-form { display: flex; flex-direction: column; gap: 8px; padding: 10px; margin-bottom: 4px; border: 1px solid var(--border);\n  border-radius: var(--radius-md); background: var(--bg-elevated); }\n.rr-form > button { justify-content: center; }\n.rr-select { padding: 7px 8px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--bg); color: var(--text); font-size: 13px; }\n\n/* middle */\n.rr-main { flex: 1; min-width: 0; display: flex; flex-direction: column; position: relative; }\n.rr-head { display: flex; align-items: center; gap: 10px; padding: 8px 14px; min-height: 50px; border-bottom: 1px solid var(--border); }\n.rr-title { display: inline-flex; align-items: center; gap: 4px; padding: 4px 8px; border: 1px solid transparent; border-radius: var(--radius-sm);\n  background: none; color: var(--text-strong); font-size: 15px; font-weight: 600; cursor: pointer; }\n.rr-title:hover, .rr-title[aria-expanded="true"] { border-color: var(--border); background: var(--bg-hover); }\n.rr-heads { display: inline-flex; gap: 4px; }\n.rr-code { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border: 1px solid var(--border); border-radius: var(--radius-md);\n  background: var(--bg-elevated); color: var(--muted); font-size: 12px; cursor: pointer; }\n.rr-code:hover { border-color: var(--border-strong); color: var(--text); }\n.rr-code b { color: var(--text-strong); font-family: ui-monospace, monospace; letter-spacing: .06em; }\n\n.rr-av-wrap { position: relative; display: inline-flex; flex-shrink: 0; align-self: flex-start; height: 28px; }\n.rr-av { width: 28px; height: 28px; display: grid; place-items: center; border: 1px solid var(--border); color: var(--muted); background: var(--bg-elevated); }\n.rr-av.is-person { border-radius: 50%; }\n.rr-av.is-bot { border-radius: var(--radius-sm); color: var(--accent); }\n.rr-theirs { position: absolute; right: -4px; bottom: -4px; width: 14px; height: 14px; border-radius: 50%; display: grid; place-items: center;\n  background: var(--warn); color: var(--bg); box-shadow: 0 0 0 2px var(--bg); }\n\n.rr-banner { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; padding: 8px 14px; font-size: 13px; border-bottom: 1px solid var(--border);\n  background: var(--danger-subtle); color: var(--danger-text, var(--danger)); }\n.rr-banner.is-warn { background: var(--warn-subtle); color: var(--text); }\n.rr-banner.is-quiet { background: var(--bg-elevated); color: var(--muted); }\n.rr-link { display: inline-flex; align-items: center; gap: 4px; color: var(--accent); }\n.rr-cmd { font-family: ui-monospace, monospace; font-size: 12px; user-select: all; color: var(--text); }\n\n.rr-scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 10px 0; }\n.rr-msg { display: flex; gap: 10px; padding: 6px 16px; }\n.rr-msg:hover, .rr-msg.is-active { background: var(--bg-hover); }\n.rr-msg-body { min-width: 0; flex: 1; }\n.rr-msg-head { display: flex; align-items: baseline; gap: 6px; color: var(--text-strong); }\n.rr-tag { font-size: 10.5px; font-weight: 600; padding: 0 5px; border-radius: 4px; background: var(--accent-subtle); color: var(--accent); }\n.rr-text { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.45; margin-top: 2px; }\n.rr-at { color: var(--accent); font-weight: 600; }\n.rr-file { display: inline-flex; align-items: center; gap: 4px; margin: 6px 6px 0 0; padding: 3px 8px; border: 1px solid var(--border);\n  border-radius: var(--radius-sm); font-size: 12.5px; color: var(--text); text-decoration: none; background: var(--bg-elevated); }\n.rr-replies { display: inline-flex; align-items: center; gap: 4px; margin-top: 4px; padding: 0; border: 0; background: none;\n  color: var(--accent); font-size: 12px; cursor: pointer; }\n.rr-replies.is-quiet { color: var(--muted); visibility: hidden; }\n.rr-msg:hover .rr-replies.is-quiet, .rr-replies.is-quiet:focus-visible { visibility: visible; }\n\n.rr-composer { padding: 8px 14px 10px; }\n.rr-box { display: flex; align-items: flex-end; gap: 8px; padding: 6px 6px 6px 12px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--bg-elevated); }\n.rr-box:focus-within { border-color: var(--accent); }\n.rr-box textarea { flex: 1; resize: none; border: 0; outline: none; background: none; color: var(--text); font-size: 14px; padding: 5px 0; max-height: 160px; }\n.rr-send { width: 30px; height: 30px; display: grid; place-items: center; border: 0; border-radius: var(--radius-sm); background: var(--accent); color: var(--accent-fg); cursor: pointer; }\n.rr-send:disabled { background: var(--bg-hover); color: var(--muted); cursor: default; }\n\n.rr-progress { display: flex; gap: 6px; padding: 8px 14px; border-top: 1px solid var(--border); overflow-x: auto; scrollbar-width: thin; }\n.rr-chip { display: inline-flex; align-items: center; gap: 6px; max-width: 280px; flex-shrink: 0; padding: 4px 10px; border: 1px solid var(--border);\n  border-radius: 999px; background: var(--bg-elevated); color: var(--text); font-size: 12.5px; cursor: pointer; }\n.rr-chip:hover { border-color: var(--border-strong); }\n.rr-chip b { white-space: nowrap; }\n.rr-chip-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }\n.rr-chip.is-you { border-color: var(--danger); background: var(--danger-subtle); }\n.rr-chip.is-you b { color: var(--danger-text, var(--danger)); }\n.rr-chip.is-work b { color: var(--accent); }\n.rr-chip.is-wait b { color: var(--warn-text, var(--warn)); }\n.rr-chip.is-done b { color: var(--ok-text, var(--ok)); }\n\n/* right */\n.rr-thread { width: 360px; flex-shrink: 0; display: flex; flex-direction: column; border-left: 1px solid var(--border); background: var(--bg); }\n.rr-thread-head { padding: 10px 14px; min-height: 50px; border-bottom: 1px solid var(--border); }\n.rr-sep { margin: 6px 16px; padding-top: 6px; border-top: 1px solid var(--border); color: var(--muted); font-size: 12px; }\n\n/* settings */\n.rr-menu { position: absolute; top: 46px; left: 12px; z-index: 5; width: 360px; display: flex; flex-direction: column; gap: 10px; padding: 14px;\n  border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--bg-elevated); box-shadow: var(--shadow-lg); }\n.rr-label { font-weight: 600; font-size: 13px; }\n.rr-rules { width: 100%; resize: vertical; padding: 8px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg); color: var(--text); font-size: 13px; }\n.rr-off { color: var(--muted); font-size: 13px; }\n.rr-soon { font-size: 11px; padding: 1px 6px; border-radius: 999px; background: var(--bg-hover); color: var(--muted); }\n\n.rr-toast { position: absolute; bottom: 12px; left: 50%; transform: translateX(-50%); padding: 8px 14px; border-radius: var(--radius-md);\n  background: var(--danger-subtle); color: var(--danger-text, var(--danger)); font-size: 13px; }\n.rr-chip.is-done svg { color: var(--ok-text, var(--ok)); }\n\n/* paged lists (round 2): only a window of pages is in the DOM */\n.rr-scroll-wrap { flex: 1; min-height: 0; position: relative; display: flex; flex-direction: column; }\n.rr-more { padding: 8px 16px; color: var(--muted); font-size: 12px; text-align: center; }\n.rr-jump { position: absolute; right: 16px; bottom: 10px; display: inline-flex; align-items: center; gap: 4px; padding: 5px 12px;\n  border: 1px solid var(--border); border-radius: 999px; background: var(--bg-elevated); color: var(--accent); font-size: 12.5px;\n  cursor: pointer; box-shadow: var(--shadow-sm); }\n.rr-thread-root { max-height: 40%; overflow-y: auto; padding-top: 8px; }\n.rr-msg-head .rr-replies.is-quiet { margin: 0 0 0 auto; }\n';
+const css = `/* Team Mode one-screen room page. Every colour reads a host theme token through the --rr-*
+   layer below, so light and dark both work and one place sets the look. Classes are prefixed
+   rr- so nothing leaks into the host. */
+.rr {
+  /* type */
+  --rr-font: var(--font-body, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif);
+  --rr-mono: var(--mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  --rr-fs: 15px; --rr-fs-sm: 13px; --rr-fs-xs: 12px; --rr-lh: 1.46;
+  /* space */
+  --rr-pad: 20px; --rr-gutter: 36px; --rr-gap: 10px;
+  /* colour */
+  --rr-bg: var(--bg);
+  --rr-rail: color-mix(in srgb, var(--bg) 94%, var(--text) 6%);
+  --rr-raise: var(--bg-elevated, var(--bg));
+  --rr-line: var(--border);
+  --rr-line-strong: var(--border-strong, var(--border));
+  --rr-hover: color-mix(in srgb, var(--text) 4.5%, transparent);
+  --rr-press: color-mix(in srgb, var(--text) 8%, transparent);
+  --rr-accent: var(--accent);
+  --rr-accent-soft: var(--accent-subtle, color-mix(in srgb, var(--accent) 14%, transparent));
+  --rr-warn: var(--warn, #d9a21b);
+  --rr-warn-soft: color-mix(in srgb, var(--rr-warn) 13%, transparent);
+  --rr-danger: var(--danger, #e5484d);
+  --rr-ok: var(--ok, #2f9e6b);
+  --rr-ring: 0 0 0 2px var(--rr-bg), 0 0 0 4px color-mix(in srgb, var(--accent) 70%, transparent);
+  --rr-shadow: 0 1px 2px rgb(0 0 0 / .08), 0 4px 14px rgb(0 0 0 / .10);
+  --rr-shadow-lg: 0 8px 28px rgb(0 0 0 / .22), 0 1px 3px rgb(0 0 0 / .12);
+  --rr-ease: cubic-bezier(.2, .8, .2, 1);
+
+  display: flex; flex-direction: column; flex: 1; height: 100%; min-height: 0; position: relative; overflow: hidden;
+  font-family: var(--rr-font); font-size: var(--rr-fs); line-height: var(--rr-lh); color: var(--text); background: var(--rr-bg);
+  -webkit-font-smoothing: antialiased;
+}
+.rr * { box-sizing: border-box; }
+.rr button, .rr textarea, .rr select, .rr input { font-family: inherit; }
+.rr :focus-visible { outline: none; box-shadow: var(--rr-ring); }
+.rr kbd { font-family: var(--rr-font); font-size: 11px; padding: 0 4px; border: 1px solid var(--rr-line); border-bottom-width: 2px;
+  border-radius: 4px; background: var(--rr-raise); color: var(--muted); }
+.rr code { font-family: var(--rr-mono); font-size: .88em; padding: 1px 5px; border-radius: 4px; background: var(--rr-press); }
+.rr-grid { flex: 1; min-height: 0; display: flex; position: relative; }
+.rr-spacer { flex: 1; }
+.rr-row { display: flex; align-items: center; gap: 8px; }
+.rr-muted { color: var(--muted); font-size: var(--rr-fs-xs); font-weight: 400; }
+.rr-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.rr-empty { margin: auto; color: var(--muted); padding: 24px; text-align: center; }
+.rr-err { color: var(--danger-text, var(--rr-danger)); font-size: var(--rr-fs-sm); }
+.rr-ok { color: var(--ok-text, var(--rr-ok)); }
+
+.rr-icon { display: inline-grid; place-items: center; flex-shrink: 0; width: 30px; height: 30px; padding: 0; border: 0; border-radius: 7px;
+  background: none; color: var(--muted); cursor: pointer; transition: background-color .12s, color .12s; }
+.rr-icon.is-sm { width: 26px; height: 26px; border-radius: 6px; }
+.rr-icon:hover:not(:disabled), .rr-icon[aria-expanded="true"] { background: var(--rr-press); color: var(--text-strong); }
+.rr-icon:disabled { opacity: .45; cursor: default; }
+
+/* ── states: loading, error, none ───────────────────────────────────────────── */
+.rr-state { margin: auto; display: flex; flex-direction: column; align-items: center; gap: 8px; max-width: 340px; padding: 32px; text-align: center; }
+.rr-state b { font-size: 17px; color: var(--text-strong); }
+.rr-state-icon { width: 52px; height: 52px; display: grid; place-items: center; border-radius: 14px; margin-bottom: 4px;
+  background: var(--rr-accent-soft); color: var(--rr-accent); }
+.rr-state-icon.is-danger { background: color-mix(in srgb, var(--rr-danger) 14%, transparent); color: var(--rr-danger); }
+.rr-skel { display: block; height: 12px; border-radius: 6px; background: var(--rr-press); position: relative; overflow: hidden; }
+.rr-skel::after { content: ""; position: absolute; inset: 0; transform: translateX(-100%);
+  background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--text) 6%, transparent), transparent); animation: rr-shimmer 1.4s infinite; }
+.rr-skel-room { height: 14px; margin: 9px 12px; }
+.rr-skel-list { padding: 18px var(--rr-pad); display: flex; flex-direction: column; gap: 22px; }
+.rr-skel-row { display: flex; gap: var(--rr-gap); }
+.rr-skel-av { width: 36px; height: 36px; border-radius: 9px; flex-shrink: 0; }
+.rr-skel-lines { flex: 1; display: flex; flex-direction: column; gap: 9px; padding-top: 3px; }
+@keyframes rr-shimmer { to { transform: translateX(100%); } }
+
+/* ── left: the room list ────────────────────────────────────────────────────── */
+.rr-rail { width: 260px; flex-shrink: 0; display: flex; flex-direction: column; background: var(--rr-rail); border-right: 1px solid var(--rr-line); }
+.rr-rail-head { display: flex; align-items: center; gap: 2px; height: 52px; padding: 0 10px 0 16px; border-bottom: 1px solid var(--rr-line); }
+.rr-rail-head b { font-size: 16px; color: var(--text-strong); letter-spacing: -.01em; }
+.rr-rail-form { padding: 10px 10px 0; }
+.rr-section { display: flex; align-items: center; gap: 6px; padding: 14px 16px 4px; font-size: var(--rr-fs-xs); font-weight: 600; color: var(--muted); }
+.rr-section-n { font-weight: 500; opacity: .8; }
+.rr-rooms { flex: 1; overflow-y: auto; padding: 2px 8px 10px; display: flex; flex-direction: column; gap: 1px; scrollbar-width: thin; }
+.rr-room { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 30px; padding: 4px 10px; border: 0; border-radius: 7px;
+  background: none; color: var(--muted-strong, var(--muted)); text-align: left; cursor: pointer; font-size: var(--rr-fs); transition: background-color .12s; }
+.rr-room:hover { background: var(--rr-press); color: var(--text); }
+.rr-room.is-unread { color: var(--text-strong); font-weight: 700; }
+.rr-room[aria-current="true"] { background: var(--rr-accent); color: var(--accent-fg, #fff); font-weight: 600; }
+.rr-room[aria-current="true"] .rr-room-code { color: inherit; opacity: .75; }
+.rr-room-icon { display: grid; place-items: center; width: 16px; opacity: .85; flex-shrink: 0; }
+.rr-room-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rr-room-code { margin-left: 6px; font-family: var(--rr-mono); font-size: 11px; font-weight: 400; color: var(--muted); letter-spacing: .02em; }
+.rr-badge { min-width: 20px; height: 18px; padding: 0 6px; display: inline-grid; place-items: center; border-radius: 9px; flex-shrink: 0;
+  background: var(--rr-danger); color: #fff; font-size: 11.5px; font-weight: 700; }
+.rr-rail-empty { padding: 8px 10px; color: var(--muted); font-size: var(--rr-fs-sm); }
+.rr-rail-foot { padding: 10px 16px; border-top: 1px solid var(--rr-line); display: flex; align-items: center; gap: 3px; }
+.rr-form { display: flex; flex-direction: column; gap: 10px; padding: 12px; border: 1px solid var(--rr-line); border-radius: 10px;
+  background: var(--rr-raise); box-shadow: var(--rr-shadow); animation: rr-pop .16s var(--rr-ease); }
+.rr-form > button { justify-content: center; }
+.rr-form-hint { color: var(--muted); font-size: var(--rr-fs-xs); margin-top: -6px; }
+.rr-field { display: flex; flex-direction: column; gap: 4px; font-size: var(--rr-fs-xs); font-weight: 600; color: var(--muted); }
+.rr-select { padding: 7px 8px; border: 1px solid var(--rr-line); border-radius: 7px; background: var(--rr-bg); color: var(--text); font-size: var(--rr-fs-sm); }
+
+/* drawer (narrow) */
+.rr-rail.is-drawer { position: absolute; z-index: 30; top: 0; bottom: 0; left: 0; width: min(300px, 86%); box-shadow: var(--rr-shadow-lg);
+  animation: rr-drawer .2s var(--rr-ease); }
+.rr-scrim { position: absolute; inset: 0; z-index: 25; border: 0; padding: 0; background: rgb(0 0 0 / .38); animation: rr-fade .2s; cursor: default; }
+
+/* ── middle: header ─────────────────────────────────────────────────────────── */
+.rr-main { flex: 1; min-width: 0; display: flex; flex-direction: column; position: relative; }
+.rr-head { display: flex; align-items: center; gap: 8px; height: 52px; flex-shrink: 0; padding: 0 12px 0 14px; border-bottom: 1px solid var(--rr-line); }
+.rr-title { display: inline-flex; align-items: center; gap: 4px; min-width: 0; padding: 4px 8px; border: 0; border-radius: 7px;
+  background: none; color: var(--text-strong); font-size: 17px; font-weight: 700; letter-spacing: -.01em; cursor: pointer; }
+.rr-title:hover, .rr-title[aria-expanded="true"] { background: var(--rr-press); }
+.rr-title-hash { color: var(--muted); flex-shrink: 0; }
+.rr-title-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rr-where { font-size: 11.5px; font-weight: 600; color: var(--muted); padding: 1px 8px; border: 1px solid var(--rr-line); border-radius: 999px; white-space: nowrap; }
+.rr-heads { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 8px 0 4px; border: 1px solid var(--rr-line); border-radius: 8px;
+  background: none; color: var(--muted); cursor: pointer; font-size: var(--rr-fs-sm); font-weight: 600; }
+.rr-heads:hover { background: var(--rr-hover); color: var(--text); }
+.rr-heads-stack { display: inline-flex; }
+.rr-heads-stack > .rr-av-wrap + .rr-av-wrap { margin-left: -6px; }
+.rr-heads-stack .rr-av { box-shadow: 0 0 0 2px var(--rr-bg); }
+.rr-code { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 10px; border: 1px solid var(--rr-line); border-radius: 8px;
+  background: none; color: var(--muted); font-size: var(--rr-fs-xs); cursor: pointer; white-space: nowrap; }
+.rr-code:hover { background: var(--rr-hover); color: var(--text); }
+.rr-code b { color: var(--text-strong); font-family: var(--rr-mono); font-size: 12.5px; letter-spacing: .06em; }
+
+/* ── avatars ───────────────────────────────────────────────────────────────── */
+.rr-av-wrap { --av: 36px; position: relative; display: inline-flex; flex-shrink: 0; width: var(--av); height: var(--av); }
+.rr-av { --h: 260; width: 100%; height: 100%; display: grid; place-items: center; border-radius: calc(var(--av) * .26);
+  font-size: calc(var(--av) * .38); font-weight: 700; letter-spacing: .01em; color: #fff;
+  background: linear-gradient(145deg, hsl(var(--h) 62% 58%), hsl(calc(var(--h) + 24) 58% 44%)); user-select: none; }
+.rr-av.is-bot { background: color-mix(in srgb, hsl(var(--h) 60% 52%) 18%, var(--rr-raise)); color: hsl(var(--h) 62% 58%);
+  border: 1px solid color-mix(in srgb, hsl(var(--h) 60% 52%) 35%, transparent); }
+.rr-theirs { position: absolute; right: -3px; bottom: -3px; width: 15px; height: 15px; border-radius: 50%; display: grid; place-items: center;
+  background: var(--rr-warn); color: #1b1300; box-shadow: 0 0 0 2px var(--rr-bg); }
+
+/* ── banners ───────────────────────────────────────────────────────────────── */
+.rr-banner { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 8px var(--rr-pad); font-size: var(--rr-fs-sm); font-weight: 600;
+  border-bottom: 1px solid var(--rr-line); background: color-mix(in srgb, var(--rr-danger) 12%, transparent); color: var(--danger-text, var(--rr-danger)); }
+.rr-banner-sub { font-weight: 400; color: var(--muted); }
+.rr-banner.is-warn { background: var(--rr-warn-soft); color: var(--text); font-weight: 400; }
+.rr-banner.is-quiet { background: var(--rr-hover); color: var(--muted); font-weight: 400; }
+.rr-link { display: inline-flex; align-items: center; gap: 4px; color: var(--rr-accent); font-weight: 600; }
+.rr-cmd { font-family: var(--rr-mono); font-size: 12px; user-select: all; color: var(--text); }
+
+/* ── messages ──────────────────────────────────────────────────────────────── */
+.rr-scroll-wrap { flex: 1; min-height: 0; position: relative; display: flex; flex-direction: column; }
+.rr-scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 8px 0 16px; scrollbar-width: thin; overscroll-behavior: contain; }
+.rr-msg { position: relative; display: flex; gap: var(--rr-gap); padding: 8px var(--rr-pad) 6px; transition: background-color .08s; }
+.rr-msg.is-cont { padding-top: 1px; padding-bottom: 2px; }
+.rr-msg:hover, .rr-msg:focus-within { background: var(--rr-hover); }
+.rr-msg.is-active { background: var(--rr-accent-soft); }
+.rr-msg.is-me { background: var(--rr-warn-soft); box-shadow: inset 2px 0 0 var(--rr-warn); }
+.rr-gutter { width: var(--rr-gutter); flex-shrink: 0; display: flex; justify-content: flex-end; padding-top: 2px; }
+.rr-hover-time { visibility: hidden; font-size: 11px; color: var(--muted); line-height: 22px; white-space: nowrap; }
+.rr-msg:hover .rr-hover-time, .rr-msg:focus-within .rr-hover-time { visibility: visible; }
+.rr-msg-body { min-width: 0; flex: 1; }
+.rr-msg-head { display: flex; align-items: baseline; flex-wrap: wrap; column-gap: 6px; line-height: 1.35; }
+.rr-name { font-weight: 800; color: var(--text-strong); font-size: var(--rr-fs); }
+.rr-tag { align-self: center; font-size: 10.5px; font-weight: 700; line-height: 16px; padding: 0 5px; border-radius: 4px;
+  background: var(--rr-press); color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+.rr-time { font-size: var(--rr-fs-xs); color: var(--muted); }
+.rr-time:hover { text-decoration: underline; }
+.rr-result { align-self: center; display: inline-flex; align-items: center; gap: 3px; font-size: 11px; font-weight: 700; padding: 0 6px; line-height: 17px;
+  border-radius: 999px; color: var(--ok-text, var(--rr-ok)); background: color-mix(in srgb, var(--rr-ok) 14%, transparent); }
+.rr-text { white-space: pre-wrap; overflow-wrap: anywhere; line-height: var(--rr-lh); color: var(--text); }
+.rr-at { color: var(--rr-accent); font-weight: 600; padding: 0 2px; margin: 0 -1px; border-radius: 4px; background: var(--rr-accent-soft); }
+
+/* hover actions: a small bar on the row's top right, as in Slack */
+.rr-tools { position: absolute; top: -14px; right: var(--rr-pad); display: flex; gap: 1px; padding: 2px; border: 1px solid var(--rr-line); border-radius: 8px;
+  background: var(--rr-raise); box-shadow: var(--rr-shadow); opacity: 0; pointer-events: none; transform: translateY(2px);
+  transition: opacity .1s, transform .1s; z-index: 2; }
+.rr-msg:hover .rr-tools, .rr-msg:focus-within .rr-tools { opacity: 1; pointer-events: auto; transform: none; }
+.rr-tool { width: 30px; height: 28px; display: grid; place-items: center; border: 0; border-radius: 6px; background: none; color: var(--muted); cursor: pointer; }
+.rr-tool:hover { background: var(--rr-press); color: var(--text-strong); }
+.rr-thread-root .rr-tools { top: 4px; }
+
+/* thread link under a message */
+.rr-replies { display: inline-flex; align-items: center; gap: 6px; margin: 4px 0 0 -6px; padding: 4px 8px; min-width: 220px; border: 1px solid transparent;
+  border-radius: 7px; background: none; color: var(--rr-accent); font-size: var(--rr-fs-sm); cursor: pointer; text-align: left; }
+.rr-replies b { font-weight: 700; }
+.rr-replies-more { color: var(--muted); font-size: var(--rr-fs-xs); opacity: 0; transition: opacity .1s; }
+.rr-replies:hover { border-color: var(--rr-line); background: var(--rr-raise); }
+.rr-replies:hover .rr-replies-more, .rr-replies:focus-visible .rr-replies-more { opacity: 1; }
+
+/* file cards */
+.rr-files { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
+.rr-file { display: flex; align-items: center; gap: 10px; width: 300px; max-width: 100%; padding: 8px 12px 8px 8px; border: 1px solid var(--rr-line);
+  border-radius: 10px; background: var(--rr-raise); color: var(--text); text-decoration: none; transition: border-color .12s, box-shadow .12s; }
+.rr-file:hover { border-color: var(--rr-line-strong); box-shadow: var(--rr-shadow); }
+.rr-file-icon { width: 36px; height: 36px; display: grid; place-items: center; flex-shrink: 0; border-radius: 8px; background: var(--rr-accent-soft); color: var(--rr-accent); }
+.rr-file-meta { min-width: 0; flex: 1; display: flex; flex-direction: column; line-height: 1.3; }
+.rr-file-meta b { font-size: var(--rr-fs-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-strong); }
+.rr-file-meta span { font-size: 11.5px; color: var(--muted); }
+.rr-file-go { color: var(--muted); flex-shrink: 0; }
+
+/* day line and New line */
+.rr-day { position: relative; display: flex; justify-content: center; margin: 14px 0 6px; }
+.rr-day::before { content: ""; position: absolute; left: 0; right: 0; top: 50%; border-top: 1px solid var(--rr-line); }
+.rr-day span { position: relative; padding: 2px 14px; border: 1px solid var(--rr-line); border-radius: 999px; background: var(--rr-bg);
+  font-size: var(--rr-fs-xs); font-weight: 700; color: var(--text-strong); }
+.rr-new { position: relative; display: flex; justify-content: flex-end; margin: 6px var(--rr-pad) 2px; height: 14px; }
+.rr-new::before { content: ""; position: absolute; left: 0; right: 0; top: 50%; border-top: 1px solid var(--rr-danger); }
+.rr-new span { position: relative; padding: 0 6px; background: var(--rr-bg); color: var(--rr-danger); font-size: 11px; font-weight: 800;
+  line-height: 14px; text-transform: uppercase; letter-spacing: .05em; }
+
+/* the room's first screen */
+.rr-intro { padding: 28px var(--rr-pad) 14px; display: flex; flex-direction: column; gap: 8px; }
+.rr-intro-icon { width: 56px; height: 56px; display: grid; place-items: center; border-radius: 14px; background: var(--rr-accent-soft); color: var(--rr-accent); }
+.rr-intro h2 { margin: 6px 0 0; font-size: 22px; font-weight: 700; color: var(--text-strong); letter-spacing: -.015em; }
+.rr-intro p { margin: 0; font-size: var(--rr-fs-sm); }
+.rr-intro-people { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0; }
+.rr-person { display: inline-flex; align-items: center; gap: 6px; padding: 2px 10px 2px 3px; border: 1px solid var(--rr-line); border-radius: 999px;
+  font-size: var(--rr-fs-sm); font-weight: 600; }
+.rr-scroll > .rr-empty { margin: auto 0 0; padding: 0; text-align: left; }
+
+.rr-more { display: flex; justify-content: center; align-items: center; gap: 8px; padding: 10px 16px; color: var(--muted); font-size: var(--rr-fs-xs); }
+.rr-spin { width: 12px; height: 12px; border-radius: 50%; border: 2px solid var(--rr-line); border-top-color: var(--rr-accent); animation: rr-turn .8s linear infinite; }
+.rr-jump { position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%); display: inline-flex; align-items: center; gap: 6px; padding: 6px 14px;
+  border: 0; border-radius: 999px; background: var(--rr-accent); color: var(--accent-fg, #fff); font-size: var(--rr-fs-sm); font-weight: 700;
+  cursor: pointer; box-shadow: var(--rr-shadow-lg); animation: rr-rise .18s var(--rr-ease); }
+
+/* ── composer ──────────────────────────────────────────────────────────────── */
+.rr-composer { padding: 0 var(--rr-pad) 14px; flex-shrink: 0; }
+.rr-send-err { margin-bottom: 6px; }
+.rr-box { position: relative; display: flex; flex-direction: column; border: 1px solid var(--rr-line-strong); border-radius: 10px; background: var(--rr-raise);
+  transition: border-color .12s, box-shadow .12s; }
+.rr-box:focus-within { border-color: color-mix(in srgb, var(--rr-accent) 60%, var(--rr-line-strong)); box-shadow: 0 0 0 3px color-mix(in srgb, var(--rr-accent) 18%, transparent); }
+.rr-box.is-off { opacity: .6; }
+.rr-box textarea { resize: none; border: 0; outline: none; box-shadow: none; background: none; color: var(--text); font-size: var(--rr-fs);
+  line-height: var(--rr-lh); padding: 11px 14px 4px; min-height: 42px; max-height: 200px; }
+.rr-box textarea::placeholder { color: var(--muted); }
+.rr-box-bar { display: flex; align-items: center; gap: 6px; padding: 4px 6px 6px 8px; }
+.rr-box-hint { font-size: 11.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; opacity: 0; transition: opacity .12s; }
+.rr-box:focus-within .rr-box-hint { opacity: 1; }
+.rr-send { width: 32px; height: 28px; display: grid; place-items: center; flex-shrink: 0; border: 0; border-radius: 7px; background: var(--rr-accent);
+  color: var(--accent-fg, #fff); cursor: pointer; transition: background-color .12s, color .12s; }
+.rr-send:disabled { background: none; color: var(--muted); cursor: default; }
+
+/* @ list */
+.rr-at-list { position: absolute; left: 0; right: 0; bottom: calc(100% + 6px); z-index: 10; margin: 0; padding: 6px; list-style: none; max-height: 300px;
+  overflow-y: auto; border: 1px solid var(--rr-line); border-radius: 10px; background: var(--rr-raise); box-shadow: var(--rr-shadow-lg);
+  animation: rr-pop .12s var(--rr-ease); }
+.rr-at-head { padding: 4px 8px 6px; font-size: 11.5px; font-weight: 600; color: var(--muted); }
+.rr-at-opt { display: flex; align-items: center; gap: 8px; padding: 5px 8px; border-radius: 7px; cursor: pointer; font-size: var(--rr-fs-sm); }
+.rr-at-opt b { color: var(--text-strong); }
+.rr-at-opt.is-on { background: var(--rr-accent); color: var(--accent-fg, #fff); }
+.rr-at-opt.is-on b, .rr-at-opt.is-on .rr-muted { color: inherit; }
+
+/* ── progress line ─────────────────────────────────────────────────────────── */
+.rr-progress { display: flex; align-items: center; gap: 6px; padding: 8px var(--rr-pad); border-top: 1px solid var(--rr-line); overflow-x: auto;
+  scrollbar-width: none; flex-shrink: 0; }
+.rr-progress-label { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin-right: 4px; }
+.rr-chip { display: inline-flex; align-items: center; gap: 6px; max-width: 300px; flex-shrink: 0; height: 28px; padding: 0 11px 0 9px; border: 1px solid var(--rr-line);
+  border-radius: 999px; background: var(--rr-raise); color: var(--text); font-size: 12.5px; cursor: pointer; transition: border-color .12s, background-color .12s; }
+.rr-chip:hover { border-color: var(--rr-line-strong); background: var(--rr-hover); }
+.rr-chip b { white-space: nowrap; font-weight: 700; }
+.rr-chip-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
+.rr-chip-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--muted); flex-shrink: 0; }
+.rr-chip.is-you { border-color: color-mix(in srgb, var(--rr-danger) 55%, transparent); background: color-mix(in srgb, var(--rr-danger) 10%, transparent); }
+.rr-chip.is-you b { color: var(--danger-text, var(--rr-danger)); }
+.rr-chip.is-you .rr-chip-dot { background: var(--rr-danger); box-shadow: 0 0 0 3px color-mix(in srgb, var(--rr-danger) 22%, transparent); }
+.rr-chip.is-work b { color: var(--rr-accent); }
+.rr-chip.is-work .rr-chip-dot { background: var(--rr-accent); animation: rr-breathe 1.6s ease-in-out infinite; }
+.rr-chip.is-wait b { color: var(--warn-text, var(--rr-warn)); }
+.rr-chip.is-wait .rr-chip-dot { background: var(--rr-warn); }
+.rr-chip.is-done b, .rr-chip.is-done svg { color: var(--ok-text, var(--rr-ok)); }
+
+/* ── right: thread ─────────────────────────────────────────────────────────── */
+.rr-thread { width: 400px; flex-shrink: 0; display: flex; flex-direction: column; border-left: 1px solid var(--rr-line); background: var(--rr-bg);
+  animation: rr-slide .2s var(--rr-ease); --rr-pad: 16px; }
+.rr-thread.is-overlay { position: absolute; inset: 0; z-index: 20; width: auto; border-left: 0; }
+.rr-thread-head { display: flex; align-items: center; height: 52px; flex-shrink: 0; padding: 0 10px 0 16px; border-bottom: 1px solid var(--rr-line); }
+.rr-thread-title { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.rr-thread-title b { font-size: 17px; color: var(--text-strong); }
+.rr-thread-title .rr-muted { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rr-thread-root { max-height: 40%; overflow-y: auto; padding-top: 8px; flex-shrink: 0; }
+.rr-sep { display: flex; align-items: center; gap: 10px; margin: 6px var(--rr-pad) 2px; color: var(--muted); font-size: var(--rr-fs-xs); font-weight: 600; }
+.rr-sep::after { content: ""; flex: 1; border-top: 1px solid var(--rr-line); }
+
+/* ── settings ──────────────────────────────────────────────────────────────── */
+.rr-menu { position: absolute; top: 48px; left: 12px; z-index: 15; width: 380px; max-width: calc(100% - 24px); max-height: calc(100% - 64px); overflow-y: auto;
+  display: flex; flex-direction: column; gap: 14px; padding: 16px; border: 1px solid var(--rr-line); border-radius: 12px; background: var(--rr-raise);
+  box-shadow: var(--rr-shadow-lg); animation: rr-pop .14s var(--rr-ease); }
+.rr-menu-head b { font-size: 16px; color: var(--text-strong); }
+.rr-menu-sec { display: flex; flex-direction: column; gap: 8px; }
+.rr-menu-foot { padding-top: 12px; border-top: 1px solid var(--rr-line); }
+.rr-member { display: flex; align-items: center; gap: 8px; font-size: var(--rr-fs-sm); }
+.rr-label { font-weight: 700; font-size: var(--rr-fs-xs); color: var(--muted); text-transform: uppercase; letter-spacing: .05em; }
+.rr-rules { width: 100%; resize: vertical; padding: 8px 10px; border: 1px solid var(--rr-line); border-radius: 8px; background: var(--rr-bg); color: var(--text);
+  font-size: var(--rr-fs-sm); line-height: 1.45; }
+.rr-off { color: var(--muted); font-size: var(--rr-fs-sm); }
+.rr-soon { font-size: 11px; padding: 1px 7px; border-radius: 999px; background: var(--rr-press); color: var(--muted); }
+.rr-meter { height: 6px; border-radius: 3px; background: var(--rr-press); overflow: hidden; }
+.rr-meter span { display: block; height: 100%; border-radius: 3px; background: var(--rr-accent); transition: width .3s var(--rr-ease); }
+
+/* ── toast ─────────────────────────────────────────────────────────────────── */
+.rr-toast { position: absolute; bottom: 86px; left: 50%; transform: translateX(-50%); z-index: 40; display: inline-flex; align-items: center; gap: 10px;
+  padding: 8px 8px 8px 14px; border: 1px solid var(--rr-line); border-radius: 10px; background: var(--rr-raise); color: var(--text);
+  font-size: var(--rr-fs-sm); box-shadow: var(--rr-shadow-lg); animation: rr-rise .18s var(--rr-ease); }
+.rr-toast-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--rr-danger); }
+.rr-toast-btn { border: 0; background: var(--rr-press); color: var(--text-strong); font-size: var(--rr-fs-xs); font-weight: 700; padding: 4px 10px;
+  border-radius: 6px; cursor: pointer; }
+
+/* ── narrow ────────────────────────────────────────────────────────────────── */
+.rr.is-narrow { --rr-pad: 14px; --rr-gutter: 32px; }
+.rr.is-narrow .rr-av-wrap { --av: 32px; }
+.rr.is-narrow .rr-heads-stack .rr-av-wrap, .rr.is-narrow .rr-at-opt .rr-av-wrap, .rr.is-narrow .rr-member .rr-av-wrap { --av: 22px; }
+.rr.is-narrow .rr-heads-stack > .rr-av-wrap:nth-child(n + 3) { display: none; }
+.rr.is-narrow .rr-box-hint { display: none; }
+.rr.is-narrow .rr-rail-foot { display: none; }
+
+/* ── motion: only where it says something (a new row, a panel arriving) ─────── */
+.rr-arrive { animation: rr-arrive .32s var(--rr-ease); }
+@keyframes rr-arrive { from { opacity: 0; transform: translateY(6px); } }
+@keyframes rr-pop { from { opacity: 0; transform: translateY(4px) scale(.98); } }
+@keyframes rr-rise { from { opacity: 0; transform: translate(-50%, 6px); } }
+@keyframes rr-slide { from { opacity: .4; transform: translateX(16px); } }
+@keyframes rr-drawer { from { transform: translateX(-100%); } }
+@keyframes rr-fade { from { opacity: 0; } }
+@keyframes rr-turn { to { transform: rotate(360deg); } }
+@keyframes rr-breathe { 50% { opacity: .35; } }
+@media (prefers-reduced-motion: reduce) {
+  .rr *, .rr *::before, .rr *::after { animation: none !important; transition: none !important; }
+}
+`;
 const REASON = {
   bad_friend: "Type your friend's alias, like bob.",
   self_friend: "Type your friend's alias, not your own.",
@@ -83,10 +405,96 @@ function mentionParts(text, room) {
   if (last < String(text || "").length) out.push({ t: text.slice(last) });
   return out;
 }
-function clock(ms) {
-  if (!ms) return "";
+const GROUP_MS = 5 * 60 * 1e3;
+function dayKey(ms) {
   const d = new Date(ms);
-  return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+  return `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
+}
+function dayLabel(ms, now = Date.now()) {
+  if (!ms) return "";
+  const k = dayKey(ms);
+  if (k === dayKey(now)) return "Today";
+  if (k === dayKey(now - 864e5)) return "Yesterday";
+  const d = new Date(ms);
+  const o = { weekday: "short", month: "short", day: "numeric" };
+  if (d.getFullYear() !== new Date(now).getFullYear()) o.year = "numeric";
+  return d.toLocaleDateString("en-US", o);
+}
+function layout(items, { firstUnread = null, now = Date.now() } = {}) {
+  const out = [];
+  let prev = null;
+  for (const m of items || []) {
+    const sameDay = prev && dayKey(prev.ts) === dayKey(m.ts);
+    const day = sameDay ? "" : dayLabel(m.ts, now);
+    const unread = !!firstUnread && m.id === firstUnread;
+    const cont = !!prev && sameDay && !unread && prev.by === m.by && m.ts - prev.ts < GROUP_MS && !(prev.replies > 0) && !prev.files?.length;
+    out.push({ m, day, unread, cont });
+    prev = m;
+  }
+  return out;
+}
+function firstUnreadId(items, unread) {
+  const list = items || [];
+  if (!(unread > 0) || !list.length) return null;
+  return list[Math.max(0, list.length - unread)].id;
+}
+function initials(name) {
+  const w = String(name || "?").replace(/[^\p{L}\p{N} ._-]/gu, "").split(/[\s._-]+/).filter(Boolean);
+  if (!w.length) return "?";
+  return (w.length > 1 ? w[0][0] + w[1][0] : w[0].slice(0, 2)).toUpperCase().slice(0, 2);
+}
+function hue(id) {
+  let h = 0;
+  for (const c of String(id || "")) h = (h * 31 + c.codePointAt(0)) % 360;
+  return h;
+}
+function mentionAt(text, caret) {
+  const s = String(text || "");
+  const upTo = s.slice(0, caret);
+  const hit = upTo.match(/(^|\s)@([\w.-]*)$/);
+  if (!hit) return null;
+  const start = upTo.length - hit[2].length - 1;
+  let end = caret;
+  while (end < s.length && /[\w.-]/.test(s[end])) end += 1;
+  return { query: hit[2], start, end };
+}
+function mentionOptions(room, query, limit = 8) {
+  const q = String(query || "").toLowerCase();
+  const all = (room?.members || []).filter((m) => m.name);
+  const fit = all.filter((m) => !q || m.name.toLowerCase().includes(q) || (m.owner || "").toLowerCase().startsWith(q));
+  const score = (m) => (m.name.toLowerCase().startsWith(q) ? 0 : 1) * 2 + (m.kind === "bot" ? 0 : 1);
+  return fit.sort((a, b) => score(a) - score(b) || a.name.localeCompare(b.name)).slice(0, limit);
+}
+function applyMention(text, at, member) {
+  const s = String(text || "");
+  const ins = `@${member.name} `;
+  const after = s.slice(at.end).replace(/^ /, "");
+  return { text: s.slice(0, at.start) + ins + after, caret: at.start + ins.length };
+}
+const escapeRe = (s) => s.replace(/[.*+?^$()|[\]\\{}]/g, "\\$&");
+function mentionsMe(m, room, me) {
+  if (!m || !me || m.by === me) return false;
+  if ((m.mentions || []).includes(me)) return true;
+  const mine = (room?.members || []).filter((x) => x.kind === "person" && x.id === me).map((x) => x.name);
+  return mine.some((n) => new RegExp("(^|\\s)@" + escapeRe(n) + "(?![\\w.-])", "i").test(m.text || ""));
+}
+function roomLabels(rooms) {
+  const n = /* @__PURE__ */ new Map();
+  for (const r of rooms || []) n.set(r.title, (n.get(r.title) || 0) + 1);
+  const out = {};
+  for (const r of rooms || []) out[r.code] = n.get(r.title) > 1 ? r.code : "";
+  return out;
+}
+function draftKey(code, thread) {
+  return `${code}:${thread || ""}`;
+}
+function timeLabel(ms) {
+  if (!ms) return "";
+  return new Date(ms).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
+}
+function fileKind(name) {
+  const m = String(name || "").match(/\.([a-z0-9]{1,6})$/i);
+  return m ? m[1].toUpperCase() : "FILE";
 }
 const PAGE = 50;
 const MAX_PAGES = 3;
@@ -193,6 +601,7 @@ function shown(s) {
 const BASE = "/api/apps/team-mode";
 const ROOMS_MS = 3e3;
 const ROOM_MS = 2e3;
+const NARROW = "(max-width: 860px)";
 function usePoll(fn, ms, deps) {
   useEffect(() => {
     let live = true;
@@ -207,11 +616,25 @@ function usePoll(fn, ms, deps) {
     };
   }, deps);
 }
+function useMedia(q) {
+  const get = () => typeof window !== "undefined" && !!window.matchMedia?.(q).matches;
+  const [on, setOn] = useState(get);
+  useEffect(() => {
+    const mq = window.matchMedia?.(q);
+    if (!mq) return void 0;
+    const f = () => setOn(mq.matches);
+    mq.addEventListener("change", f);
+    return () => mq.removeEventListener("change", f);
+  }, [q]);
+  return on;
+}
 function RemoteApp() {
   const api = useAppApi();
   const [view, setView] = useState(null);
   const [error, setError] = useState("");
   const [current, setCurrent] = useState(null);
+  const [drawer, setDrawer] = useState(false);
+  const narrow = useMedia(NARROW);
   const load = useCallback(async () => {
     try {
       setView(await api.get(`${BASE}/rooms`));
@@ -226,38 +649,175 @@ function RemoteApp() {
   useEffect(() => {
     if (!room && rooms.length) setCurrent(rooms[0].code);
   }, [room, rooms]);
-  return /* @__PURE__ */ jsxs("div", { className: "rr", "data-testid": "rr-page", children: [
+  const pick = useCallback((code) => {
+    setCurrent(code);
+    setDrawer(false);
+  }, []);
+  useEffect(() => {
+    const k = (e) => {
+      if (!e.altKey || e.key !== "ArrowUp" && e.key !== "ArrowDown" || !rooms.length) return;
+      e.preventDefault();
+      const i = Math.max(0, rooms.findIndex((r) => r.code === current));
+      const j = (i + (e.key === "ArrowDown" ? 1 : rooms.length - 1)) % rooms.length;
+      pick(rooms[j].code);
+    };
+    window.addEventListener("keydown", k);
+    return () => window.removeEventListener("keydown", k);
+  }, [rooms, current, pick]);
+  return /* @__PURE__ */ jsxs("div", { className: `rr ${narrow ? "is-narrow" : ""}`, "data-testid": "rr-page", children: [
     /* @__PURE__ */ jsx("style", { children: css }),
-    !view ? /* @__PURE__ */ jsx("div", { className: "rr-empty", children: error || "Loading…" }) : /* @__PURE__ */ jsxs("div", { className: "rr-grid", children: [
-      /* @__PURE__ */ jsx(Rail, { rooms, current, pick: setCurrent, api, reload: load, slack: view?.slack }),
-      room ? /* @__PURE__ */ jsx(RoomView, { room, me: view.me, stopped: view.stopped, api, reload: load }, room.code) : /* @__PURE__ */ jsx("main", { className: "rr-main", children: /* @__PURE__ */ jsx("div", { className: "rr-empty", "data-testid": "rr-none", children: "No rooms yet." }) })
+    !view ? error ? /* @__PURE__ */ jsx(ErrorState, { text: error, retry: load }) : /* @__PURE__ */ jsx(LoadingPage, {}) : /* @__PURE__ */ jsxs("div", { className: "rr-grid", children: [
+      (!narrow || drawer) && /* @__PURE__ */ jsx(
+        Rail,
+        {
+          rooms,
+          current,
+          pick,
+          api,
+          reload: load,
+          slack: view?.slack,
+          onClose: narrow ? () => setDrawer(false) : null
+        }
+      ),
+      narrow && drawer && /* @__PURE__ */ jsx("button", { type: "button", className: "rr-scrim", "aria-label": "Close the room list", onClick: () => setDrawer(false) }),
+      room ? /* @__PURE__ */ jsx(
+        RoomView,
+        {
+          room,
+          me: view.me,
+          stopped: view.stopped,
+          api,
+          reload: load,
+          narrow,
+          openRail: () => setDrawer(true)
+        },
+        room.code
+      ) : /* @__PURE__ */ jsx("main", { className: "rr-main", children: /* @__PURE__ */ jsx(NoRooms, { narrow, openRail: () => setDrawer(true) }) })
     ] }),
-    view && error && /* @__PURE__ */ jsx("div", { className: "rr-toast", role: "alert", children: error })
+    view && error && /* @__PURE__ */ jsxs("div", { className: "rr-toast", role: "alert", children: [
+      /* @__PURE__ */ jsx("span", { className: "rr-toast-dot" }),
+      error,
+      /* @__PURE__ */ jsx("button", { type: "button", className: "rr-toast-btn", onClick: load, children: "Try again" })
+    ] })
   ] });
 }
-function Rail({ rooms, current, pick, api, reload, slack }) {
+function LoadingPage() {
+  return /* @__PURE__ */ jsxs("div", { className: "rr-grid", "aria-busy": "true", "aria-label": "Loading rooms", children: [
+    /* @__PURE__ */ jsxs("nav", { className: "rr-rail", children: [
+      /* @__PURE__ */ jsx("div", { className: "rr-rail-head", children: /* @__PURE__ */ jsx("span", { className: "rr-skel", style: { width: 90 } }) }),
+      /* @__PURE__ */ jsx("div", { className: "rr-rooms", children: [70, 55, 80, 60].map((w, i) => /* @__PURE__ */ jsx("span", { className: "rr-skel rr-skel-room", style: { width: `${w}%` } }, i)) })
+    ] }),
+    /* @__PURE__ */ jsxs("main", { className: "rr-main", children: [
+      /* @__PURE__ */ jsx("div", { className: "rr-head", children: /* @__PURE__ */ jsx("span", { className: "rr-skel", style: { width: 160 } }) }),
+      /* @__PURE__ */ jsx(SkeletonRows, {})
+    ] })
+  ] });
+}
+function SkeletonRows() {
+  return /* @__PURE__ */ jsx("div", { className: "rr-skel-list", "aria-hidden": "true", children: [[68, 40], [52, 85], [74, 60]].map(([a, b], i) => /* @__PURE__ */ jsxs("div", { className: "rr-skel-row", children: [
+    /* @__PURE__ */ jsx("span", { className: "rr-skel rr-skel-av" }),
+    /* @__PURE__ */ jsxs("div", { className: "rr-skel-lines", children: [
+      /* @__PURE__ */ jsx("span", { className: "rr-skel", style: { width: `${a / 3}%` } }),
+      /* @__PURE__ */ jsx("span", { className: "rr-skel", style: { width: `${b}%` } })
+    ] })
+  ] }, i)) });
+}
+function ErrorState({ text, retry }) {
+  return /* @__PURE__ */ jsxs("div", { className: "rr-state", role: "alert", children: [
+    /* @__PURE__ */ jsx("div", { className: "rr-state-icon is-danger", children: /* @__PURE__ */ jsx(X, { size: 20 }) }),
+    /* @__PURE__ */ jsx("b", { children: "Could not load your rooms" }),
+    /* @__PURE__ */ jsx("span", { className: "rr-muted", children: text }),
+    /* @__PURE__ */ jsx(Btn, { onClick: retry, children: "Try again" })
+  ] });
+}
+function NoRooms({ narrow, openRail }) {
+  return /* @__PURE__ */ jsxs(Fragment, { children: [
+    narrow && /* @__PURE__ */ jsx("header", { className: "rr-head", children: /* @__PURE__ */ jsx("button", { type: "button", className: "rr-icon", "aria-label": "Rooms", onClick: openRail, children: /* @__PURE__ */ jsx(PanelLeft, { size: 16 }) }) }),
+    /* @__PURE__ */ jsxs("div", { className: "rr-state", "data-testid": "rr-none", children: [
+      /* @__PURE__ */ jsx("div", { className: "rr-state-icon", children: /* @__PURE__ */ jsx(Hash, { size: 22 }) }),
+      /* @__PURE__ */ jsx("b", { children: "No rooms yet." }),
+      /* @__PURE__ */ jsx("span", { className: "rr-muted", children: "Start a room with a friend, or join one with the code they sent you." })
+    ] })
+  ] });
+}
+function Rail({ rooms, current, pick, api, reload, slack, onClose }) {
   const [form, setForm] = useState("");
   const done = async (r) => {
     setForm("");
     await reload();
     if (r?.code) pick(r.code);
   };
-  return /* @__PURE__ */ jsxs("nav", { className: "rr-rail", "aria-label": "Rooms", children: [
-    /* @__PURE__ */ jsx("div", { className: "rr-rooms", children: rooms.map((r) => /* @__PURE__ */ jsxs("button", { type: "button", className: "rr-room", "aria-current": r.code === current, onClick: () => pick(r.code), "data-testid": "rr-room", children: [
-      /* @__PURE__ */ jsx("span", { className: "rr-room-name", children: r.title }),
-      r.unread > 0 && r.code !== current && /* @__PURE__ */ jsx("span", { className: "rr-dot", role: "img", "aria-label": "New messages", "data-testid": "rr-unread" })
-    ] }, r.code)) }),
-    /* @__PURE__ */ jsxs("div", { className: "rr-rail-acts", children: [
-      form === "new" && /* @__PURE__ */ jsx(RoomForm, { kind: "new", api, slack, onDone: done, onClose: () => setForm("") }),
-      form === "join" && /* @__PURE__ */ jsx(RoomForm, { kind: "join", api, onDone: done, onClose: () => setForm("") }),
-      /* @__PURE__ */ jsxs(Btn, { primary: true, onClick: () => setForm(form === "new" ? "" : "new"), "aria-expanded": form === "new", "data-testid": "rr-new", children: [
-        /* @__PURE__ */ jsx(Plus, { size: 14 }),
-        "New room"
-      ] }),
-      /* @__PURE__ */ jsxs(Btn, { onClick: () => setForm(form === "join" ? "" : "join"), "aria-expanded": form === "join", "data-testid": "rr-join", children: [
-        /* @__PURE__ */ jsx(LogIn, { size: 14 }),
-        "Join room"
-      ] })
+  const labels = useMemo(() => roomLabels(rooms), [rooms]);
+  return /* @__PURE__ */ jsxs("nav", { className: `rr-rail ${onClose ? "is-drawer" : ""}`, "aria-label": "Rooms", children: [
+    /* @__PURE__ */ jsxs("div", { className: "rr-rail-head", children: [
+      /* @__PURE__ */ jsx("b", { children: "Team Mode" }),
+      /* @__PURE__ */ jsx("span", { className: "rr-spacer" }),
+      /* @__PURE__ */ jsx(
+        "button",
+        {
+          type: "button",
+          className: "rr-icon",
+          title: "New room",
+          "aria-label": "New room",
+          "aria-expanded": form === "new",
+          onClick: () => setForm(form === "new" ? "" : "new"),
+          "data-testid": "rr-new",
+          children: /* @__PURE__ */ jsx(Plus, { size: 16 })
+        }
+      ),
+      /* @__PURE__ */ jsx(
+        "button",
+        {
+          type: "button",
+          className: "rr-icon",
+          title: "Join room",
+          "aria-label": "Join room",
+          "aria-expanded": form === "join",
+          onClick: () => setForm(form === "join" ? "" : "join"),
+          "data-testid": "rr-join",
+          children: /* @__PURE__ */ jsx(LogIn, { size: 15 })
+        }
+      ),
+      onClose && /* @__PURE__ */ jsx("button", { type: "button", className: "rr-icon", "aria-label": "Close the room list", onClick: onClose, children: /* @__PURE__ */ jsx(X, { size: 15 }) })
+    ] }),
+    form && /* @__PURE__ */ jsx("div", { className: "rr-rail-form", children: /* @__PURE__ */ jsx(RoomForm, { kind: form, api, slack, onDone: done, onClose: () => setForm("") }, form) }),
+    /* @__PURE__ */ jsxs("div", { className: "rr-section", children: [
+      "Rooms",
+      /* @__PURE__ */ jsx("span", { className: "rr-section-n", children: rooms.length })
+    ] }),
+    /* @__PURE__ */ jsxs("div", { className: "rr-rooms", children: [
+      rooms.map((r) => {
+        const fresh = r.unread > 0 && r.code !== current;
+        return /* @__PURE__ */ jsxs(
+          "button",
+          {
+            type: "button",
+            className: `rr-room ${fresh ? "is-unread" : ""}`,
+            "aria-current": r.code === current,
+            onClick: () => pick(r.code),
+            "data-testid": "rr-room",
+            title: `${r.title} · ${r.code}`,
+            children: [
+              /* @__PURE__ */ jsx("span", { className: "rr-room-icon", "aria-hidden": "true", children: r.transport === "slack" ? /* @__PURE__ */ jsx(MessageSquare, { size: 14 }) : /* @__PURE__ */ jsx(Hash, { size: 14 }) }),
+              /* @__PURE__ */ jsxs("span", { className: "rr-room-name", children: [
+                r.title,
+                labels[r.code] && /* @__PURE__ */ jsx("span", { className: "rr-room-code", children: labels[r.code] })
+              ] }),
+              fresh && /* @__PURE__ */ jsx("span", { className: "rr-badge", role: "img", "aria-label": `${r.unread} new messages`, "data-testid": "rr-unread", children: r.unread > 99 ? "99+" : r.unread })
+            ]
+          },
+          r.code
+        );
+      }),
+      !rooms.length && /* @__PURE__ */ jsx("div", { className: "rr-rail-empty", children: "No rooms yet. Press + to start one." })
+    ] }),
+    /* @__PURE__ */ jsxs("div", { className: "rr-rail-foot rr-muted", children: [
+      /* @__PURE__ */ jsx("kbd", { children: "Alt" }),
+      " ",
+      /* @__PURE__ */ jsx("kbd", { children: "↑" }),
+      " ",
+      /* @__PURE__ */ jsx("kbd", { children: "↓" }),
+      " switch rooms"
     ] })
   ] });
 }
@@ -286,27 +846,39 @@ function RoomForm({ kind, api, slack, onDone, onClose }) {
       setBusy(false);
     }
   };
-  return /* @__PURE__ */ jsxs("form", { className: "rr-form", onSubmit: go, "data-testid": `rr-form-${kind}`, children: [
+  return /* @__PURE__ */ jsxs("form", { className: "rr-form", onSubmit: go, onKeyDown: (e) => {
+    if (e.key === "Escape") onClose();
+  }, "data-testid": `rr-form-${kind}`, children: [
     /* @__PURE__ */ jsxs("div", { className: "rr-row", children: [
       /* @__PURE__ */ jsx("b", { children: isNew ? "New room" : "Join room" }),
       /* @__PURE__ */ jsx("span", { className: "rr-spacer" }),
-      /* @__PURE__ */ jsx("button", { type: "button", className: "rr-x", "aria-label": "Close", onClick: onClose, children: /* @__PURE__ */ jsx(X, { size: 14 }) })
+      /* @__PURE__ */ jsx("button", { type: "button", className: "rr-icon is-sm", "aria-label": "Close", onClick: onClose, children: /* @__PURE__ */ jsx(X, { size: 14 }) })
     ] }),
-    /* @__PURE__ */ jsx(
-      Input,
-      {
-        value: text,
-        onChange: (e) => setText(e.target.value),
-        autoFocus: true,
-        placeholder: isNew ? "Friend's alias" : "Room code",
-        "aria-label": isNew ? "Friend's alias" : "Room code",
-        "data-testid": "rr-form-text"
-      }
-    ),
-    bots && !usable.length ? /* @__PURE__ */ jsx("div", { className: "rr-err", children: "You have no Bots yet." }) : /* @__PURE__ */ jsx("select", { className: "rr-select", value: bot, onChange: (e) => setBot(e.target.value), "aria-label": "Your Bot", "data-testid": "rr-form-bot", children: usable.map((b) => /* @__PURE__ */ jsx("option", { value: b.slug, children: b.name }, b.slug)) }),
-    isNew && /* @__PURE__ */ jsxs("select", { className: "rr-select", value: via, onChange: (e) => setVia(e.target.value), "aria-label": "Where the room lives", "data-testid": "rr-form-via", children: [
-      /* @__PURE__ */ jsx("option", { value: "kiro-files", children: "Kiro Files" }),
-      /* @__PURE__ */ jsx("option", { value: "slack", disabled: !slack?.ready, children: slack?.ready ? "Slack" : "Slack (set a Slack token first, see HOWTO)" })
+    /* @__PURE__ */ jsx("span", { className: "rr-form-hint", children: isNew ? "You and a friend, each with one Bot." : "Paste the code your friend sent you." }),
+    /* @__PURE__ */ jsxs("label", { className: "rr-field", children: [
+      /* @__PURE__ */ jsx("span", { children: isNew ? "Friend's alias" : "Room code" }),
+      /* @__PURE__ */ jsx(
+        Input,
+        {
+          value: text,
+          onChange: (e) => setText(e.target.value),
+          autoFocus: true,
+          placeholder: isNew ? "bob" : "K7Q-29M",
+          "aria-label": isNew ? "Friend's alias" : "Room code",
+          "data-testid": "rr-form-text"
+        }
+      )
+    ] }),
+    bots && !usable.length ? /* @__PURE__ */ jsx("div", { className: "rr-err", children: "You have no Bots yet." }) : /* @__PURE__ */ jsxs("label", { className: "rr-field", children: [
+      /* @__PURE__ */ jsx("span", { children: "Your Bot" }),
+      /* @__PURE__ */ jsx("select", { className: "rr-select", value: bot, onChange: (e) => setBot(e.target.value), "aria-label": "Your Bot", "data-testid": "rr-form-bot", children: usable.map((b) => /* @__PURE__ */ jsx("option", { value: b.slug, children: b.name }, b.slug)) })
+    ] }),
+    isNew && /* @__PURE__ */ jsxs("label", { className: "rr-field", children: [
+      /* @__PURE__ */ jsx("span", { children: "Where the room lives" }),
+      /* @__PURE__ */ jsxs("select", { className: "rr-select", value: via, onChange: (e) => setVia(e.target.value), "aria-label": "Where the room lives", "data-testid": "rr-form-via", children: [
+        /* @__PURE__ */ jsx("option", { value: "kiro-files", children: "Kiro Files" }),
+        /* @__PURE__ */ jsx("option", { value: "slack", disabled: !slack?.ready, children: slack?.ready ? "Slack" : "Slack (set a Slack token first, see HOWTO)" })
+      ] })
     ] }),
     err && /* @__PURE__ */ jsx("div", { className: "rr-err", role: "alert", "data-testid": "rr-form-err", children: err }),
     /* @__PURE__ */ jsx(Btn, { primary: true, type: "submit", disabled: busy || !text.trim() || !bot, "data-testid": "rr-form-go", children: isNew ? "New room" : "Join room" })
@@ -412,9 +984,14 @@ function useRoom(api, code, thread, me) {
   }, [me, thread]);
   return { main, side, board, load, add };
 }
-function RoomView({ room, me, stopped, api, reload }) {
+function RoomView({ room, me, stopped, api, reload, narrow, openRail }) {
   const [thread, setThread] = useState(null);
   const { main, side, board, load, add } = useRoom(api, room.code, thread, me);
+  const unreadAtOpen = useRef(room.unread || 0);
+  const [newLine, setNewLine] = useState(void 0);
+  useEffect(() => {
+    if (newLine === void 0 && main.list) setNewLine(firstUnreadId(shown(main.list), unreadAtOpen.current));
+  }, [main.list, newLine]);
   useEffect(() => {
     if (room.unread > 0) api.post(`${BASE}/rooms/${encodeURIComponent(room.code)}/read`, {}).catch(() => {
     });
@@ -427,28 +1004,38 @@ function RoomView({ room, me, stopped, api, reload }) {
     setTimeout(() => setCopied(false), 1500);
   }).catch(() => {
   });
-  const openThread = setThread;
   const send = async (text, root) => {
     add(await api.post(`${BASE}/rooms/${encodeURIComponent(room.code)}/messages`, root ? { text, thread: root } : { text }), text);
     load();
   };
+  const where = room.transport === "slack" ? "Slack" : "Kiro Files";
+  const row = (r) => /* @__PURE__ */ jsx(Message, { r, room, me, onThread: setThread, active: r.m.id === thread }, r.m.id);
   return /* @__PURE__ */ jsxs(Fragment, { children: [
     /* @__PURE__ */ jsxs("main", { className: "rr-main", children: [
       /* @__PURE__ */ jsxs("header", { className: "rr-head", children: [
+        narrow && /* @__PURE__ */ jsx("button", { type: "button", className: "rr-icon", "aria-label": "Rooms", onClick: openRail, "data-testid": "rr-rail-open", children: /* @__PURE__ */ jsx(PanelLeft, { size: 16 }) }),
         /* @__PURE__ */ jsxs("button", { type: "button", className: "rr-title", "aria-expanded": menu, "aria-haspopup": "dialog", onClick: () => setMenu(!menu), "data-testid": "rr-title", children: [
-          room.title,
+          /* @__PURE__ */ jsx(Hash, { size: 16, className: "rr-title-hash", "aria-hidden": "true" }),
+          /* @__PURE__ */ jsx("span", { className: "rr-title-text", children: room.title }),
           /* @__PURE__ */ jsx(ChevronDown, { size: 14 })
         ] }),
-        /* @__PURE__ */ jsx(Heads, { room }),
+        !narrow && /* @__PURE__ */ jsx("span", { className: "rr-where", title: `This room lives in ${where}`, children: where }),
         /* @__PURE__ */ jsx("span", { className: "rr-spacer" }),
-        /* @__PURE__ */ jsxs("button", { type: "button", className: "rr-code", onClick: copy, title: "Copy the room code", "data-testid": "rr-code", children: [
-          "Room code ",
+        /* @__PURE__ */ jsx(Heads, { room, onClick: () => setMenu(true) }),
+        /* @__PURE__ */ jsxs("button", { type: "button", className: "rr-code", onClick: copy, title: "Copy the room code", "aria-label": `Copy the room code ${room.code}`, "data-testid": "rr-code", children: [
+          !narrow && /* @__PURE__ */ jsx("span", { children: "Room code" }),
           /* @__PURE__ */ jsx("b", { children: room.code }),
-          copied ? /* @__PURE__ */ jsx(Check, { size: 13 }) : /* @__PURE__ */ jsx(Copy, { size: 13 })
-        ] })
+          copied ? /* @__PURE__ */ jsx(Check, { size: 13, className: "rr-ok" }) : /* @__PURE__ */ jsx(Copy, { size: 13 })
+        ] }),
+        /* @__PURE__ */ jsx("span", { className: "rr-sr", "aria-live": "polite", children: copied ? "Room code copied" : "" }),
+        /* @__PURE__ */ jsx("button", { type: "button", className: "rr-icon", "aria-label": "Room settings", title: "Room settings", onClick: () => setMenu(!menu), children: /* @__PURE__ */ jsx(Settings$1, { size: 16 }) })
       ] }),
       menu && /* @__PURE__ */ jsx(Settings, { room, stopped, api, reload, onClose: () => setMenu(false) }),
-      (stopped || room.stopped_by) && /* @__PURE__ */ jsx("div", { className: "rr-banner", "data-testid": "rr-stopped", children: room.stopped_by ? `${room.stopped_by} stopped all Bots.` : "All Bots are stopped." }),
+      (stopped || room.stopped_by) && /* @__PURE__ */ jsxs("div", { className: "rr-banner", "data-testid": "rr-stopped", children: [
+        /* @__PURE__ */ jsx(Square, { size: 13 }),
+        room.stopped_by ? `${room.stopped_by} stopped all Bots.` : "All Bots are stopped.",
+        /* @__PURE__ */ jsx("span", { className: "rr-banner-sub", children: "Messages still go out; no Bot wakes until someone resumes." })
+      ] }),
       room.state === "waiting_share" && /* @__PURE__ */ jsx(ShareStep, { room }),
       room.state === "waiting_friend" && /* @__PURE__ */ jsxs("div", { className: "rr-banner is-quiet", "data-testid": "rr-waiting", children: [
         "Waiting for ",
@@ -460,12 +1047,23 @@ function RoomView({ room, me, stopped, api, reload }) {
         {
           paged: main,
           testid: "rr-messages",
-          empty: "No messages yet.",
-          row: (m) => /* @__PURE__ */ jsx(Message, { m, room, onThread: setThread, active: m.id === thread }, m.id)
+          newLine,
+          empty: /* @__PURE__ */ jsx(Intro, { room }),
+          row
         }
       ),
-      /* @__PURE__ */ jsx(Composer, { disabled: readOnly, onSend: (t) => send(t), placeholder: "Message. Type @ to call a Bot." }),
-      /* @__PURE__ */ jsx(Progress, { board, room, onOpen: openThread })
+      /* @__PURE__ */ jsx(
+        Composer,
+        {
+          draft: draftKey(room.code),
+          room,
+          disabled: readOnly,
+          onSend: (t) => send(t),
+          placeholder: `Message #${room.title}`
+        },
+        `main-${room.code}`
+      ),
+      /* @__PURE__ */ jsx(Progress, { board, room, onOpen: setThread })
     ] }),
     thread && /* @__PURE__ */ jsx(
       Thread,
@@ -474,35 +1072,69 @@ function RoomView({ room, me, stopped, api, reload }) {
         root: find(main.list, thread) || find(side.list, thread),
         paged: side,
         room,
+        me,
         disabled: readOnly,
         onSend: (t) => send(t, thread),
-        onClose: () => setThread(null)
+        onClose: () => setThread(null),
+        overlay: narrow
       },
       thread
     )
   ] });
 }
-function Avatar({ m }) {
-  return /* @__PURE__ */ jsxs("span", { className: "rr-av-wrap", title: whoLine(m), children: [
-    /* @__PURE__ */ jsx("span", { className: `rr-av ${m.kind === "bot" ? "is-bot" : "is-person"}`, children: m.kind === "bot" ? /* @__PURE__ */ jsx(Bot, { size: 14 }) : /* @__PURE__ */ jsx(User, { size: 14 }) }),
-    m.kind === "bot" && m.mine === false && /* @__PURE__ */ jsx("span", { className: "rr-theirs", role: "img", "aria-label": `From ${m.owner}'s crew`, "data-testid": "rr-theirs", children: /* @__PURE__ */ jsx(Globe, { size: 9 }) })
+function Intro({ room }) {
+  const bots = (room.members || []).filter((m) => m.kind === "bot");
+  return /* @__PURE__ */ jsxs("div", { className: "rr-intro", children: [
+    /* @__PURE__ */ jsx("div", { className: "rr-intro-icon", children: /* @__PURE__ */ jsx(Hash, { size: 26 }) }),
+    /* @__PURE__ */ jsxs("h2", { children: [
+      "This is the very beginning of ",
+      /* @__PURE__ */ jsxs("b", { children: [
+        "#",
+        room.title
+      ] })
+    ] }),
+    /* @__PURE__ */ jsx("p", { className: "rr-muted", children: "Everyone here sees every message. A Bot only wakes when someone types its name with @." }),
+    /* @__PURE__ */ jsx("div", { className: "rr-intro-people", children: (room.members || []).map((m) => /* @__PURE__ */ jsxs("span", { className: "rr-person", children: [
+      /* @__PURE__ */ jsx(Avatar, { m, size: 20 }),
+      m.name
+    ] }, m.id)) }),
+    bots.length > 0 && /* @__PURE__ */ jsxs("p", { className: "rr-muted", children: [
+      "Try: ",
+      /* @__PURE__ */ jsxs("code", { children: [
+        "@",
+        bots[0].name,
+        " what can you do?"
+      ] })
+    ] })
   ] });
 }
-function Heads({ room }) {
-  return /* @__PURE__ */ jsx("span", { className: "rr-heads", "data-testid": "rr-heads", children: (room.members || []).map((m) => /* @__PURE__ */ jsx(Avatar, { m }, m.id)) });
+function Avatar({ m, size = 36 }) {
+  const h = hue(m.id);
+  return /* @__PURE__ */ jsxs("span", { className: "rr-av-wrap", title: whoLine(m), style: { "--av": `${size}px` }, children: [
+    /* @__PURE__ */ jsx("span", { className: `rr-av ${m.kind === "bot" ? "is-bot" : "is-person"}`, style: { "--h": h }, "aria-hidden": "true", children: m.kind === "bot" ? /* @__PURE__ */ jsx(Bot, { size: Math.round(size * 0.5) }) : initials(m.name) }),
+    m.kind === "bot" && m.mine === false && size >= 24 && /* @__PURE__ */ jsx("span", { className: "rr-theirs", role: "img", "aria-label": `From ${m.owner}'s crew`, "data-testid": "rr-theirs", children: /* @__PURE__ */ jsx(Globe, { size: 9 }) })
+  ] });
+}
+function Heads({ room, onClick }) {
+  const all = room.members || [];
+  return /* @__PURE__ */ jsxs("button", { type: "button", className: "rr-heads", onClick, title: all.map(whoLine).join("\n"), "aria-label": `${all.length} members`, "data-testid": "rr-heads", children: [
+    /* @__PURE__ */ jsx("span", { className: "rr-heads-stack", children: all.slice(0, 4).map((m) => /* @__PURE__ */ jsx(Avatar, { m, size: 22 }, m.id)) }),
+    /* @__PURE__ */ jsx("span", { className: "rr-heads-n", children: all.length })
+  ] });
 }
 function ShareStep({ room }) {
+  const where = room.transport === "slack" ? "Slack" : "Kiro Files";
   return /* @__PURE__ */ jsxs("div", { className: "rr-banner is-warn", "data-testid": "rr-share", children: [
     /* @__PURE__ */ jsxs("span", { children: [
       "Share this room with ",
       /* @__PURE__ */ jsx("b", { children: room.friend }),
       " in ",
-      room.transport === "slack" ? "Slack" : "Kiro Files",
+      where,
       ", then send them the room code."
     ] }),
     room.doc_url && /* @__PURE__ */ jsxs("a", { className: "rr-link", href: room.doc_url, target: "_blank", rel: "noreferrer", children: [
       "Open in ",
-      room.transport === "slack" ? "Slack" : "Kiro Files",
+      where,
       " ",
       /* @__PURE__ */ jsx(ExternalLink, { size: 12 })
     ] }),
@@ -510,45 +1142,95 @@ function ShareStep({ room }) {
   ] });
 }
 function Text({ text, room }) {
-  return /* @__PURE__ */ jsx("div", { className: "rr-text", children: mentionParts(text, room).map((p, i) => p.at ? /* @__PURE__ */ jsx("b", { className: "rr-at", children: p.at }, i) : /* @__PURE__ */ jsx("span", { children: p.t }, i)) });
+  return /* @__PURE__ */ jsx("div", { className: "rr-text", children: mentionParts(text, room).map((p, i) => p.at ? /* @__PURE__ */ jsx("span", { className: "rr-at", children: p.at }, i) : /* @__PURE__ */ jsx("span", { children: p.t }, i)) });
 }
-function Message({ m, room, onThread, active }) {
+function Message({ r, room, me, onThread, active }) {
+  const { m, day, unread, cont } = r;
   const who = memberOf(room, m.by);
-  return /* @__PURE__ */ jsxs("div", { className: `rr-msg ${active ? "is-active" : ""}`, "data-testid": "rr-msg", children: [
-    /* @__PURE__ */ jsx(Avatar, { m: who }),
-    /* @__PURE__ */ jsxs("div", { className: "rr-msg-body", children: [
-      /* @__PURE__ */ jsxs("div", { className: "rr-msg-head", children: [
-        /* @__PURE__ */ jsx("b", { children: who.name }),
-        who.kind === "bot" && /* @__PURE__ */ jsx("span", { className: "rr-tag", children: "Bot" }),
-        who.kind === "bot" && /* @__PURE__ */ jsx("span", { className: "rr-muted", children: who.owner }),
-        /* @__PURE__ */ jsx("span", { className: "rr-muted", children: clock(m.ts) }),
-        onThread && !(m.replies > 0) && /* @__PURE__ */ jsxs("button", { type: "button", className: "rr-replies is-quiet", onClick: () => onThread(m.id), children: [
-          /* @__PURE__ */ jsx(MessageSquare, { size: 12 }),
-          "Reply"
+  const [copied, setCopied] = useState(false);
+  const copyText = () => navigator.clipboard?.writeText(m.text || "").then(() => {
+    setCopied(true);
+    setTimeout(() => setCopied(false), 1200);
+  }).catch(() => {
+  });
+  const lit = mentionsMe(m, room, me);
+  return /* @__PURE__ */ jsxs(Fragment, { children: [
+    day && /* @__PURE__ */ jsx("div", { className: "rr-day", role: "separator", "aria-label": day, children: /* @__PURE__ */ jsx("span", { children: day }) }),
+    unread && /* @__PURE__ */ jsx("div", { className: "rr-new", role: "separator", "aria-label": "New messages", "data-testid": "rr-new-line", children: /* @__PURE__ */ jsx("span", { children: "New" }) }),
+    /* @__PURE__ */ jsxs("div", { className: `rr-msg ${cont ? "is-cont" : ""} ${active ? "is-active" : ""} ${lit ? "is-me" : ""}`, "data-testid": "rr-msg", "data-cont": cont ? "1" : "0", children: [
+      /* @__PURE__ */ jsx("div", { className: "rr-gutter", children: cont ? /* @__PURE__ */ jsx("time", { className: "rr-hover-time", dateTime: new Date(m.ts).toISOString(), children: timeLabel(m.ts).replace(/ [AP]M$/, "") }) : /* @__PURE__ */ jsx(Avatar, { m: who }) }),
+      /* @__PURE__ */ jsxs("div", { className: "rr-msg-body", children: [
+        !cont && /* @__PURE__ */ jsxs("div", { className: "rr-msg-head", children: [
+          /* @__PURE__ */ jsx("b", { className: "rr-name", children: who.name }),
+          who.kind === "bot" && /* @__PURE__ */ jsx("span", { className: "rr-tag", children: "Bot" }),
+          who.kind === "bot" && who.mine === false && /* @__PURE__ */ jsxs("span", { className: "rr-muted", children: [
+            who.owner,
+            "'s crew"
+          ] }),
+          who.kind === "bot" && who.mine !== false && /* @__PURE__ */ jsx("span", { className: "rr-muted", children: who.owner }),
+          /* @__PURE__ */ jsx("time", { className: "rr-time", dateTime: new Date(m.ts).toISOString(), title: new Date(m.ts).toLocaleString("en-US"), children: timeLabel(m.ts) }),
+          m.result && /* @__PURE__ */ jsxs("span", { className: "rr-result", children: [
+            /* @__PURE__ */ jsx(CircleCheck, { size: 12 }),
+            "Result"
+          ] })
+        ] }),
+        /* @__PURE__ */ jsx(Text, { text: m.text, room }),
+        m.files?.length > 0 && /* @__PURE__ */ jsx("div", { className: "rr-files", children: m.files.map((f) => /* @__PURE__ */ jsx(FileCard, { f }, f.url)) }),
+        onThread && m.replies > 0 && /* @__PURE__ */ jsxs("button", { type: "button", className: "rr-replies", onClick: () => onThread(m.id), "data-testid": "rr-replies", children: [
+          /* @__PURE__ */ jsx(MessageSquare, { size: 13 }),
+          /* @__PURE__ */ jsxs("b", { children: [
+            m.replies,
+            " ",
+            m.replies === 1 ? "reply" : "replies"
+          ] }),
+          /* @__PURE__ */ jsx("span", { className: "rr-replies-more", children: "View thread" })
         ] })
       ] }),
-      /* @__PURE__ */ jsx(Text, { text: m.text, room }),
-      m.files?.map((f) => /* @__PURE__ */ jsxs("a", { className: "rr-file", href: f.url, target: "_blank", rel: "noreferrer", children: [
-        f.name,
-        /* @__PURE__ */ jsx(ExternalLink, { size: 11 })
-      ] }, f.url)),
-      onThread && m.replies > 0 && /* @__PURE__ */ jsxs("button", { type: "button", className: "rr-replies", onClick: () => onThread(m.id), "data-testid": "rr-replies", children: [
-        /* @__PURE__ */ jsx(MessageSquare, { size: 12 }),
-        m.replies,
-        " ",
-        m.replies === 1 ? "reply" : "replies"
+      /* @__PURE__ */ jsxs("div", { className: "rr-tools", role: "toolbar", "aria-label": "Message actions", children: [
+        onThread && /* @__PURE__ */ jsx(
+          "button",
+          {
+            type: "button",
+            className: "rr-tool",
+            title: "Reply in thread",
+            "aria-label": "Reply in thread",
+            onClick: () => onThread(m.id),
+            "data-testid": "rr-reply",
+            children: /* @__PURE__ */ jsx(MessageSquare, { size: 15 })
+          }
+        ),
+        /* @__PURE__ */ jsx("button", { type: "button", className: "rr-tool", title: copied ? "Copied" : "Copy text", "aria-label": "Copy text", onClick: copyText, children: copied ? /* @__PURE__ */ jsx(Check, { size: 15, className: "rr-ok" }) : /* @__PURE__ */ jsx(Copy, { size: 15 }) })
       ] })
     ] })
   ] });
 }
+function FileCard({ f }) {
+  return /* @__PURE__ */ jsxs("a", { className: "rr-file", href: f.url, target: "_blank", rel: "noreferrer", title: `Open ${f.name}`, children: [
+    /* @__PURE__ */ jsx("span", { className: "rr-file-icon", "aria-hidden": "true", children: /* @__PURE__ */ jsx(FileText, { size: 18 }) }),
+    /* @__PURE__ */ jsxs("span", { className: "rr-file-meta", children: [
+      /* @__PURE__ */ jsx("b", { children: f.name }),
+      /* @__PURE__ */ jsxs("span", { children: [
+        fileKind(f.name),
+        " · Open in Kiro Files"
+      ] })
+    ] }),
+    /* @__PURE__ */ jsx(ExternalLink, { size: 13, className: "rr-file-go", "aria-hidden": "true" })
+  ] });
+}
 const EDGE = 400;
-function Paged({ paged, row, testid, empty: none, hide }) {
+function Paged({ paged, row, testid, empty: none, hide, newLine = null }) {
   const { list, setList, older } = paged;
   const ref = useRef(null);
   const anchor = useRef(null);
   const stick = useRef(true);
   const moving = useRef(false);
+  const seen = useRef(null);
   const items = useMemo(() => list ? shown(list).filter((m) => m.id !== hide) : [], [list, hide]);
+  const rows = useMemo(() => layout(items, { firstUnread: newLine }), [items, newLine]);
+  const fresh = /* @__PURE__ */ new Set();
+  if (seen.current && stick.current) {
+    for (const m of items) if (!seen.current.has(m.id)) fresh.add(m.id);
+  }
   const save = () => {
     const el = ref.current;
     if (!el) return;
@@ -563,14 +1245,21 @@ function Paged({ paged, row, testid, empty: none, hide }) {
   useLayoutEffect(() => {
     const el = ref.current;
     moving.current = false;
+    if (list) seen.current = /* @__PURE__ */ new Set([...seen.current || [], ...items.map((m) => m.id)]);
     if (!el || !list) return;
     if (stick.current) {
+      const nl = !anchor.current && newLine && el.querySelector('[data-testid="rr-new-line"]');
+      if (nl) {
+        el.scrollTop = Math.max(0, nl.offsetTop - 80);
+        save();
+        return;
+      }
       el.scrollTop = el.scrollHeight;
       return;
     }
     const a = anchor.current && el.querySelector(`[data-id="${CSS.escape(anchor.current.id)}"]`);
     if (a) el.scrollTop = a.offsetTop - anchor.current.top;
-  }, [items]);
+  }, [rows]);
   const onScroll = () => {
     const el = ref.current;
     if (!el || !list || moving.current) {
@@ -593,25 +1282,79 @@ function Paged({ paged, row, testid, empty: none, hide }) {
     setList(bottom);
   };
   return /* @__PURE__ */ jsxs("div", { className: "rr-scroll-wrap", children: [
-    /* @__PURE__ */ jsxs("div", { className: "rr-scroll", ref, onScroll, "data-testid": testid, "data-pages": list ? list.hi - list.lo + 1 : 0, children: [
-      list && olderCursor(list) && list.lo === 0 && /* @__PURE__ */ jsx("div", { className: "rr-more", "data-id": "__more", children: "Loading earlier messages…" }),
-      list && !items.length && /* @__PURE__ */ jsx("div", { className: "rr-empty", "data-id": "__none", children: none }),
-      items.map((m) => /* @__PURE__ */ jsx("div", { "data-id": m.id, children: row(m) }, m.id))
-    ] }),
+    /* @__PURE__ */ jsxs(
+      "div",
+      {
+        className: "rr-scroll",
+        ref,
+        onScroll,
+        "data-testid": testid,
+        "data-pages": list ? list.hi - list.lo + 1 : 0,
+        role: "log",
+        "aria-live": "polite",
+        "aria-relevant": "additions",
+        "aria-busy": !list,
+        children: [
+          !list && /* @__PURE__ */ jsx(SkeletonRows, {}),
+          list && olderCursor(list) && list.lo === 0 && /* @__PURE__ */ jsxs("div", { className: "rr-more", "data-id": "__more", children: [
+            /* @__PURE__ */ jsx("span", { className: "rr-spin", "aria-hidden": "true" }),
+            "Loading earlier messages…"
+          ] }),
+          list && !olderCursor(list) && list.lo === 0 && items.length > 0 && typeof none !== "string" && /* @__PURE__ */ jsx("div", { "data-id": "__intro", children: none }),
+          list && !items.length && /* @__PURE__ */ jsx("div", { className: "rr-empty", "data-id": "__none", children: none }),
+          rows.map((r) => /* @__PURE__ */ jsx("div", { "data-id": r.m.id, className: fresh.has(r.m.id) ? "rr-arrive" : void 0, children: row(r) }, r.m.id))
+        ]
+      }
+    ),
     list && (list.unseen > 0 || canDown(list)) && /* @__PURE__ */ jsxs("button", { type: "button", className: "rr-jump", onClick: jump, "data-testid": "rr-jump", children: [
       /* @__PURE__ */ jsx(ArrowDown, { size: 14 }),
       list.unseen > 0 ? `${list.unseen} new` : "Latest"
     ] })
   ] });
 }
-function Composer({ disabled, onSend, placeholder }) {
-  const [text, setText] = useState("");
+const drafts = /* @__PURE__ */ new Map();
+function Composer({ disabled, onSend, placeholder, room, draft }) {
+  const [text, setTextRaw] = useState(() => drafts.get(draft) || "");
+  const setText = (v) => setTextRaw((x) => {
+    const n = typeof v === "function" ? v(x) : v;
+    drafts.set(draft, n);
+    return n;
+  });
   const [err, setErr] = useState("");
+  const [at, setAt] = useState(null);
+  const [pick, setPick] = useState(0);
+  const box = useRef(null);
+  const options = useMemo(() => at ? mentionOptions(room, at.query) : [], [at, room]);
+  const open = !!at && options.length > 0;
+  useLayoutEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${Math.min(el.scrollHeight, 200)}px`;
+  }, [text]);
+  const look = (el) => {
+    setAt(mentionAt(el.value, el.selectionStart ?? el.value.length));
+    setPick(0);
+  };
+  const choose = (mem) => {
+    if (!at) return;
+    const r = applyMention(text, at, mem);
+    setText(r.text);
+    setAt(null);
+    requestAnimationFrame(() => {
+      const el = box.current;
+      if (el) {
+        el.focus();
+        el.setSelectionRange(r.caret, r.caret);
+      }
+    });
+  };
   const go = async () => {
     const t = text.trim();
     if (!t || disabled) return;
     setText("");
     setErr("");
+    setAt(null);
     try {
       await onSend(t);
     } catch (e) {
@@ -619,87 +1362,198 @@ function Composer({ disabled, onSend, placeholder }) {
       setErr(errorWords(e));
     }
   };
+  const startAt = () => {
+    const el = box.current;
+    if (!el) return;
+    const c = el.selectionStart ?? text.length;
+    const pre = c > 0 && !/\s/.test(text[c - 1]) ? " @" : "@";
+    const n = text.slice(0, c) + pre + text.slice(c);
+    setText(n);
+    requestAnimationFrame(() => {
+      el.focus();
+      const p = c + pre.length;
+      el.setSelectionRange(p, p);
+      setAt(mentionAt(n, p));
+    });
+  };
+  const onKey = (e) => {
+    if (open) {
+      if (e.key === "ArrowDown") {
+        e.preventDefault();
+        setPick((p) => (p + 1) % options.length);
+        return;
+      }
+      if (e.key === "ArrowUp") {
+        e.preventDefault();
+        setPick((p) => (p + options.length - 1) % options.length);
+        return;
+      }
+      if ((e.key === "Enter" || e.key === "Tab") && !e.shiftKey) {
+        e.preventDefault();
+        choose(options[pick]);
+        return;
+      }
+      if (e.key === "Escape") {
+        e.preventDefault();
+        e.stopPropagation();
+        setAt(null);
+        return;
+      }
+    }
+    if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+      e.preventDefault();
+      go();
+    }
+  };
+  const listId = `rr-at-${draft.replace(/[^\w-]/g, "_")}`;
   return /* @__PURE__ */ jsxs("div", { className: "rr-composer", children: [
-    err && /* @__PURE__ */ jsxs("div", { className: "rr-err", role: "alert", "data-testid": "rr-send-err", children: [
+    err && /* @__PURE__ */ jsxs("div", { className: "rr-err rr-send-err", role: "alert", "data-testid": "rr-send-err", children: [
       "Not sent: ",
       err
     ] }),
-    /* @__PURE__ */ jsxs("div", { className: "rr-box", children: [
+    /* @__PURE__ */ jsxs("div", { className: `rr-box ${disabled ? "is-off" : ""}`, children: [
+      open && /* @__PURE__ */ jsxs("ul", { className: "rr-at-list", role: "listbox", id: listId, "aria-label": "People and Bots", "data-testid": "rr-at-list", children: [
+        /* @__PURE__ */ jsx("li", { className: "rr-at-head", role: "presentation", children: "People and Bots in this room" }),
+        options.map((m, i) => /* @__PURE__ */ jsxs(
+          "li",
+          {
+            id: `${listId}-${i}`,
+            role: "option",
+            "aria-selected": i === pick,
+            className: `rr-at-opt ${i === pick ? "is-on" : ""}`,
+            onMouseDown: (e) => {
+              e.preventDefault();
+              choose(m);
+            },
+            onMouseEnter: () => setPick(i),
+            "data-testid": "rr-at-opt",
+            children: [
+              /* @__PURE__ */ jsx(Avatar, { m, size: 22 }),
+              /* @__PURE__ */ jsx("b", { children: m.name }),
+              /* @__PURE__ */ jsx("span", { className: "rr-muted", children: m.kind === "bot" ? `Bot · ${m.owner}${m.mine === false ? "'s crew" : ""}` : m.mine ? "you" : "person" })
+            ]
+          },
+          m.id
+        ))
+      ] }),
       /* @__PURE__ */ jsx(
         "textarea",
         {
+          ref: box,
           rows: 1,
           value: text,
           disabled,
-          placeholder,
+          placeholder: disabled ? "This room is closed." : placeholder,
           "aria-label": "Message",
           "data-testid": "rr-input",
-          onChange: (e) => setText(e.target.value),
-          onKeyDown: (e) => {
-            if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
-              e.preventDefault();
-              go();
-            }
-          }
+          role: "combobox",
+          "aria-expanded": open,
+          "aria-controls": open ? listId : void 0,
+          "aria-autocomplete": "list",
+          "aria-activedescendant": open ? `${listId}-${pick}` : void 0,
+          onChange: (e) => {
+            setText(e.target.value);
+            look(e.target);
+          },
+          onKeyDown: onKey,
+          onKeyUp: (e) => {
+            if (e.key === "ArrowLeft" || e.key === "ArrowRight" || e.key === "Home" || e.key === "End") look(e.target);
+          },
+          onClick: (e) => look(e.target),
+          onBlur: () => setAt(null)
         }
       ),
-      /* @__PURE__ */ jsx("button", { type: "button", className: "rr-send", "aria-label": "Send", disabled: disabled || !text.trim(), onClick: go, children: /* @__PURE__ */ jsx(ArrowUp, { size: 16 }) })
+      /* @__PURE__ */ jsxs("div", { className: "rr-box-bar", children: [
+        /* @__PURE__ */ jsx(
+          "button",
+          {
+            type: "button",
+            className: "rr-icon is-sm",
+            title: "Mention a person or Bot",
+            "aria-label": "Mention a person or Bot",
+            disabled,
+            onMouseDown: (e) => e.preventDefault(),
+            onClick: startAt,
+            "data-testid": "rr-at-btn",
+            children: /* @__PURE__ */ jsx(AtSign, { size: 15 })
+          }
+        ),
+        /* @__PURE__ */ jsxs("span", { className: "rr-box-hint", children: [
+          /* @__PURE__ */ jsx("kbd", { children: "Enter" }),
+          " to send · ",
+          /* @__PURE__ */ jsx("kbd", { children: "Shift" }),
+          " + ",
+          /* @__PURE__ */ jsx("kbd", { children: "Enter" }),
+          " for a new line"
+        ] }),
+        /* @__PURE__ */ jsx("span", { className: "rr-spacer" }),
+        /* @__PURE__ */ jsx("button", { type: "button", className: "rr-send", "aria-label": "Send", disabled: disabled || !text.trim(), onClick: go, "data-testid": "rr-send", children: /* @__PURE__ */ jsx(SendHorizontal, { size: 15 }) })
+      ] })
     ] })
   ] });
 }
 function Progress({ board, room, onOpen }) {
   const list = useMemo(() => chips(board, room), [board, room]);
   if (!list.length) return null;
-  return /* @__PURE__ */ jsx("div", { className: "rr-progress", "aria-label": "Progress", "data-testid": "rr-progress", children: list.map((c) => /* @__PURE__ */ jsxs(
-    "button",
-    {
-      type: "button",
-      className: `rr-chip is-${c.stage}`,
-      title: `${c.text} · ${clock(c.ts)}`,
-      onClick: () => onOpen(c.thread),
-      "data-testid": "rr-chip",
-      "data-stage": c.stage,
-      children: [
-        c.stage === "done" && /* @__PURE__ */ jsx(CircleCheck, { size: 14, "aria-hidden": "true" }),
-        /* @__PURE__ */ jsx("b", { children: c.label }),
-        /* @__PURE__ */ jsx("span", { className: "rr-chip-text", children: c.text })
-      ]
-    },
-    c.id
-  )) });
+  return /* @__PURE__ */ jsxs("div", { className: "rr-progress", "aria-label": "Progress", "data-testid": "rr-progress", children: [
+    /* @__PURE__ */ jsx("span", { className: "rr-progress-label", children: "Tasks" }),
+    list.map((c) => /* @__PURE__ */ jsxs(
+      "button",
+      {
+        type: "button",
+        className: `rr-chip is-${c.stage}`,
+        title: `${c.text} · ${timeLabel(c.ts)}`,
+        onClick: () => onOpen(c.thread),
+        "data-testid": "rr-chip",
+        "data-stage": c.stage,
+        children: [
+          c.stage === "done" ? /* @__PURE__ */ jsx(CircleCheck, { size: 13, "aria-hidden": "true" }) : /* @__PURE__ */ jsx("span", { className: "rr-chip-dot", "aria-hidden": "true" }),
+          /* @__PURE__ */ jsx("b", { children: c.label }),
+          /* @__PURE__ */ jsx("span", { className: "rr-chip-text", children: c.text })
+        ]
+      },
+      c.id
+    ))
+  ] });
 }
-function Thread({ rootId, root, paged, room, disabled, onSend, onClose }) {
+function Thread({ rootId, root, paged, room, me, disabled, onSend, onClose, overlay }) {
   useEffect(() => {
     const k = (e) => {
-      if (e.key === "Escape") onClose();
+      if (e.key === "Escape" && !e.defaultPrevented) onClose();
     };
     window.addEventListener("keydown", k);
     return () => window.removeEventListener("keydown", k);
   }, [onClose]);
   const n = root?.replies ?? 0;
-  return /* @__PURE__ */ jsxs("aside", { className: "rr-thread", "aria-label": "Thread", "data-testid": "rr-thread", children: [
-    /* @__PURE__ */ jsxs("div", { className: "rr-row rr-thread-head", children: [
-      /* @__PURE__ */ jsx("b", { children: "Thread" }),
+  return /* @__PURE__ */ jsxs("aside", { className: `rr-thread ${overlay ? "is-overlay" : ""}`, "aria-label": "Thread", "data-testid": "rr-thread", children: [
+    /* @__PURE__ */ jsxs("div", { className: "rr-thread-head", children: [
+      /* @__PURE__ */ jsxs("div", { className: "rr-thread-title", children: [
+        /* @__PURE__ */ jsx("b", { children: "Thread" }),
+        /* @__PURE__ */ jsxs("span", { className: "rr-muted", children: [
+          "#",
+          room.title
+        ] })
+      ] }),
       /* @__PURE__ */ jsx("span", { className: "rr-spacer" }),
-      /* @__PURE__ */ jsx("button", { type: "button", className: "rr-x", "aria-label": "Close thread", onClick: onClose, children: /* @__PURE__ */ jsx(X, { size: 14 }) })
+      /* @__PURE__ */ jsx("button", { type: "button", className: "rr-icon", "aria-label": "Close thread", title: "Close (Esc)", onClick: onClose, children: /* @__PURE__ */ jsx(X, { size: 16 }) })
     ] }),
-    root && /* @__PURE__ */ jsx("div", { className: "rr-thread-root", children: /* @__PURE__ */ jsx(Message, { m: root, room }) }),
-    /* @__PURE__ */ jsxs("div", { className: "rr-sep", children: [
+    root && /* @__PURE__ */ jsx("div", { className: "rr-thread-root", children: /* @__PURE__ */ jsx(Message, { r: { m: root, day: "", unread: false, cont: false }, room, me }) }),
+    /* @__PURE__ */ jsx("div", { className: "rr-sep", children: /* @__PURE__ */ jsxs("span", { children: [
       n,
       " ",
       n === 1 ? "reply" : "replies"
-    ] }),
+    ] }) }),
     /* @__PURE__ */ jsx(
       Paged,
       {
         paged,
         testid: "rr-thread-list",
-        empty: "No replies yet.",
+        empty: "No replies yet. Start the thread below.",
         hide: rootId,
-        row: (m) => /* @__PURE__ */ jsx(Message, { m, room })
+        row: (r) => /* @__PURE__ */ jsx(Message, { r, room, me })
       }
     ),
-    /* @__PURE__ */ jsx(Composer, { disabled, onSend, placeholder: "Reply" })
+    /* @__PURE__ */ jsx(Composer, { draft: draftKey(room.code, rootId), room, disabled, onSend, placeholder: "Reply…" }, `thread-${rootId}`)
   ] });
 }
 const tokens = (n) => n >= 1e6 ? `${+(n / 1e6).toFixed(1)}M` : `${Math.round((n || 0) / 1e3)}k`;
@@ -737,51 +1591,73 @@ function Settings({ room, stopped, api, reload, onClose }) {
     }
   };
   const settings = (body) => run(() => api.put(`${BASE}/rooms/${encodeURIComponent(room.code)}/settings`, body));
+  const pct = b.cap ? Math.min(100, Math.round(b.used / b.cap * 100)) : 0;
   return /* @__PURE__ */ jsxs("div", { className: "rr-menu", role: "dialog", "aria-label": "Room settings", ref: box, "data-testid": "rr-menu", children: [
-    /* @__PURE__ */ jsx("label", { className: "rr-label", htmlFor: "rr-rules", children: "Room rules" }),
-    /* @__PURE__ */ jsx(
-      "textarea",
-      {
-        id: "rr-rules",
-        className: "rr-rules",
-        rows: 5,
-        value: rules,
-        maxLength: r.max,
-        disabled: !r.editable,
-        onChange: (e) => setRules(e.target.value),
-        "data-testid": "rr-rules"
-      }
-    ),
-    r.editable && /* @__PURE__ */ jsxs("div", { className: "rr-row", children: [
-      /* @__PURE__ */ jsxs("span", { className: "rr-muted", children: [
-        rules.length,
-        "/",
-        r.max
+    /* @__PURE__ */ jsxs("div", { className: "rr-row rr-menu-head", children: [
+      /* @__PURE__ */ jsxs("b", { children: [
+        "#",
+        room.title
       ] }),
       /* @__PURE__ */ jsx("span", { className: "rr-spacer" }),
-      /* @__PURE__ */ jsx(Btn, { disabled: busy || rules === r.text, onClick: () => settings({ rules }), "data-testid": "rr-rules-save", children: "Save" })
+      /* @__PURE__ */ jsx("button", { type: "button", className: "rr-icon is-sm", "aria-label": "Close settings", onClick: onClose, children: /* @__PURE__ */ jsx(X, { size: 14 }) })
+    ] }),
+    /* @__PURE__ */ jsxs("div", { className: "rr-menu-sec", children: [
+      /* @__PURE__ */ jsx("span", { className: "rr-label", children: "Members" }),
+      (room.members || []).map((m) => /* @__PURE__ */ jsxs("div", { className: "rr-member", children: [
+        /* @__PURE__ */ jsx(Avatar, { m, size: 24 }),
+        /* @__PURE__ */ jsx("b", { children: m.name }),
+        /* @__PURE__ */ jsx("span", { className: "rr-muted", children: m.kind === "bot" ? `Bot · ${m.owner}` : m.mine ? "you" : "person" })
+      ] }, m.id))
+    ] }),
+    /* @__PURE__ */ jsxs("div", { className: "rr-menu-sec", children: [
+      /* @__PURE__ */ jsx("label", { className: "rr-label", htmlFor: "rr-rules", children: "Room rules" }),
+      /* @__PURE__ */ jsx(
+        "textarea",
+        {
+          id: "rr-rules",
+          className: "rr-rules",
+          rows: 5,
+          value: rules,
+          maxLength: r.max,
+          disabled: !r.editable,
+          onChange: (e) => setRules(e.target.value),
+          "data-testid": "rr-rules"
+        }
+      ),
+      r.editable && /* @__PURE__ */ jsxs("div", { className: "rr-row", children: [
+        /* @__PURE__ */ jsxs("span", { className: "rr-muted", children: [
+          rules.length,
+          "/",
+          r.max
+        ] }),
+        /* @__PURE__ */ jsx("span", { className: "rr-spacer" }),
+        /* @__PURE__ */ jsx(Btn, { disabled: busy || rules === r.text, onClick: () => settings({ rules }), "data-testid": "rr-rules-save", children: "Save" })
+      ] })
     ] }),
     /* @__PURE__ */ jsxs("label", { className: "rr-row rr-off", "data-testid": "rr-wake", children: [
       /* @__PURE__ */ jsx("input", { type: "checkbox", checked: !!room.wake_filter?.on, disabled: !room.wake_filter?.ready, readOnly: true }),
       "Check before waking a Bot",
       !room.wake_filter?.ready && /* @__PURE__ */ jsx("span", { className: "rr-soon", children: "Coming soon" })
     ] }),
-    /* @__PURE__ */ jsxs("div", { className: "rr-row", "data-testid": "rr-budget", children: [
-      /* @__PURE__ */ jsxs("span", { children: [
-        "Budget ",
-        tokens(b.used),
-        " / ",
-        tokens(b.cap),
-        " tokens"
+    /* @__PURE__ */ jsxs("div", { className: "rr-menu-sec", "data-testid": "rr-budget", children: [
+      /* @__PURE__ */ jsxs("div", { className: "rr-row", children: [
+        /* @__PURE__ */ jsxs("span", { children: [
+          "Budget ",
+          /* @__PURE__ */ jsx("b", { children: tokens(b.used) }),
+          " / ",
+          tokens(b.cap),
+          " tokens"
+        ] }),
+        /* @__PURE__ */ jsx("span", { className: "rr-spacer" }),
+        /* @__PURE__ */ jsxs(Btn, { disabled: busy, onClick: () => settings({ add_budget: true }), "data-testid": "rr-add-budget", children: [
+          /* @__PURE__ */ jsx(Plus, { size: 12 }),
+          "Add budget"
+        ] })
       ] }),
-      /* @__PURE__ */ jsx("span", { className: "rr-spacer" }),
-      /* @__PURE__ */ jsxs(Btn, { disabled: busy, onClick: () => settings({ add_budget: true }), "data-testid": "rr-add-budget", children: [
-        /* @__PURE__ */ jsx(Plus, { size: 12 }),
-        "Add budget"
-      ] })
+      /* @__PURE__ */ jsx("div", { className: "rr-meter", role: "meter", "aria-valuemin": 0, "aria-valuemax": 100, "aria-valuenow": pct, "aria-label": "Budget used", children: /* @__PURE__ */ jsx("span", { style: { width: `${pct}%` } }) })
     ] }),
     err && /* @__PURE__ */ jsx("div", { className: "rr-err", role: "alert", children: err }),
-    /* @__PURE__ */ jsxs("div", { className: "rr-row", children: [
+    /* @__PURE__ */ jsxs("div", { className: "rr-row rr-menu-foot", children: [
       stopped ? /* @__PURE__ */ jsx(Btn, { disabled: busy, onClick: () => run(() => api.post(`${BASE}/resume`, {})), "data-testid": "rr-resume", children: "Resume all Bots" }) : /* @__PURE__ */ jsxs(Btn, { danger: true, disabled: busy, onClick: () => run(() => api.post(`${BASE}/stop`, {})), "data-testid": "rr-stop", children: [
         /* @__PURE__ */ jsx(Square, { size: 12 }),
         "Stop all Bots"
