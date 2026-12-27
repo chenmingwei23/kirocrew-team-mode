@@ -11,8 +11,10 @@
   --rr-fs: 15px;
   --rr-fs-sm: 13px;
   --rr-fs-xs: 12px;
-  --rr-fs-2xs: 11px;
-  --rr-lh: 1.46;
+  --rr-fs-2xs: 11px;           /* hover time, New label */
+  --rr-fs-tag: 10px;           /* BOT tag, 600 caps */
+  --rr-fs-hero: 22px;
+  --rr-lh: 1.47;              /* 15px/22px */
 
   /* space */
   --rr-s1: 4px;
@@ -24,14 +26,16 @@
   --rr-gutter: 36px;           /* avatar column */
   --rr-gap: 10px;              /* avatar to text */
   --rr-head-h: 52px;           /* header height, rail and thread match it */
-  --rr-rail-w: 260px;
+  --rr-rail-w: 248px;
   --rr-thread-w: 400px;
 
   /* radius */
-  --rr-r-sm: 6px;
-  --rr-r: 8px;
-  --rr-r-lg: 10px;
-  --rr-r-xl: 14px;
+  --rr-r-xs: 3px;              /* tags, inline code, @ pill */
+  --rr-r-sm: 6px;              /* buttons, rail rows, icon buttons */
+  --rr-r: 8px;                 /* box, file card, hover bar, @ list */
+  --rr-r-lg: 8px;
+  --rr-r-xl: 12px;             /* dialogs, intro tile */
+  --rr-av-r: .22;              /* avatar radius = size x this */
   --rr-r-pill: 999px;
 
   /* colour: surfaces and lines */
@@ -58,9 +62,9 @@
   /* dark set (default) */
   color-scheme: dark;
   --rr-rail: color-mix(in srgb, var(--bg) 94%, var(--text) 6%);
-  --rr-hover: color-mix(in srgb, var(--text) 4.5%, transparent);
-  --rr-press: color-mix(in srgb, var(--text) 8%, transparent);
-  --rr-warn: var(--warn, #e0ae2e);
+  --rr-hover: color-mix(in srgb, var(--text) 6%, transparent);
+  --rr-press: color-mix(in srgb, var(--text) 10%, transparent);
+  --rr-warn: var(--warn, #d9a21b);
   --rr-warn-text: var(--warn-text, var(--rr-warn));
   --rr-warn-soft: color-mix(in srgb, var(--rr-warn) 13%, transparent);
   --rr-danger-soft: color-mix(in srgb, var(--rr-danger) 13%, transparent);
@@ -70,7 +74,7 @@
   --rr-bot-ink: 66%;           /* a Bot avatar's glyph lightness */
   --rr-shadow: 0 1px 2px rgb(0 0 0 / .25), 0 4px 14px rgb(0 0 0 / .25);
   --rr-shadow-lg: 0 10px 32px rgb(0 0 0 / .45), 0 1px 3px rgb(0 0 0 / .3);
-  --rr-scrim: rgb(0 0 0 / .5);
+  --rr-scrim: rgb(0 0 0 / .45);
   --rr-ring: 0 0 0 2px var(--rr-bg), 0 0 0 4px color-mix(in srgb, var(--rr-accent) 75%, transparent);
 }
 
@@ -78,10 +82,8 @@
 :root[data-theme$="light"] .rr {
   color-scheme: light;
   --rr-rail: color-mix(in srgb, var(--bg) 96%, var(--text) 4%);
-  --rr-hover: color-mix(in srgb, var(--text) 3.5%, transparent);
-  --rr-press: color-mix(in srgb, var(--text) 7%, transparent);
-  --rr-warn: var(--warn, #b7791f);
-  --rr-warn-soft: color-mix(in srgb, #f5c542 18%, transparent);
+  --rr-hover: color-mix(in srgb, var(--text) 4%, transparent);
+  --rr-press: color-mix(in srgb, var(--text) 8%, transparent);
   --rr-danger-soft: color-mix(in srgb, var(--rr-danger) 9%, transparent);
   --rr-ok-soft: color-mix(in srgb, var(--rr-ok) 11%, transparent);
   --rr-av-l1: 56%;
@@ -89,7 +91,7 @@
   --rr-bot-ink: 40%;
   --rr-shadow: 0 1px 2px rgb(16 24 40 / .06), 0 4px 14px rgb(16 24 40 / .08);
   --rr-shadow-lg: 0 10px 32px rgb(16 24 40 / .16), 0 1px 3px rgb(16 24 40 / .1);
-  --rr-scrim: rgb(16 24 40 / .32);
+  --rr-scrim: rgb(0 0 0 / .45);
 }
 
 /* narrow screens: tighter rows, smaller avatars */

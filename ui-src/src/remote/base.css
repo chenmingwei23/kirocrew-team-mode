@@ -30,7 +30,7 @@
 /* avatars: a person is coloured initials, a Bot a tinted tile with a Bot glyph */
 .rr-av-wrap { --av: 36px; position: relative; display: inline-flex; flex-shrink: 0; width: var(--av); height: var(--av); }
 .rr.is-narrow .rr-av-wrap { --av: 32px; }
-.rr-av { --h: 260; width: 100%; height: 100%; display: grid; place-items: center; border-radius: calc(var(--av) * .26);
+.rr-av { --h: 260; width: 100%; height: 100%; display: grid; place-items: center; border-radius: calc(var(--av) * var(--rr-av-r));
   font-size: calc(var(--av) * .38); font-weight: 700; letter-spacing: .01em; color: #fff; user-select: none;
   background: linear-gradient(145deg, hsl(var(--h) 62% var(--rr-av-l1)), hsl(calc(var(--h) + 24) 58% var(--rr-av-l2))); }
 .rr-av.is-bot { background: color-mix(in srgb, hsl(var(--h) 60% 52%) 18%, var(--rr-raise)); color: hsl(var(--h) 62% var(--rr-bot-ink));
