@@ -1,7 +1,8 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  applyMention, dayLabel, fileKind, firstUnreadId, GROUP_MS, hue, initials, layout, mentionAt, mentionOptions, mentionsMe, roomLabels,
+  applyMention, botLine, composerKey, dayLabel, fileKind, firstUnreadId, fullTime, GROUP_MS, hue, initials, isMyAt, jumpLabel, layout,
+  mentionAt, mentionNote, mentionOptions, mentionsMe, messageLink, roomLabels, startsBlock,
 } from './chatView.js'
 
 const room = {
@@ -78,4 +79,42 @@ test('avatars, file kinds and repeated room titles', () => {
   assert.equal(fileKind('price-list.md'), 'MD')
   assert.equal(fileKind('notes'), 'FILE')
   assert.deepEqual(roomLabels([{ code: 'A', title: 'x' }, { code: 'B', title: 'x' }, { code: 'C', title: 'y' }]), { A: 'A', B: 'B', C: '' })
+})
+
+test('grouping: one Bot id per block; a message that names me starts its own block', () => {
+  const rows = layout([
+    { id: '1', by: 'ana/sage', ts: at(9, 0) },
+    { id: '2', by: 'bob/sage', ts: at(9, 1) }, // same name, other owner: new block
+    { id: '3', by: 'bob/sage', ts: at(9, 2), text: 'hi @ana' },
+    { id: '4', by: 'bob/sage', ts: at(9, 3) },
+  ], { now: NOW })
+  assert.deepEqual(rows.map((r) => r.cont), [false, false, true, true])
+  const lit = rows.map((r) => mentionsMe(r.m, room, 'ana'))
+  assert.deepEqual(rows.map((r, i) => startsBlock(r, lit[i])), [true, true, true, false])
+})
+
+test('@ pills, @ list notes, BOT tooltip, jump words and message links', () => {
+  assert.equal(isMyAt('@ANA', room, 'ana'), true)
+  assert.equal(isMyAt('@bob', room, 'ana'), false)
+  assert.equal(isMyAt('@ana', room, 'nobody'), false)
+  assert.deepEqual(room.members.map(mentionNote), ['you', 'person', "ana's Bot", "bob's Bot"])
+  assert.equal(botLine(room.members[3]), "Pike · bob's Bot, from their crew")
+  assert.equal(botLine(room.members[2]), "Sage · ana's Bot")
+  assert.deepEqual([0, 1, 3].map(jumpLabel), ['Jump to latest', '1 new message', '3 new messages'])
+  assert.equal(messageLink('http://h/apps/team-mode#old', 'K7Q-29M', 'cmt_1'), 'http://h/apps/team-mode#room=K7Q-29M&msg=cmt_1')
+  assert.equal(fullTime(new Date(2026, 11, 26, 23, 49).getTime()), 'Saturday, Dec 26, 11:49 PM')
+})
+
+test('box keys: arrows wrap in the @ list, Enter or Tab picks, Esc closes; else Enter sends', () => {
+  const list = { open: true, pick: 0, count: 3 }
+  assert.deepEqual(composerKey({ key: 'ArrowDown' }, list), { do: 'move', pick: 1 })
+  assert.deepEqual(composerKey({ key: 'ArrowUp' }, list), { do: 'move', pick: 2 })
+  assert.deepEqual(composerKey({ key: 'Enter' }, list), { do: 'choose' })
+  assert.deepEqual(composerKey({ key: 'Tab' }, list), { do: 'choose' })
+  assert.deepEqual(composerKey({ key: 'Escape' }, list), { do: 'close' })
+  assert.deepEqual(composerKey({ key: 'Enter' }), { do: 'send' })
+  assert.equal(composerKey({ key: 'Enter', shiftKey: true }), null) // new line
+  assert.equal(composerKey({ key: 'Enter', isComposing: true }), null) // IME still composing
+  assert.equal(composerKey({ key: 'Tab' }), null)
+  assert.equal(composerKey({ key: 'ArrowDown' }, { open: true, count: 0 }), null) // empty list: keys act as usual
 })

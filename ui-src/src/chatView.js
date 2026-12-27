@@ -129,6 +129,63 @@ export function timeLabel(ms) {
   return new Date(ms).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })
 }
 
+/** The full date for a time's tooltip: "Saturday, Dec 26, 11:49 PM". */
+export function fullTime(ms) {
+  if (!ms) return ''
+  const d = new Date(ms)
+  return `${d.toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' })}, ${timeLabel(ms)}`
+}
+
+/** The row's grouping after the rules chatView.layout cannot see: a message that names me
+ *  always starts its own block, so it is seen (UI-REVIEW 2.6 rule 5). */
+export function startsBlock(r, lit) {
+  return !r.cont || !!lit
+}
+
+/** True when an @ pill names me (it takes the warn colour). */
+export function isMyAt(at, room, me) {
+  const mine = (room?.members || []).find((x) => x.id === me)
+  return !!mine && String(at || '').replace(/^@/, '').toLowerCase() === mine.name.toLowerCase()
+}
+
+/** The grey words beside a name in the @ list: a Bot names its owner, a person is a person. */
+export function mentionNote(m) {
+  if (m.kind === 'bot') return `${m.owner}'s Bot`
+  return m.mine ? 'you' : 'person'
+}
+
+/** The BOT tag's tooltip: "Pike · bob's Bot" (and whose crew, when it is not mine). */
+export function botLine(m) {
+  return `${m.name} · ${m.owner}'s Bot${m.mine === false ? ', from their crew' : ''}`
+}
+
+/** The "jump to latest" pill's words. */
+export function jumpLabel(unseen) {
+  if (unseen > 0) return `${unseen} new message${unseen === 1 ? '' : 's'}`
+  return 'Jump to latest'
+}
+
+/** A link to one message: this page with the room and message in the hash. */
+export function messageLink(href, code, id) {
+  return `${String(href || '').split('#')[0]}#room=${encodeURIComponent(code)}&msg=${encodeURIComponent(id)}`
+}
+
+/**
+ * What a key does in the message box. `open` = the @ list is showing with `count` rows.
+ * Returns { do: 'move', pick } | { do: 'choose' } | { do: 'close' } | { do: 'send' } | null
+ * (null: the key types as usual; Shift+Enter is a new line).
+ */
+export function composerKey(e, { open = false, pick = 0, count = 0 } = {}) {
+  if (open && count > 0) {
+    if (e.key === 'ArrowDown') return { do: 'move', pick: (pick + 1) % count }
+    if (e.key === 'ArrowUp') return { do: 'move', pick: (pick + count - 1) % count }
+    if ((e.key === 'Enter' || e.key === 'Tab') && !e.shiftKey) return { do: 'choose' }
+    if (e.key === 'Escape') return { do: 'close' }
+  }
+  if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) return { do: 'send' }
+  return null
+}
+
 /** A file's kind for its card: the extension in capitals, or FILE. */
 export function fileKind(name) {
   const m = String(name || '').match(/\.([a-z0-9]{1,6})$/i)
