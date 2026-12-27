@@ -12,7 +12,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useAppApi } from '@kirocrew/app-sdk'
 import { Btn } from '@kirocrew/app-sdk/ui'
-import { Hash, PanelLeft, X } from 'lucide-react'
+import { Hash, Menu, X } from 'lucide-react'
 import tokensCss from './remote/tokens.css?inline'
 import baseCss from './remote/base.css?inline'
 import roomListCss from './remote/RoomList.css?inline'
@@ -24,7 +24,7 @@ import threadCss from './remote/ThreadPanel.css?inline'
 import { errorWords } from './remoteModel.js'
 import { draftKey, firstUnreadId } from './chatView.js'
 import { find, shown } from './pageModel.js'
-import { BASE, SkeletonRows, useMedia, usePoll } from './remote/shared.jsx'
+import { BASE, Note, SkeletonRows, useMedia, useNote, usePoll } from './remote/shared.jsx'
 import { useRoom } from './remote/data.js'
 import RoomList from './remote/RoomList.jsx'
 import RoomHeader from './remote/RoomHeader.jsx'
@@ -108,7 +108,7 @@ function ErrorState({ text, retry }) {
 function NoRooms({ narrow, openRail }) {
   return (
     <>
-      {narrow && <header className="rr-head"><button type="button" className="rr-icon" aria-label="Rooms" onClick={openRail}><PanelLeft size={16} /></button></header>}
+      {narrow && <header className="rr-head"><button type="button" className="rr-icon" aria-label="Rooms" onClick={openRail}><Menu size={17} /></button></header>}
       <div className="rr-state" data-testid="rr-none">
         <div className="rr-state-icon"><Hash size={22} /></div>
         <b>No rooms yet.</b>
@@ -139,14 +139,29 @@ function RoomView({ room, me, stopped, api, reload, narrow, openRail }) {
     load()
   }
   const row = (r) => <Message key={r.m.id} r={r} room={room} me={me} onThread={setThread} active={r.m.id === thread} />
+  const [note, say] = useNote()
+  // B2: a task chip opens its thread, and the message it points at flashes once
+  const openTask = useCallback((id) => {
+    setThread(id)
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      const els = [document.querySelector(`[data-testid="rr-messages"] [data-id="${CSS.escape(id)}"]`), document.querySelector('.rr-thread-root')]
+      for (const el of els) {
+        if (!el) continue
+        el.classList.remove('rr-flash'); void el.offsetWidth; el.classList.add('rr-flash') // eslint-disable-line no-void
+        setTimeout(() => el.classList.remove('rr-flash'), 1300)
+      }
+    }))
+  }, [])
+  const halted = stopped || !!room.stopped_by
   return (
     <>
       <main className="rr-main">
-        <RoomHeader room={room} stopped={stopped} api={api} reload={reload} narrow={narrow} openRail={openRail} />
+        <RoomHeader room={room} stopped={stopped} api={api} reload={reload} narrow={narrow} openRail={openRail} say={say} />
         <MessageList paged={main} testid="rr-messages" newLine={newLine} empty={<Intro room={room} />} row={row} />
+        <Note text={note} />
         <Composer key={`main-${room.code}`} draft={draftKey(room.code)} room={room} disabled={readOnly}
-          onSend={(t) => send(t)} placeholder={`Message #${room.title}`} />
-        <ProgressRow board={board} room={room} onOpen={setThread} />
+          onSend={(t) => send(t)} placeholder={halted ? 'Bots are stopped. Messages still reach people.' : `Message #${room.title}`} />
+        <ProgressRow board={board} room={room} onOpen={openTask} />
       </main>
       {thread && <ThreadPanel key={thread} rootId={thread} root={find(main.list, thread) || find(side.list, thread)} paged={side} room={room} me={me}
         disabled={readOnly} onSend={(t) => send(t, thread)} onClose={() => setThread(null)} overlay={narrow} />}
