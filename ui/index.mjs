@@ -2,7 +2,7 @@ import { jsx, jsxs, Fragment } from "react/jsx-runtime";
 import { useState, useEffect, useRef, useCallback, useMemo, useLayoutEffect } from "react";
 import { useAppApi } from "@kirocrew/app-sdk";
 import { Input, Btn } from "@kirocrew/app-sdk/ui";
-import { Bot, Globe, Plus, LogIn, X, MessageSquare, Hash, PanelLeft, ChevronDown, Check, Copy, Settings as Settings$1, Square, ExternalLink, ArrowDown, CircleCheck, FileText, AtSign, SendHorizontal } from "lucide-react";
+import { Bot, Globe, Plus, LogIn, X, MessageSquare, Hash, Menu, ChevronDown, Check, Copy, Settings as Settings$1, Square, ExternalLink, ArrowDown, CircleCheck, FileText, AtSign, SendHorizontal, ChevronUp } from "lucide-react";
 import { u as useBots } from "./useBots.mjs";
 const tokensCss = `/* Team Mode room page: the one place for colour, space, type size, radius, shadow and motion.
    Every component file reads these --rr-* variables and nothing else for its look.
@@ -106,7 +106,7 @@ const tokensCss = `/* Team Mode room page: the one place for colour, space, type
   --rr-gutter: 32px;
 }
 `;
-const baseCss = '/* Shared by every part of the room page: the root, small atoms (icon button, kbd, avatar),\n   page states (loading, error), the toast, and all motion. Values come from tokens.css. */\n.rr {\n  display: flex; flex-direction: column; flex: 1; height: 100%; min-height: 0; position: relative; overflow: hidden;\n  font-family: var(--rr-font); font-size: var(--rr-fs); line-height: var(--rr-lh); color: var(--rr-text); background: var(--rr-bg);\n  -webkit-font-smoothing: antialiased;\n}\n.rr * { box-sizing: border-box; }\n.rr button, .rr textarea, .rr select, .rr input { font-family: inherit; }\n.rr :focus-visible { outline: none; box-shadow: var(--rr-ring); }\n.rr kbd { font-family: var(--rr-font); font-size: var(--rr-fs-2xs); padding: 0 var(--rr-s1); border: 1px solid var(--rr-line); border-bottom-width: 2px;\n  border-radius: var(--rr-s1); background: var(--rr-raise); color: var(--rr-muted); }\n.rr code { font-family: var(--rr-mono); font-size: .88em; padding: 1px 5px; border-radius: var(--rr-s1); background: var(--rr-press); }\n.rr-grid { flex: 1; min-height: 0; display: flex; position: relative; }\n.rr-main { flex: 1; min-width: 0; display: flex; flex-direction: column; position: relative; }\n.rr-spacer { flex: 1; }\n.rr-row { display: flex; align-items: center; gap: var(--rr-s2); }\n.rr-muted { color: var(--rr-muted); font-size: var(--rr-fs-xs); font-weight: 400; }\n.rr-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }\n.rr-empty { margin: auto; color: var(--rr-muted); padding: 24px; text-align: center; }\n.rr-err { color: var(--rr-danger-text); font-size: var(--rr-fs-sm); }\n.rr-ok { color: var(--rr-ok-text); }\n\n.rr-icon { display: inline-grid; place-items: center; flex-shrink: 0; width: 30px; height: 30px; padding: 0; border: 0; border-radius: var(--rr-r);\n  background: none; color: var(--rr-muted); cursor: pointer; transition: background-color var(--rr-fast), color var(--rr-fast); }\n.rr-icon.is-sm { width: 26px; height: 26px; border-radius: var(--rr-r-sm); }\n.rr-icon:hover:not(:disabled), .rr-icon[aria-expanded="true"] { background: var(--rr-press); color: var(--rr-text-strong); }\n.rr-icon:disabled { opacity: .45; cursor: default; }\n\n/* avatars: a person is coloured initials, a Bot a tinted tile with a Bot glyph */\n.rr-av-wrap { --av: 36px; position: relative; display: inline-flex; flex-shrink: 0; width: var(--av); height: var(--av); }\n.rr.is-narrow .rr-av-wrap { --av: 32px; }\n.rr-av { --h: 260; width: 100%; height: 100%; display: grid; place-items: center; border-radius: calc(var(--av) * var(--rr-av-r));\n  font-size: calc(var(--av) * .38); font-weight: 700; letter-spacing: .01em; color: #fff; user-select: none;\n  background: linear-gradient(145deg, hsl(var(--h) 62% var(--rr-av-l1)), hsl(calc(var(--h) + 24) 58% var(--rr-av-l2))); }\n.rr-av.is-bot { background: color-mix(in srgb, hsl(var(--h) 60% 52%) 18%, var(--rr-raise)); color: hsl(var(--h) 62% var(--rr-bot-ink));\n  border: 1px solid color-mix(in srgb, hsl(var(--h) 60% 52%) 35%, transparent); }\n.rr-theirs { position: absolute; right: -3px; bottom: -3px; width: 15px; height: 15px; border-radius: 50%; display: grid; place-items: center;\n  background: var(--rr-warn); color: #1b1300; box-shadow: 0 0 0 2px var(--rr-bg); }\n\n/* page states */\n.rr-state { margin: auto; display: flex; flex-direction: column; align-items: center; gap: var(--rr-s2); max-width: 340px; padding: 32px; text-align: center; }\n.rr-state b { font-size: var(--rr-fs-title); color: var(--rr-text-strong); }\n.rr-state-icon { width: 52px; height: 52px; display: grid; place-items: center; border-radius: var(--rr-r-xl); margin-bottom: var(--rr-s1);\n  background: var(--rr-accent-soft); color: var(--rr-accent); }\n.rr-state-icon.is-danger { background: var(--rr-danger-soft); color: var(--rr-danger); }\n.rr-skel { display: block; height: 12px; border-radius: var(--rr-r-sm); background: var(--rr-press); position: relative; overflow: hidden; }\n.rr-skel::after { content: ""; position: absolute; inset: 0; transform: translateX(-100%);\n  background: linear-gradient(90deg, transparent, var(--rr-hover), transparent); animation: rr-shimmer 1.4s infinite; }\n.rr-skel-room { height: 14px; margin: 9px var(--rr-s3); }\n.rr-skel-list { padding: 18px var(--rr-pad); display: flex; flex-direction: column; gap: 22px; }\n.rr-skel-row { display: flex; gap: var(--rr-gap); }\n.rr-skel-av { width: 36px; height: 36px; border-radius: 9px; flex-shrink: 0; }\n.rr-skel-lines { flex: 1; display: flex; flex-direction: column; gap: 9px; padding-top: 3px; }\n\n/* toast */\n.rr-toast { position: absolute; bottom: 86px; left: 50%; transform: translateX(-50%); z-index: 40; display: inline-flex; align-items: center; gap: 10px;\n  padding: var(--rr-s2) var(--rr-s2) var(--rr-s2) 14px; border: 1px solid var(--rr-line); border-radius: var(--rr-r-lg); background: var(--rr-raise);\n  color: var(--rr-text); font-size: var(--rr-fs-sm); box-shadow: var(--rr-shadow-lg); animation: rr-rise var(--rr-mid) var(--rr-ease); }\n.rr-toast-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--rr-danger); }\n.rr-toast-btn { border: 0; background: var(--rr-press); color: var(--rr-text-strong); font-size: var(--rr-fs-xs); font-weight: 700; padding: var(--rr-s1) 10px;\n  border-radius: var(--rr-r-sm); cursor: pointer; }\n\n/* motion: only where it says something (a new row, a panel arriving, work in progress) */\n@keyframes rr-shimmer { to { transform: translateX(100%); } }\n@keyframes rr-arrive { from { opacity: 0; transform: translateY(6px); } }\n@keyframes rr-pop { from { opacity: 0; transform: translateY(4px) scale(.98); } }\n@keyframes rr-rise { from { opacity: 0; transform: translate(-50%, 6px); } }\n@keyframes rr-slide { from { opacity: .4; transform: translateX(16px); } }\n@keyframes rr-drawer { from { transform: translateX(-100%); } }\n@keyframes rr-fade { from { opacity: 0; } }\n@keyframes rr-turn { to { transform: rotate(360deg); } }\n@keyframes rr-breathe { 50% { opacity: .35; } }\n@media (prefers-reduced-motion: reduce) {\n  .rr *, .rr *::before, .rr *::after { animation: none !important; transition: none !important; }\n}\n';
+const baseCss = '/* Shared by every part of the room page: the root, small atoms (icon button, kbd, avatar),\n   page states (loading, error), the toast, and all motion. Values come from tokens.css. */\n.rr {\n  display: flex; flex-direction: column; flex: 1; height: 100%; min-height: 0; position: relative; overflow: hidden;\n  font-family: var(--rr-font); font-size: var(--rr-fs); line-height: var(--rr-lh); color: var(--rr-text); background: var(--rr-bg);\n  -webkit-font-smoothing: antialiased;\n}\n.rr * { box-sizing: border-box; }\n.rr button, .rr textarea, .rr select, .rr input { font-family: inherit; }\n.rr :focus-visible { outline: none; box-shadow: var(--rr-ring); }\n.rr kbd { font-family: var(--rr-font); font-size: var(--rr-fs-2xs); padding: 0 var(--rr-s1); border: 1px solid var(--rr-line); border-bottom-width: 2px;\n  border-radius: var(--rr-s1); background: var(--rr-raise); color: var(--rr-muted); }\n.rr code { font-family: var(--rr-mono); font-size: .88em; padding: 1px 5px; border-radius: var(--rr-s1); background: var(--rr-press); }\n.rr-grid { flex: 1; min-height: 0; display: flex; position: relative; }\n.rr-main { flex: 1; min-width: 0; display: flex; flex-direction: column; position: relative; }\n.rr-spacer { flex: 1; }\n.rr-row { display: flex; align-items: center; gap: var(--rr-s2); }\n.rr-muted { color: var(--rr-muted); font-size: var(--rr-fs-xs); font-weight: 400; }\n.rr-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }\n.rr-empty { margin: auto; color: var(--rr-muted); padding: 24px; text-align: center; }\n.rr-err { color: var(--rr-danger-text); font-size: var(--rr-fs-sm); }\n.rr-ok { color: var(--rr-ok-text); }\n\n.rr-icon { display: inline-grid; place-items: center; flex-shrink: 0; width: 30px; height: 30px; padding: 0; border: 0; border-radius: var(--rr-r);\n  background: none; color: var(--rr-muted); cursor: pointer; transition: background-color var(--rr-fast), color var(--rr-fast); }\n.rr-icon.is-sm { width: 26px; height: 26px; border-radius: var(--rr-r-sm); }\n.rr-icon:hover:not(:disabled), .rr-icon[aria-expanded="true"] { background: var(--rr-press); color: var(--rr-text-strong); }\n.rr-icon:disabled { opacity: .45; cursor: default; }\n\n/* avatars: a person is coloured initials, a Bot a tinted tile with a Bot glyph */\n.rr-av-wrap { --av: 36px; position: relative; display: inline-flex; flex-shrink: 0; width: var(--av); height: var(--av); }\n.rr.is-narrow .rr-av-wrap { --av: 32px; }\n.rr-av { --h: 260; width: 100%; height: 100%; display: grid; place-items: center; border-radius: calc(var(--av) * var(--rr-av-r));\n  font-size: calc(var(--av) * .38); font-weight: 700; letter-spacing: .01em; color: #fff; user-select: none;\n  background: linear-gradient(145deg, hsl(var(--h) 62% var(--rr-av-l1)), hsl(calc(var(--h) + 24) 58% var(--rr-av-l2))); }\n.rr-av.is-bot { background: color-mix(in srgb, hsl(var(--h) 60% 52%) 18%, var(--rr-raise)); color: hsl(var(--h) 62% var(--rr-bot-ink));\n  border: 1px solid color-mix(in srgb, hsl(var(--h) 60% 52%) 35%, transparent); }\n.rr-theirs { position: absolute; right: -3px; bottom: -3px; width: 15px; height: 15px; border-radius: 50%; display: grid; place-items: center;\n  background: var(--rr-warn); color: #1b1300; box-shadow: 0 0 0 2px var(--rr-bg); }\n\n/* page states */\n.rr-state { margin: auto; display: flex; flex-direction: column; align-items: center; gap: var(--rr-s2); max-width: 340px; padding: 32px; text-align: center; }\n.rr-state b { font-size: var(--rr-fs-title); color: var(--rr-text-strong); }\n.rr-state-icon { width: 52px; height: 52px; display: grid; place-items: center; border-radius: var(--rr-r-xl); margin-bottom: var(--rr-s1);\n  background: var(--rr-accent-soft); color: var(--rr-accent); }\n.rr-state-icon.is-danger { background: var(--rr-danger-soft); color: var(--rr-danger); }\n.rr-skel { display: block; height: 12px; border-radius: var(--rr-r-sm); background: var(--rr-press); position: relative; overflow: hidden; }\n.rr-skel::after { content: ""; position: absolute; inset: 0; transform: translateX(-100%);\n  background: linear-gradient(90deg, transparent, var(--rr-hover), transparent); animation: rr-shimmer 1.4s infinite; }\n.rr-skel-room { height: 14px; margin: 9px var(--rr-s3); }\n.rr-skel-list { padding: 18px var(--rr-pad); display: flex; flex-direction: column; gap: 22px; }\n.rr-skel-row { display: flex; gap: var(--rr-gap); }\n.rr-skel-av { width: 36px; height: 36px; border-radius: 9px; flex-shrink: 0; }\n.rr-skel-lines { flex: 1; display: flex; flex-direction: column; gap: 9px; padding-top: 3px; }\n\n/* toast */\n.rr-toast { position: absolute; bottom: 86px; left: 50%; transform: translateX(-50%); z-index: 40; display: inline-flex; align-items: center; gap: 10px;\n  padding: var(--rr-s2) var(--rr-s2) var(--rr-s2) 14px; border: 1px solid var(--rr-line); border-radius: var(--rr-r-lg); background: var(--rr-raise);\n  color: var(--rr-text); font-size: var(--rr-fs-sm); box-shadow: var(--rr-shadow-lg); animation: rr-rise var(--rr-mid) var(--rr-ease); }\n.rr-toast-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--rr-danger); }\n.rr-toast-btn { border: 0; background: var(--rr-press); color: var(--rr-text-strong); font-size: var(--rr-fs-xs); font-weight: 700; padding: var(--rr-s1) 10px;\n  border-radius: var(--rr-r-sm); cursor: pointer; }\n\n/* note (D4): a short dark pill 16px above the box, 2 s */\n.rr-note-wrap { position: relative; height: 0; z-index: 12; }\n.rr-note { position: absolute; left: 50%; bottom: var(--rr-s4); transform: translateX(-50%); height: 36px; display: inline-flex; align-items: center;\n  padding: 0 var(--rr-s4); border-radius: var(--rr-r); background: var(--rr-text-strong); color: var(--rr-bg); font-size: var(--rr-fs-sm); font-weight: 600;\n  white-space: nowrap; box-shadow: var(--rr-shadow-lg); animation: rr-rise .16s var(--rr-ease); }\n\n/* B2: the message a task chip opened flashes once */\n.rr-flash > .rr-msg { animation: rr-flash 1.2s var(--rr-ease); }\n@keyframes rr-flash { 0%, 40% { background: var(--rr-warn-soft); } }\n\n/* motion: only where it says something (a new row, a panel arriving, work in progress) */\n@keyframes rr-shimmer { to { transform: translateX(100%); } }\n@keyframes rr-arrive { from { opacity: 0; transform: translateY(6px); } }\n@keyframes rr-pop { from { opacity: 0; transform: translateY(4px) scale(.98); } }\n@keyframes rr-rise { from { opacity: 0; transform: translate(-50%, 6px); } }\n@keyframes rr-slide { from { opacity: .4; transform: translateX(16px); } }\n@keyframes rr-drawer { from { transform: translateX(-100%); } }\n@keyframes rr-fade { from { opacity: 0; } }\n@keyframes rr-turn { to { transform: rotate(360deg); } }\n@keyframes rr-breathe { 50% { opacity: .35; } }\n@media (prefers-reduced-motion: reduce) {\n  .rr *, .rr *::before, .rr *::after { animation: none !important; transition: none !important; }\n}\n';
 const roomListCss = '/* RoomList: the left column (a drawer on narrow screens), New room and Join room. */\n.rr-rail { width: var(--rr-rail-w); flex-shrink: 0; display: flex; flex-direction: column; background: var(--rr-rail); border-right: 1px solid var(--rr-line); }\n.rr-rail-head { display: flex; align-items: center; gap: 2px; height: var(--rr-head-h); padding: 0 10px 0 var(--rr-s4); border-bottom: 1px solid var(--rr-line); }\n.rr-rail-head b { font-size: 16px; color: var(--rr-text-strong); letter-spacing: -.01em; }\n.rr-rail-form { padding: 10px 10px 0; }\n.rr-section { display: flex; align-items: center; gap: 6px; padding: 14px var(--rr-s4) var(--rr-s1); font-size: var(--rr-fs-xs); font-weight: 600; color: var(--rr-muted); }\n.rr-section-n { font-weight: 500; opacity: .8; }\n.rr-rooms { flex: 1; overflow-y: auto; padding: 2px var(--rr-s2) 10px; display: flex; flex-direction: column; gap: 1px; scrollbar-width: thin; }\n.rr-room { display: flex; align-items: center; gap: var(--rr-s2); width: 100%; min-height: 30px; padding: var(--rr-s1) 10px; border: 0; border-radius: var(--rr-r);\n  background: none; color: var(--muted-strong, var(--rr-muted)); text-align: left; cursor: pointer; font-size: var(--rr-fs); transition: background-color var(--rr-fast); }\n.rr-room:hover { background: var(--rr-press); color: var(--rr-text); }\n.rr-room.is-unread { color: var(--rr-text-strong); font-weight: 700; }\n.rr-room[aria-current="true"] { background: var(--rr-accent); color: var(--rr-on-accent); font-weight: 600; }\n.rr-room[aria-current="true"] .rr-room-code { color: inherit; opacity: .75; }\n.rr-room-icon { display: grid; place-items: center; width: 16px; opacity: .85; flex-shrink: 0; }\n.rr-room-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }\n.rr-room-code { margin-left: 6px; font-family: var(--rr-mono); font-size: var(--rr-fs-2xs); font-weight: 400; color: var(--rr-muted); letter-spacing: .02em; }\n.rr-badge { min-width: 20px; height: 18px; padding: 0 6px; display: inline-grid; place-items: center; border-radius: var(--rr-r-pill); flex-shrink: 0;\n  background: var(--rr-danger); color: #fff; font-size: 11.5px; font-weight: 700; }\n.rr-rail-empty { padding: var(--rr-s2) 10px; color: var(--rr-muted); font-size: var(--rr-fs-sm); }\n.rr-rail-foot { padding: 10px var(--rr-s4); border-top: 1px solid var(--rr-line); display: flex; align-items: center; gap: 3px; }\n.rr.is-narrow .rr-rail-foot { display: none; }\n\n.rr-form { display: flex; flex-direction: column; gap: 10px; padding: var(--rr-s3); border: 1px solid var(--rr-line); border-radius: var(--rr-r-lg);\n  background: var(--rr-raise); box-shadow: var(--rr-shadow); animation: rr-pop .16s var(--rr-ease); }\n.rr-form > button { justify-content: center; }\n.rr-form-hint { color: var(--rr-muted); font-size: var(--rr-fs-xs); margin-top: -6px; }\n.rr-field { display: flex; flex-direction: column; gap: var(--rr-s1); font-size: var(--rr-fs-xs); font-weight: 600; color: var(--rr-muted); }\n.rr-select { padding: 7px var(--rr-s2); border: 1px solid var(--rr-line); border-radius: var(--rr-r); background: var(--rr-bg); color: var(--rr-text); font-size: var(--rr-fs-sm); }\n\n/* drawer (narrow) */\n.rr-rail.is-drawer { position: absolute; z-index: 30; top: 0; bottom: 0; left: 0; width: min(300px, 86%); box-shadow: var(--rr-shadow-lg);\n  animation: rr-drawer var(--rr-mid) var(--rr-ease); }\n.rr-scrim { position: absolute; inset: 0; z-index: 25; border: 0; padding: 0; background: var(--rr-scrim); animation: rr-fade var(--rr-mid); cursor: default; }\n';
 const roomHeaderCss = `/* RoomHeader: the room's name bar, its banners (stopped, share, waiting) and the settings menu. */
 .rr-head { display: flex; align-items: center; gap: var(--rr-s2); height: var(--rr-head-h); flex-shrink: 0; padding: 0 var(--rr-s3) 0 14px;
@@ -123,24 +123,32 @@ const roomHeaderCss = `/* RoomHeader: the room's name bar, its banners (stopped,
 .rr-heads-stack { display: inline-flex; }
 .rr-heads-stack > .rr-av-wrap + .rr-av-wrap { margin-left: -6px; }
 .rr-heads-stack .rr-av { box-shadow: 0 0 0 2px var(--rr-bg); }
-.rr.is-narrow .rr-heads-stack .rr-av-wrap { --av: 22px; }
+.rr-heads-n { font-variant-numeric: tabular-nums; }
 .rr.is-narrow .rr-heads-stack > .rr-av-wrap:nth-child(n + 3) { display: none; }
-.rr-code { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 10px; border: 1px solid var(--rr-line); border-radius: var(--rr-r);
-  background: none; color: var(--rr-muted); font-size: var(--rr-fs-xs); cursor: pointer; white-space: nowrap; }
+.rr-code { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 var(--rr-s2); border: 1px solid var(--rr-line); border-radius: var(--rr-r-sm);
+  background: none; color: var(--rr-muted); cursor: pointer; white-space: nowrap; flex-shrink: 0; }
 .rr-code:hover { background: var(--rr-hover); color: var(--rr-text); }
-.rr-code b { color: var(--rr-text-strong); font-family: var(--rr-mono); font-size: 12.5px; letter-spacing: .06em; }
+.rr-code b { color: var(--rr-text-strong); font-family: var(--rr-mono); font-size: var(--rr-fs-sm); font-weight: 700; letter-spacing: .06em; }
+.rr.is-narrow .rr-code { width: 30px; padding: 0; justify-content: center; border-color: transparent; }
+.rr-title-chev { color: var(--rr-muted); flex-shrink: 0; }
 
 /* banners */
 .rr-banner { display: flex; align-items: center; flex-wrap: wrap; gap: var(--rr-s2); padding: var(--rr-s2) var(--rr-pad); font-size: var(--rr-fs-sm); font-weight: 600;
   border-bottom: 1px solid var(--rr-line); background: var(--rr-danger-soft); color: var(--rr-danger-text); }
 .rr-banner-sub { font-weight: 400; color: var(--rr-muted); }
+.rr-banner.is-stop { min-height: 36px; padding-top: var(--rr-s1); padding-bottom: var(--rr-s1); flex-wrap: nowrap; }
+.rr-banner.is-stop b { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rr.is-narrow .rr-banner.is-stop .rr-banner-sub { display: none; }
+.rr-banner-btn { height: 24px; padding: 0 var(--rr-s3); border: 1px solid color-mix(in srgb, var(--rr-danger) 50%, transparent); border-radius: var(--rr-r-sm);
+  background: var(--rr-bg); color: var(--rr-danger-text); font-size: var(--rr-fs-xs); font-weight: 700; cursor: pointer; flex-shrink: 0; }
+.rr-banner-btn:hover:not(:disabled) { background: var(--rr-danger); color: #fff; border-color: var(--rr-danger); }
 .rr-banner.is-warn { background: var(--rr-warn-soft); color: var(--rr-text); font-weight: 400; }
 .rr-banner.is-quiet { background: var(--rr-hover); color: var(--rr-muted); font-weight: 400; }
 .rr-link { display: inline-flex; align-items: center; gap: var(--rr-s1); color: var(--rr-accent); font-weight: 600; }
 .rr-cmd { font-family: var(--rr-mono); font-size: var(--rr-fs-xs); user-select: all; color: var(--rr-text); }
 
 /* settings */
-.rr-menu { position: absolute; top: 48px; left: var(--rr-s3); z-index: 15; width: 380px; max-width: calc(100% - 24px); max-height: calc(100% - 64px); overflow-y: auto;
+.rr-menu { position: absolute; top: 48px; left: var(--rr-s3); z-index: 15; width: 360px; max-width: calc(100% - 24px); max-height: calc(100% - 64px); overflow-y: auto;
   display: flex; flex-direction: column; gap: 14px; padding: var(--rr-s4); border: 1px solid var(--rr-line); border-radius: var(--rr-r-lg); background: var(--rr-raise);
   box-shadow: var(--rr-shadow-lg); animation: rr-pop .14s var(--rr-ease); }
 .rr-menu-head b { font-size: 16px; color: var(--rr-text-strong); }
@@ -151,7 +159,11 @@ const roomHeaderCss = `/* RoomHeader: the room's name bar, its banners (stopped,
 .rr-rules { width: 100%; resize: vertical; padding: var(--rr-s2) 10px; border: 1px solid var(--rr-line); border-radius: var(--rr-r); background: var(--rr-bg); color: var(--rr-text);
   font-size: var(--rr-fs-sm); line-height: 1.45; }
 .rr-off { color: var(--rr-muted); font-size: var(--rr-fs-sm); }
-.rr-soon { font-size: var(--rr-fs-2xs); padding: 1px 7px; border-radius: var(--rr-r-pill); background: var(--rr-press); color: var(--rr-muted); }
+.rr-stop-btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; width: 100%; height: 32px; border: 1px solid var(--rr-danger);
+  border-radius: var(--rr-r-sm); background: none; color: var(--rr-danger-text); font-size: var(--rr-fs-sm); font-weight: 600; cursor: pointer; }
+.rr-stop-btn:hover:not(:disabled) { background: var(--rr-danger-soft); }
+.rr-confirm { display: flex; flex-direction: column; gap: var(--rr-s2); padding: 10px var(--rr-s3); border: 1px solid color-mix(in srgb, var(--rr-danger) 45%, transparent);
+  border-radius: var(--rr-r); background: var(--rr-danger-soft); font-size: var(--rr-fs-sm); }
 .rr-meter { height: 6px; border-radius: 3px; background: var(--rr-press); overflow: hidden; }
 .rr-meter span { display: block; height: 100%; border-radius: 3px; background: var(--rr-accent); transition: width .3s var(--rr-ease); }
 `;
@@ -235,7 +247,7 @@ const messageListCss = `/* MessageList: the scrolled list (paged), rows, groupin
   cursor: pointer; box-shadow: var(--rr-shadow-lg); animation: rr-rise .18s var(--rr-ease); }
 `;
 const composerCss = "/* Composer: the message box, its bottom bar and the @ list. */\n.rr-composer { padding: 0 var(--rr-pad) 14px; flex-shrink: 0; }\n.rr-send-err { margin-bottom: 6px; }\n.rr-box { position: relative; display: flex; flex-direction: column; border: 1px solid var(--rr-line-strong); border-radius: var(--rr-r-lg); background: var(--rr-raise);\n  transition: border-color var(--rr-fast), box-shadow var(--rr-fast); }\n.rr-box:focus-within { border-color: color-mix(in srgb, var(--rr-accent) 60%, var(--rr-line-strong)); box-shadow: 0 0 0 3px color-mix(in srgb, var(--rr-accent) 18%, transparent); }\n.rr-box.is-off { opacity: .6; }\n.rr-box textarea { resize: none; border: 0; outline: none; box-shadow: none; background: none; color: var(--rr-text); font-size: var(--rr-fs);\n  line-height: var(--rr-lh); padding: 11px 14px var(--rr-s1); min-height: 42px; max-height: 200px; }\n.rr-box textarea::placeholder { color: var(--rr-muted); }\n.rr-box-bar { display: flex; align-items: center; gap: 6px; padding: var(--rr-s1) 6px 6px var(--rr-s2); }\n.rr-box-hint { font-size: 11.5px; color: var(--rr-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; opacity: 0; transition: opacity var(--rr-fast); }\n.rr-box:focus-within .rr-box-hint { opacity: 1; }\n.rr.is-narrow .rr-box-hint { display: none; }\n.rr-send { width: 32px; height: 28px; display: grid; place-items: center; flex-shrink: 0; border: 0; border-radius: var(--rr-r); background: var(--rr-accent);\n  color: var(--rr-on-accent); cursor: pointer; transition: background-color var(--rr-fast), color var(--rr-fast); }\n.rr-send:disabled { background: none; color: var(--rr-muted); cursor: default; }\n\n/* @ list */\n.rr-at-list { position: absolute; left: 0; right: 0; bottom: calc(100% + 6px); z-index: 10; margin: 0; padding: 6px; list-style: none; max-height: 300px;\n  overflow-y: auto; border: 1px solid var(--rr-line); border-radius: var(--rr-r-lg); background: var(--rr-raise); box-shadow: var(--rr-shadow-lg);\n  animation: rr-pop var(--rr-fast) var(--rr-ease); }\n.rr-at-head { padding: var(--rr-s1) var(--rr-s2) 6px; font-size: 11.5px; font-weight: 600; color: var(--rr-muted); }\n.rr-at-opt { display: flex; align-items: center; gap: var(--rr-s2); padding: 5px var(--rr-s2); border-radius: var(--rr-r); cursor: pointer; font-size: var(--rr-fs-sm); }\n.rr-at-opt b { color: var(--rr-text-strong); }\n.rr-at-opt.is-on { background: var(--rr-accent); color: var(--rr-on-accent); }\n.rr-at-opt.is-on b, .rr-at-opt.is-on .rr-muted { color: inherit; }\n.rr.is-narrow .rr-at-opt .rr-av-wrap { --av: 22px; }\n";
-const progressCss = "/* ProgressRow: one line of task chips under the box, Needs you first. */\n.rr-progress { display: flex; align-items: center; gap: 6px; padding: var(--rr-s2) var(--rr-pad); border-top: 1px solid var(--rr-line); overflow-x: auto;\n  scrollbar-width: none; flex-shrink: 0; }\n.rr-progress-label { font-size: var(--rr-fs-2xs); font-weight: 700; text-transform: uppercase; letter-spacing: .06em; color: var(--rr-muted); margin-right: var(--rr-s1); }\n.rr-chip { display: inline-flex; align-items: center; gap: 6px; max-width: 300px; flex-shrink: 0; height: 28px; padding: 0 11px 0 9px; border: 1px solid var(--rr-line);\n  border-radius: var(--rr-r-pill); background: var(--rr-raise); color: var(--rr-text); font-size: 12.5px; cursor: pointer;\n  transition: border-color var(--rr-fast), background-color var(--rr-fast); }\n.rr-chip:hover { border-color: var(--rr-line-strong); background: var(--rr-hover); }\n.rr-chip b { white-space: nowrap; font-weight: 700; }\n.rr-chip-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--rr-muted); }\n.rr-chip-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--rr-muted); flex-shrink: 0; }\n.rr-chip.is-you { border-color: color-mix(in srgb, var(--rr-danger) 55%, transparent); background: var(--rr-danger-soft); }\n.rr-chip.is-you b { color: var(--rr-danger-text); }\n.rr-chip.is-you .rr-chip-dot { background: var(--rr-danger); box-shadow: 0 0 0 3px color-mix(in srgb, var(--rr-danger) 22%, transparent); }\n.rr-chip.is-work b { color: var(--rr-accent); }\n.rr-chip.is-work .rr-chip-dot { background: var(--rr-accent); animation: rr-breathe 1.6s ease-in-out infinite; }\n.rr-chip.is-wait b { color: var(--rr-warn-text); }\n.rr-chip.is-wait .rr-chip-dot { background: var(--rr-warn); }\n.rr-chip.is-done b, .rr-chip.is-done svg { color: var(--rr-ok-text); }\n";
+const progressCss = '/* ProgressRow: one 40px line of task chips under the box, Needs you first (B1). */\n.rr-progress { position: relative; display: flex; align-items: center; gap: 6px; height: 40px; padding: 0 var(--rr-pad); border-top: 1px solid var(--rr-line);\n  flex-shrink: 0; }\n.rr-progress-label { font-size: var(--rr-fs-2xs); font-weight: 700; text-transform: uppercase; letter-spacing: .06em; color: var(--rr-muted); margin-right: var(--rr-s1);\n  flex-shrink: 0; }\n.rr-progress-ruler { position: absolute; left: 0; top: 0; visibility: hidden; pointer-events: none; display: flex; gap: 6px; white-space: nowrap; }\n.rr-chip { display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0; height: 26px; padding: 0 10px 0 9px; border: 1px solid var(--rr-line);\n  border-radius: var(--rr-r-pill); background: none; color: var(--rr-text); font-size: var(--rr-fs-xs); cursor: pointer;\n  transition: border-color var(--rr-fast), background-color var(--rr-fast); }\n.rr-chip:hover { border-color: var(--rr-line-strong); background: var(--rr-hover); }\n.rr-chip b { white-space: nowrap; font-weight: 600; }\n.rr-chip-text { max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--rr-muted); }\n.rr-chip-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--rr-muted); flex-shrink: 0; }\n.rr-chip.is-you { border-color: var(--rr-danger); background: var(--rr-danger-soft); }\n.rr-chip.is-you b { color: var(--rr-danger-text); }\n.rr-chip.is-you .rr-chip-dot { background: var(--rr-danger); }\n.rr-chip.is-work b { color: var(--rr-accent); }\n.rr-chip.is-work .rr-chip-dot { background: var(--rr-accent); animation: rr-breathe 1.6s ease-in-out infinite; }\n.rr-chip.is-wait b { color: var(--rr-warn-text); }\n.rr-chip.is-wait .rr-chip-dot { background: var(--rr-warn); }\n.rr-chip.is-done b, .rr-chip.is-done svg { color: var(--rr-ok-text); }\n.rr-chip.is-more { color: var(--rr-muted); }\n.rr-chip.is-more[aria-expanded="true"] { background: var(--rr-press); color: var(--rr-text-strong); }\n\n/* the "+N more" list, opening upward */\n.rr-more-wrap { position: relative; flex-shrink: 0; }\n.rr-more-list { position: absolute; bottom: calc(100% + 8px); right: 0; z-index: 12; width: 360px; max-width: calc(100vw - 32px); max-height: 320px; overflow-y: auto;\n  display: flex; flex-direction: column; gap: 2px; padding: 6px; border: 1px solid var(--rr-line); border-radius: var(--rr-r); background: var(--rr-raise);\n  box-shadow: var(--rr-shadow-lg); animation: rr-pop var(--rr-fast) var(--rr-ease); }\n.rr-chip.is-row { width: 100%; height: 32px; border-radius: var(--rr-r-sm); border-color: transparent; justify-content: flex-start; }\n.rr-chip.is-row .rr-chip-text { max-width: none; flex: 1; min-width: 0; text-align: left; }\n.rr-chip.is-row.is-you { border-color: transparent; }\n';
 const threadCss = '/* ThreadPanel: the right column (covers the room on narrow screens). */\n.rr-thread { --rr-pad: var(--rr-s4); width: var(--rr-thread-w); flex-shrink: 0; display: flex; flex-direction: column; border-left: 1px solid var(--rr-line);\n  background: var(--rr-bg); animation: rr-slide var(--rr-mid) var(--rr-ease); }\n.rr-thread.is-overlay { position: absolute; inset: 0; z-index: 20; width: auto; border-left: 0; }\n.rr-thread-head { display: flex; align-items: center; height: var(--rr-head-h); flex-shrink: 0; padding: 0 10px 0 var(--rr-s4); border-bottom: 1px solid var(--rr-line); }\n.rr-thread-title { display: flex; align-items: baseline; gap: var(--rr-s2); min-width: 0; }\n.rr-thread-title b { font-size: var(--rr-fs-title); color: var(--rr-text-strong); }\n.rr-thread-title .rr-muted { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }\n.rr-thread-root { max-height: 40%; overflow-y: auto; padding-top: var(--rr-s2); flex-shrink: 0; }\n.rr-thread-root .rr-tools { top: var(--rr-s1); }\n.rr-sep { display: flex; align-items: center; gap: 10px; margin: 6px var(--rr-pad) 2px; color: var(--rr-muted); font-size: var(--rr-fs-xs); font-weight: 600; }\n.rr-sep::after { content: ""; flex: 1; border-top: 1px solid var(--rr-line); }\n';
 const REASON = {
   bad_friend: "Type your friend's alias, like bob.",
@@ -541,6 +553,20 @@ function Avatar({ m, size = 36 }) {
     m.kind === "bot" && m.mine === false && size >= 24 && /* @__PURE__ */ jsx("span", { className: "rr-theirs", role: "img", "aria-label": `From ${m.owner}'s crew`, "data-testid": "rr-theirs", children: /* @__PURE__ */ jsx(Globe, { size: 9 }) })
   ] });
 }
+function useNote() {
+  const [text, setText] = useState("");
+  const timer = useRef(null);
+  const say = useCallback((t) => {
+    clearTimeout(timer.current);
+    setText(t);
+    timer.current = setTimeout(() => setText(""), 2e3);
+  }, []);
+  useEffect(() => () => clearTimeout(timer.current), []);
+  return [text, say];
+}
+function Note({ text }) {
+  return /* @__PURE__ */ jsx("div", { className: "rr-note-wrap", "aria-live": "polite", children: text && /* @__PURE__ */ jsx("div", { className: "rr-note", role: "status", "data-testid": "rr-note", children: text }) });
+}
 function SkeletonRows() {
   return /* @__PURE__ */ jsx("div", { className: "rr-skel-list", "aria-hidden": "true", children: [[68, 40], [52, 85], [74, 60]].map(([a, b], i) => /* @__PURE__ */ jsxs("div", { className: "rr-skel-row", children: [
     /* @__PURE__ */ jsx("span", { className: "rr-skel rr-skel-av" }),
@@ -795,39 +821,75 @@ function RoomForm({ kind, api, slack, onDone, onClose }) {
     /* @__PURE__ */ jsx(Btn, { primary: true, type: "submit", disabled: busy || !text.trim() || !bot, "data-testid": "rr-form-go", children: isNew ? "New room" : "Join room" })
   ] });
 }
-function RoomHeader({ room, stopped, api, reload, narrow, openRail }) {
+function RoomHeader({ room, stopped, api, reload, narrow, openRail, say }) {
   const [menu, setMenu] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [busy, setBusy] = useState(false);
   const copy = () => navigator.clipboard?.writeText(room.code).then(() => {
     setCopied(true);
+    say?.("Room code copied");
     setTimeout(() => setCopied(false), 1500);
   }).catch(() => {
   });
+  const resume = async () => {
+    setBusy(true);
+    try {
+      await api.post(`${BASE}/resume`, {});
+      await reload();
+    } catch (e) {
+      say?.(errorWords(e));
+    } finally {
+      setBusy(false);
+    }
+  };
   const where = room.transport === "slack" ? "Slack" : "Kiro Files";
   return /* @__PURE__ */ jsxs(Fragment, { children: [
     /* @__PURE__ */ jsxs("header", { className: "rr-head", children: [
-      narrow && /* @__PURE__ */ jsx("button", { type: "button", className: "rr-icon", "aria-label": "Rooms", onClick: openRail, "data-testid": "rr-rail-open", children: /* @__PURE__ */ jsx(PanelLeft, { size: 16 }) }),
-      /* @__PURE__ */ jsxs("button", { type: "button", className: "rr-title", "aria-expanded": menu, "aria-haspopup": "dialog", onClick: () => setMenu(!menu), "data-testid": "rr-title", children: [
-        /* @__PURE__ */ jsx(Hash, { size: 16, className: "rr-title-hash", "aria-hidden": "true" }),
-        /* @__PURE__ */ jsx("span", { className: "rr-title-text", children: room.title }),
-        /* @__PURE__ */ jsx(ChevronDown, { size: 14 })
-      ] }),
+      narrow && /* @__PURE__ */ jsx("button", { type: "button", className: "rr-icon", "aria-label": "Rooms", title: "Rooms", onClick: openRail, "data-testid": "rr-rail-open", children: /* @__PURE__ */ jsx(Menu, { size: 17 }) }),
+      /* @__PURE__ */ jsxs(
+        "button",
+        {
+          type: "button",
+          className: "rr-title",
+          "aria-expanded": menu,
+          "aria-haspopup": "dialog",
+          onClick: () => setMenu(!menu),
+          "data-testid": "rr-title",
+          title: `${room.title} · room settings`,
+          children: [
+            /* @__PURE__ */ jsx(Hash, { size: 17, className: "rr-title-hash", "aria-hidden": "true" }),
+            /* @__PURE__ */ jsx("span", { className: "rr-title-text", children: room.title }),
+            /* @__PURE__ */ jsx(ChevronDown, { size: 15, className: "rr-title-chev" })
+          ]
+        }
+      ),
       !narrow && /* @__PURE__ */ jsx("span", { className: "rr-where", title: `This room lives in ${where}`, children: where }),
       /* @__PURE__ */ jsx("span", { className: "rr-spacer" }),
       /* @__PURE__ */ jsx(Heads, { room, onClick: () => setMenu(true) }),
-      /* @__PURE__ */ jsxs("button", { type: "button", className: "rr-code", onClick: copy, title: "Copy the room code", "aria-label": `Copy the room code ${room.code}`, "data-testid": "rr-code", children: [
-        !narrow && /* @__PURE__ */ jsx("span", { children: "Room code" }),
-        /* @__PURE__ */ jsx("b", { children: room.code }),
-        copied ? /* @__PURE__ */ jsx(Check, { size: 13, className: "rr-ok" }) : /* @__PURE__ */ jsx(Copy, { size: 13 })
-      ] }),
-      /* @__PURE__ */ jsx("span", { className: "rr-sr", "aria-live": "polite", children: copied ? "Room code copied" : "" }),
-      /* @__PURE__ */ jsx("button", { type: "button", className: "rr-icon", "aria-label": "Room settings", title: "Room settings", onClick: () => setMenu(!menu), children: /* @__PURE__ */ jsx(Settings$1, { size: 16 }) })
+      /* @__PURE__ */ jsxs(
+        "button",
+        {
+          type: "button",
+          className: "rr-code",
+          onClick: copy,
+          title: `Room code ${room.code}: copy it and send it to your friend`,
+          "aria-label": `Copy the room code ${room.code}`,
+          "data-testid": "rr-code",
+          children: [
+            !narrow && /* @__PURE__ */ jsx("b", { children: room.code }),
+            copied ? /* @__PURE__ */ jsx(Check, { size: 14, className: "rr-ok" }) : /* @__PURE__ */ jsx(Copy, { size: 14 })
+          ]
+        }
+      ),
+      /* @__PURE__ */ jsx("button", { type: "button", className: "rr-icon", "aria-label": "Room settings", title: "Room settings", "aria-expanded": menu, onClick: () => setMenu(!menu), children: /* @__PURE__ */ jsx(Settings$1, { size: 17 }) })
     ] }),
     menu && /* @__PURE__ */ jsx(Settings, { room, stopped, api, reload, onClose: () => setMenu(false) }),
-    (stopped || room.stopped_by) && /* @__PURE__ */ jsxs("div", { className: "rr-banner", "data-testid": "rr-stopped", children: [
-      /* @__PURE__ */ jsx(Square, { size: 13 }),
-      room.stopped_by ? `${room.stopped_by} stopped all Bots.` : "All Bots are stopped.",
-      /* @__PURE__ */ jsx("span", { className: "rr-banner-sub", children: "Messages still go out; no Bot wakes until someone resumes." })
+    (stopped || room.stopped_by) && /* @__PURE__ */ jsxs("div", { className: "rr-banner is-stop", role: "status", "data-testid": "rr-stopped", children: [
+      /* @__PURE__ */ jsx(Square, { size: 14, "aria-hidden": "true" }),
+      /* @__PURE__ */ jsx("b", { children: room.stopped_by ? `${room.stopped_by} stopped all Bots in this room.` : "All Bots in this room are stopped." }),
+      /* @__PURE__ */ jsx("span", { className: "rr-banner-sub", children: "Messages still reach people." }),
+      /* @__PURE__ */ jsx("span", { className: "rr-spacer" }),
+      stopped && /* @__PURE__ */ jsx("button", { type: "button", className: "rr-banner-btn", disabled: busy, onClick: resume, "data-testid": "rr-banner-resume", children: "Resume" })
     ] }),
     room.state === "waiting_share" && /* @__PURE__ */ jsx(ShareStep, { room }),
     room.state === "waiting_friend" && /* @__PURE__ */ jsxs("div", { className: "rr-banner is-quiet", "data-testid": "rr-waiting", children: [
@@ -840,7 +902,7 @@ function RoomHeader({ room, stopped, api, reload, narrow, openRail }) {
 function Heads({ room, onClick }) {
   const all = room.members || [];
   return /* @__PURE__ */ jsxs("button", { type: "button", className: "rr-heads", onClick, title: all.map(whoLine).join("\n"), "aria-label": `${all.length} members`, "data-testid": "rr-heads", children: [
-    /* @__PURE__ */ jsx("span", { className: "rr-heads-stack", children: all.slice(0, 4).map((m) => /* @__PURE__ */ jsx(Avatar, { m, size: 22 }, m.id)) }),
+    /* @__PURE__ */ jsx("span", { className: "rr-heads-stack", children: all.slice(0, 3).map((m) => /* @__PURE__ */ jsx(Avatar, { m, size: 24 }, m.id)) }),
     /* @__PURE__ */ jsx("span", { className: "rr-heads-n", children: all.length })
   ] });
 }
@@ -870,6 +932,7 @@ function Settings({ room, stopped, api, reload, onClose }) {
   const [rules, setRules] = useState(r.text);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
+  const [sure, setSure] = useState(false);
   const box = useRef(null);
   useEffect(() => {
     const k = (e) => {
@@ -941,10 +1004,9 @@ function Settings({ room, stopped, api, reload, onClose }) {
         /* @__PURE__ */ jsx(Btn, { disabled: busy || rules === r.text, onClick: () => settings({ rules }), "data-testid": "rr-rules-save", children: "Save" })
       ] })
     ] }),
-    /* @__PURE__ */ jsxs("label", { className: "rr-row rr-off", "data-testid": "rr-wake", children: [
-      /* @__PURE__ */ jsx("input", { type: "checkbox", checked: !!room.wake_filter?.on, disabled: !room.wake_filter?.ready, readOnly: true }),
-      "Check before waking a Bot",
-      !room.wake_filter?.ready && /* @__PURE__ */ jsx("span", { className: "rr-soon", children: "Coming soon" })
+    room.wake_filter?.ready && /* @__PURE__ */ jsxs("label", { className: "rr-row rr-off", "data-testid": "rr-wake", children: [
+      /* @__PURE__ */ jsx("input", { type: "checkbox", checked: !!room.wake_filter?.on, readOnly: true }),
+      "Check before waking a Bot"
     ] }),
     /* @__PURE__ */ jsxs("div", { className: "rr-menu-sec", "data-testid": "rr-budget", children: [
       /* @__PURE__ */ jsxs("div", { className: "rr-row", children: [
@@ -964,13 +1026,9 @@ function Settings({ room, stopped, api, reload, onClose }) {
       /* @__PURE__ */ jsx("div", { className: "rr-meter", role: "meter", "aria-valuemin": 0, "aria-valuemax": 100, "aria-valuenow": pct, "aria-label": "Budget used", children: /* @__PURE__ */ jsx("span", { style: { width: `${pct}%` } }) })
     ] }),
     err && /* @__PURE__ */ jsx("div", { className: "rr-err", role: "alert", children: err }),
-    /* @__PURE__ */ jsxs("div", { className: "rr-row rr-menu-foot", children: [
-      stopped ? /* @__PURE__ */ jsx(Btn, { disabled: busy, onClick: () => run(() => api.post(`${BASE}/resume`, {})), "data-testid": "rr-resume", children: "Resume all Bots" }) : /* @__PURE__ */ jsxs(Btn, { danger: true, disabled: busy, onClick: () => run(() => api.post(`${BASE}/stop`, {})), "data-testid": "rr-stop", children: [
-        /* @__PURE__ */ jsx(Square, { size: 12 }),
-        "Stop all Bots"
-      ] }),
+    !room.host && room.state !== "removed" && /* @__PURE__ */ jsxs("div", { className: "rr-row", children: [
       /* @__PURE__ */ jsx("span", { className: "rr-spacer" }),
-      !room.host && room.state !== "removed" && /* @__PURE__ */ jsx(
+      /* @__PURE__ */ jsx(
         Btn,
         {
           disabled: busy,
@@ -979,7 +1037,21 @@ function Settings({ room, stopped, api, reload, onClose }) {
           children: "Leave room"
         }
       )
-    ] })
+    ] }),
+    /* @__PURE__ */ jsx("div", { className: "rr-menu-foot", children: stopped ? /* @__PURE__ */ jsx(Btn, { disabled: busy, onClick: () => run(() => api.post(`${BASE}/resume`, {})), "data-testid": "rr-resume", children: "Resume all Bots" }) : !sure ? /* @__PURE__ */ jsxs("button", { type: "button", className: "rr-stop-btn", disabled: busy, onClick: () => setSure(true), "data-testid": "rr-stop", children: [
+      /* @__PURE__ */ jsx(Square, { size: 12 }),
+      "Stop all Bots"
+    ] }) : /* @__PURE__ */ jsxs("div", { className: "rr-confirm", role: "group", "aria-label": "Confirm stop", children: [
+      /* @__PURE__ */ jsx("span", { children: "Stop every Bot in every room? Nobody's Bot wakes until someone resumes." }),
+      /* @__PURE__ */ jsxs("div", { className: "rr-row", children: [
+        /* @__PURE__ */ jsx("span", { className: "rr-spacer" }),
+        /* @__PURE__ */ jsx(Btn, { disabled: busy, onClick: () => setSure(false), "data-testid": "rr-stop-cancel", children: "Cancel" }),
+        /* @__PURE__ */ jsxs(Btn, { danger: true, disabled: busy, autoFocus: true, onClick: () => run(() => api.post(`${BASE}/stop`, {})).then(() => setSure(false)), "data-testid": "rr-stop-confirm", children: [
+          /* @__PURE__ */ jsx(Square, { size: 12 }),
+          "Stop all Bots"
+        ] })
+      ] })
+    ] }) })
   ] });
 }
 const EDGE = 400;
@@ -1359,28 +1431,108 @@ function Composer({ disabled, onSend, placeholder, room, draft }) {
     ] })
   ] });
 }
+const RANK = { you: 0, work: 1, wait: 2, open: 3, done: 4 };
+function orderChips(list) {
+  return (list || []).map((c, i) => [c, i]).sort((a, b) => (RANK[a[0].stage] ?? 9) - (RANK[b[0].stage] ?? 9) || a[1] - b[1]).map(([c]) => c);
+}
+function fitCount(widths, room, gap, moreW) {
+  const n = widths.length;
+  const total = widths.reduce((s, w) => s + w, 0) + gap * Math.max(0, n - 1);
+  if (total <= room) return n;
+  let used = 0;
+  for (let i = 0; i < n; i += 1) {
+    const next = used + (i ? gap : 0) + widths[i];
+    if (next + gap + moreW > room) return Math.max(1, i);
+    used = next;
+  }
+  return n;
+}
+const GAP = 6;
+const MORE_W = 84;
+function Chip({ c, onOpen, row, ruler }) {
+  return /* @__PURE__ */ jsxs(
+    "button",
+    {
+      type: "button",
+      className: `rr-chip is-${c.stage} ${row ? "is-row" : ""}`,
+      title: ruler ? void 0 : `${c.text} · ${timeLabel(c.ts)}`,
+      onClick: () => onOpen(c.thread),
+      "data-testid": ruler ? void 0 : "rr-chip",
+      "data-stage": c.stage,
+      tabIndex: ruler ? -1 : void 0,
+      children: [
+        c.stage === "done" ? /* @__PURE__ */ jsx(CircleCheck, { size: 13, "aria-hidden": "true" }) : /* @__PURE__ */ jsx("span", { className: "rr-chip-dot", "aria-hidden": "true" }),
+        /* @__PURE__ */ jsx("b", { children: c.label }),
+        /* @__PURE__ */ jsx("span", { className: "rr-chip-text", children: c.text })
+      ]
+    }
+  );
+}
 function ProgressRow({ board, room, onOpen }) {
-  const list = useMemo(() => chips(board, room), [board, room]);
+  const list = useMemo(() => orderChips(chips(board, room)), [board, room]);
+  const line = useRef(null);
+  const ruler = useRef(null);
+  const [fit, setFit] = useState(list.length);
+  const [open, setOpen] = useState(false);
+  const box = useRef(null);
+  useLayoutEffect(() => {
+    const el = line.current;
+    const r = ruler.current;
+    if (!el || !r) return void 0;
+    const measure = () => {
+      const label = el.querySelector(".rr-progress-label");
+      const cs = getComputedStyle(el);
+      const pad = parseFloat(cs.paddingLeft) + parseFloat(cs.paddingRight);
+      const room2 = el.clientWidth - pad - (label ? label.offsetWidth + GAP + 4 : 0);
+      const widths = [...r.children].map((c) => c.offsetWidth);
+      setFit(fitCount(widths, room2, GAP, MORE_W));
+    };
+    measure();
+    const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(measure) : null;
+    ro?.observe(el);
+    return () => ro?.disconnect();
+  }, [list]);
+  useEffect(() => {
+    if (!open) return void 0;
+    const k = (e) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        setOpen(false);
+      }
+    };
+    const out = (e) => {
+      if (box.current && !box.current.contains(e.target)) setOpen(false);
+    };
+    window.addEventListener("keydown", k);
+    window.addEventListener("mousedown", out);
+    return () => {
+      window.removeEventListener("keydown", k);
+      window.removeEventListener("mousedown", out);
+    };
+  }, [open]);
   if (!list.length) return null;
-  return /* @__PURE__ */ jsxs("div", { className: "rr-progress", "aria-label": "Progress", "data-testid": "rr-progress", children: [
+  const shown2 = list.slice(0, fit);
+  const rest = list.slice(fit);
+  const pick = (t) => {
+    setOpen(false);
+    onOpen(t);
+  };
+  return /* @__PURE__ */ jsxs("div", { className: "rr-progress", ref: line, "aria-label": "Progress", "data-testid": "rr-progress", children: [
     /* @__PURE__ */ jsx("span", { className: "rr-progress-label", children: "Tasks" }),
-    list.map((c) => /* @__PURE__ */ jsxs(
-      "button",
-      {
-        type: "button",
-        className: `rr-chip is-${c.stage}`,
-        title: `${c.text} · ${timeLabel(c.ts)}`,
-        onClick: () => onOpen(c.thread),
-        "data-testid": "rr-chip",
-        "data-stage": c.stage,
-        children: [
-          c.stage === "done" ? /* @__PURE__ */ jsx(CircleCheck, { size: 13, "aria-hidden": "true" }) : /* @__PURE__ */ jsx("span", { className: "rr-chip-dot", "aria-hidden": "true" }),
-          /* @__PURE__ */ jsx("b", { children: c.label }),
-          /* @__PURE__ */ jsx("span", { className: "rr-chip-text", children: c.text })
-        ]
-      },
-      c.id
-    ))
+    shown2.map((c) => /* @__PURE__ */ jsx(Chip, { c, onOpen: pick }, c.id)),
+    rest.length > 0 && /* @__PURE__ */ jsxs("div", { className: "rr-more-wrap", ref: box, children: [
+      /* @__PURE__ */ jsxs("button", { type: "button", className: "rr-chip is-more", "aria-expanded": open, "aria-haspopup": "true", onClick: () => setOpen(!open), "data-testid": "rr-chip-more", children: [
+        /* @__PURE__ */ jsxs("b", { children: [
+          "+",
+          rest.length,
+          " more"
+        ] }),
+        /* @__PURE__ */ jsx(ChevronUp, { size: 13, "aria-hidden": "true" })
+      ] }),
+      open && /* @__PURE__ */ jsx("div", { className: "rr-more-list", role: "menu", "aria-label": "More tasks", "data-testid": "rr-chip-list", children: rest.map((c) => /* @__PURE__ */ jsx(Chip, { c, onOpen: pick, row: true }, c.id)) })
+    ] }),
+    /* @__PURE__ */ jsx("div", { className: "rr-progress-ruler", ref: ruler, "aria-hidden": "true", children: list.map((c) => /* @__PURE__ */ jsx(Chip, { c, onOpen: () => {
+    }, ruler: true }, c.id)) })
   ] });
 }
 function ThreadPanel({ rootId, root, paged, room, me, disabled, onSend, onClose, overlay }) {
@@ -1521,7 +1673,7 @@ function ErrorState({ text, retry }) {
 }
 function NoRooms({ narrow, openRail }) {
   return /* @__PURE__ */ jsxs(Fragment, { children: [
-    narrow && /* @__PURE__ */ jsx("header", { className: "rr-head", children: /* @__PURE__ */ jsx("button", { type: "button", className: "rr-icon", "aria-label": "Rooms", onClick: openRail, children: /* @__PURE__ */ jsx(PanelLeft, { size: 16 }) }) }),
+    narrow && /* @__PURE__ */ jsx("header", { className: "rr-head", children: /* @__PURE__ */ jsx("button", { type: "button", className: "rr-icon", "aria-label": "Rooms", onClick: openRail, children: /* @__PURE__ */ jsx(Menu, { size: 17 }) }) }),
     /* @__PURE__ */ jsxs("div", { className: "rr-state", "data-testid": "rr-none", children: [
       /* @__PURE__ */ jsx("div", { className: "rr-state-icon", children: /* @__PURE__ */ jsx(Hash, { size: 22 }) }),
       /* @__PURE__ */ jsx("b", { children: "No rooms yet." }),
@@ -1547,10 +1699,26 @@ function RoomView({ room, me, stopped, api, reload, narrow, openRail }) {
     load();
   };
   const row = (r) => /* @__PURE__ */ jsx(Message, { r, room, me, onThread: setThread, active: r.m.id === thread }, r.m.id);
+  const [note, say] = useNote();
+  const openTask = useCallback((id) => {
+    setThread(id);
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      const els = [document.querySelector(`[data-testid="rr-messages"] [data-id="${CSS.escape(id)}"]`), document.querySelector(".rr-thread-root")];
+      for (const el of els) {
+        if (!el) continue;
+        el.classList.remove("rr-flash");
+        void el.offsetWidth;
+        el.classList.add("rr-flash");
+        setTimeout(() => el.classList.remove("rr-flash"), 1300);
+      }
+    }));
+  }, []);
+  const halted = stopped || !!room.stopped_by;
   return /* @__PURE__ */ jsxs(Fragment, { children: [
     /* @__PURE__ */ jsxs("main", { className: "rr-main", children: [
-      /* @__PURE__ */ jsx(RoomHeader, { room, stopped, api, reload, narrow, openRail }),
+      /* @__PURE__ */ jsx(RoomHeader, { room, stopped, api, reload, narrow, openRail, say }),
       /* @__PURE__ */ jsx(MessageList, { paged: main, testid: "rr-messages", newLine, empty: /* @__PURE__ */ jsx(Intro, { room }), row }),
+      /* @__PURE__ */ jsx(Note, { text: note }),
       /* @__PURE__ */ jsx(
         Composer,
         {
@@ -1558,11 +1726,11 @@ function RoomView({ room, me, stopped, api, reload, narrow, openRail }) {
           room,
           disabled: readOnly,
           onSend: (t) => send(t),
-          placeholder: `Message #${room.title}`
+          placeholder: halted ? "Bots are stopped. Messages still reach people." : `Message #${room.title}`
         },
         `main-${room.code}`
       ),
-      /* @__PURE__ */ jsx(ProgressRow, { board, room, onOpen: setThread })
+      /* @__PURE__ */ jsx(ProgressRow, { board, room, onOpen: openTask })
     ] }),
     thread && /* @__PURE__ */ jsx(
       ThreadPanel,

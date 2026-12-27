@@ -61,6 +61,16 @@
 .rr-toast-btn { border: 0; background: var(--rr-press); color: var(--rr-text-strong); font-size: var(--rr-fs-xs); font-weight: 700; padding: var(--rr-s1) 10px;
   border-radius: var(--rr-r-sm); cursor: pointer; }
 
+/* note (D4): a short dark pill 16px above the box, 2 s */
+.rr-note-wrap { position: relative; height: 0; z-index: 12; }
+.rr-note { position: absolute; left: 50%; bottom: var(--rr-s4); transform: translateX(-50%); height: 36px; display: inline-flex; align-items: center;
+  padding: 0 var(--rr-s4); border-radius: var(--rr-r); background: var(--rr-text-strong); color: var(--rr-bg); font-size: var(--rr-fs-sm); font-weight: 600;
+  white-space: nowrap; box-shadow: var(--rr-shadow-lg); animation: rr-rise .16s var(--rr-ease); }
+
+/* B2: the message a task chip opened flashes once */
+.rr-flash > .rr-msg { animation: rr-flash 1.2s var(--rr-ease); }
+@keyframes rr-flash { 0%, 40% { background: var(--rr-warn-soft); } }
+
 /* motion: only where it says something (a new row, a panel arriving, work in progress) */
 @keyframes rr-shimmer { to { transform: translateX(100%); } }
 @keyframes rr-arrive { from { opacity: 0; transform: translateY(6px); } }

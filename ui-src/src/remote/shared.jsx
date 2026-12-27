@@ -1,6 +1,6 @@
 // Small pieces every part of the room page uses: the app's API base, the poll and media
 // hooks, the avatar, and the loading rows.
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Bot, Globe } from 'lucide-react'
 import { whoLine } from '../remoteModel.js'
 import { hue, initials } from '../chatView.js'
@@ -40,6 +40,23 @@ export function Avatar({ m, size = 36 }) {
       {m.kind === 'bot' && m.mine === false && size >= 24 && <span className="rr-theirs" role="img" aria-label={`From ${m.owner}'s crew`} data-testid="rr-theirs"><Globe size={9} /></span>}
     </span>
   )
+}
+
+/** A short note at the bottom of the room (D4): `[note, say]`; `say('Room code copied')`
+ *  shows it for 2 s. Render `<Note text={note} />` once inside the room. */
+export function useNote() {
+  const [text, setText] = useState('')
+  const timer = useRef(null)
+  const say = useCallback((t) => {
+    clearTimeout(timer.current)
+    setText(t)
+    timer.current = setTimeout(() => setText(''), 2000)
+  }, [])
+  useEffect(() => () => clearTimeout(timer.current), [])
+  return [text, say]
+}
+export function Note({ text }) {
+  return <div className="rr-note-wrap" aria-live="polite">{text && <div className="rr-note" role="status" data-testid="rr-note">{text}</div>}</div>
 }
 
 export function SkeletonRows() {
