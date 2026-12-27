@@ -1,6 +1,17 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { fitCount, orderChips } from './progressModel.js'
+import { fitCount, orderChips, workingBots, workingWords } from './progressModel.js'
+
+test('the working line names each working Bot once, people never', () => {
+  const room = { members: [{ id: 'ana', kind: 'person', name: 'ana' }, { id: 'ana/sage', kind: 'bot', name: 'Sage', owner: 'ana' },
+    { id: 'bob/pike', kind: 'bot', name: 'Pike', owner: 'bob' }] }
+  const board = { rows: [{ state: 'working', to: ['ana/sage'] }, { state: 'done', to: ['bob/pike'] }, { state: 'working', to: ['ana/sage', 'ana'] }] }
+  assert.deepEqual(workingBots(board, room), ['Sage'])
+  assert.deepEqual(workingBots(null, room), [])
+  assert.equal(workingWords(['Sage']), 'Sage is working…')
+  assert.equal(workingWords(['Sage', 'Pike']), 'Sage and Pike are working…')
+  assert.equal(workingWords(['A', 'B', 'C', 'D']), 'A, B and 2 more are working…')
+})
 
 test('chips: Needs you, Working, Waiting, Asked, Done; board order kept inside a stage', () => {
   const list = [{ id: 'd', stage: 'done' }, { id: 'w1', stage: 'wait' }, { id: 'y', stage: 'you' }, { id: 'k', stage: 'work' },

@@ -2,7 +2,7 @@ import { jsx, jsxs, Fragment } from "react/jsx-runtime";
 import { useState, useEffect, useRef, useCallback, useMemo, useLayoutEffect } from "react";
 import { useAppApi } from "@kirocrew/app-sdk";
 import { Input, Btn } from "@kirocrew/app-sdk/ui";
-import { Bot, Globe, Plus, LogIn, X, MessageSquare, Hash, Menu, ChevronDown, Check, Copy, Settings as Settings$1, Square, ExternalLink, ArrowDown, CircleCheck, FileText, AtSign, SendHorizontal, ChevronUp, ChevronLeft } from "lucide-react";
+import { Bot, Globe, Plus, LogIn, X, MessageSquare, Hash, Menu, ChevronDown, Check, Copy, Settings as Settings$1, Square, ExternalLink, ArrowDown, CircleCheck, ChevronRight, Link2, FileText, RotateCw, AtSign, SendHorizontal, ChevronUp, ChevronLeft } from "lucide-react";
 import { u as useBots } from "./useBots.mjs";
 const tokensCss = `/* Team Mode room page: the one place for colour, space, type size, radius, shadow and motion.
    Every component file reads these --rr-* variables and nothing else for its look.
@@ -124,6 +124,10 @@ const roomHeaderCss = `/* RoomHeader: the room's name bar, its banners (stopped,
 .rr-heads:hover { background: var(--rr-hover); color: var(--rr-text); }
 .rr-heads-stack { display: inline-flex; }
 .rr-heads-stack > .rr-av-wrap + .rr-av-wrap { margin-left: -4px; }
+/* the first face sits on top, so its initials are never covered */
+.rr-heads-stack > .rr-av-wrap:nth-child(1) { z-index: 3; }
+.rr-heads-stack > .rr-av-wrap:nth-child(2) { z-index: 2; }
+.rr-heads-stack > .rr-av-wrap:nth-child(3) { z-index: 1; }
 .rr-heads-stack .rr-av.is-person { font-size: 10px; }
 .rr-heads-stack .rr-av { box-shadow: 0 0 0 2px var(--rr-bg); }
 .rr-heads-n { font-variant-numeric: tabular-nums; }
@@ -171,85 +175,109 @@ const roomHeaderCss = `/* RoomHeader: the room's name bar, its banners (stopped,
 .rr-meter span { display: block; height: 100%; border-radius: 3px; background: var(--rr-accent); transition: width .3s var(--rr-ease); }
 `;
 const messageListCss = `/* MessageList: the scrolled list (paged), rows, grouping, day and New lines, hover actions,
-   file cards, the thread link and the room's first screen. */
+   file cards, the thread link and the room's first screen. Sizes follow UI-REVIEW section 2. */
 .rr-scroll-wrap { flex: 1; min-height: 0; position: relative; display: flex; flex-direction: column; }
 .rr-scroll { flex: 1; min-height: 0; overflow-y: auto; padding: var(--rr-s2) 0 var(--rr-s4); scrollbar-width: thin; overscroll-behavior: contain; }
 .rr-arrive { animation: rr-arrive .32s var(--rr-ease); }
 
-.rr-msg { position: relative; display: flex; gap: var(--rr-gap); padding: var(--rr-s2) var(--rr-pad) 6px; transition: background-color .08s; }
-.rr-msg.is-cont { padding-top: 1px; padding-bottom: 2px; }
+/* a row: a block starts with 8px above and 4px below; a continuation has 2px each side */
+.rr-msg { position: relative; display: flex; gap: var(--rr-gap); padding: var(--rr-s2) var(--rr-pad) var(--rr-s1); transition: background-color .08s; outline: none; }
+.rr-msg.is-cont { padding-top: 2px; padding-bottom: 2px; }
 .rr-msg:hover, .rr-msg:focus-within { background: var(--rr-hover); }
 .rr-msg.is-active { background: var(--rr-accent-soft); }
 .rr-msg.is-me { background: var(--rr-warn-soft); box-shadow: inset 2px 0 0 var(--rr-warn); }
+.rr-msg:focus-visible { box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--rr-accent) 70%, transparent); }
+.rr-msg.is-me:focus-visible { box-shadow: inset 2px 0 0 var(--rr-warn), inset 0 0 0 2px color-mix(in srgb, var(--rr-accent) 70%, transparent); }
 .rr-gutter { width: var(--rr-gutter); flex-shrink: 0; display: flex; justify-content: flex-end; padding-top: 2px; }
+.rr-msg.is-cont .rr-gutter { padding-top: 0; }
 .rr-hover-time { visibility: hidden; font-size: var(--rr-fs-2xs); color: var(--rr-muted); line-height: 22px; white-space: nowrap; }
 .rr-msg:hover .rr-hover-time, .rr-msg:focus-within .rr-hover-time { visibility: visible; }
 .rr-msg-body { min-width: 0; flex: 1; }
-.rr-msg-head { display: flex; align-items: baseline; flex-wrap: wrap; column-gap: 6px; line-height: 1.35; }
-.rr-name { font-weight: 800; color: var(--rr-text-strong); font-size: var(--rr-fs); }
-.rr-tag { align-self: center; font-size: 10.5px; font-weight: 700; line-height: 16px; padding: 0 5px; border-radius: var(--rr-s1);
-  background: var(--rr-press); color: var(--rr-muted); text-transform: uppercase; letter-spacing: .04em; }
-.rr-time { font-size: var(--rr-fs-xs); color: var(--rr-muted); }
+
+/* name line: name 15/700, a quiet BOT tag (owner in its tooltip), 12px time */
+.rr-msg-head { display: flex; align-items: baseline; flex-wrap: wrap; column-gap: 6px; line-height: 22px; }
+.rr-name { font-weight: 700; color: var(--rr-text-strong); font-size: var(--rr-fs); }
+.rr-tag { align-self: center; height: 16px; font-size: var(--rr-fs-tag); font-weight: 600; line-height: 16px; padding: 0 var(--rr-s1); border-radius: var(--rr-r-xs);
+  background: var(--rr-press); color: var(--rr-muted); text-transform: uppercase; letter-spacing: .04em; cursor: default; }
+.rr-time { font-size: var(--rr-fs-xs); color: var(--rr-muted); cursor: default; }
 .rr-time:hover { text-decoration: underline; }
-.rr-result { align-self: center; display: inline-flex; align-items: center; gap: 3px; font-size: var(--rr-fs-2xs); font-weight: 700; padding: 0 6px; line-height: 17px;
+.rr-result { align-self: center; display: inline-flex; align-items: center; gap: 3px; font-size: var(--rr-fs-2xs); font-weight: 600; padding: 0 6px; line-height: 16px;
   border-radius: var(--rr-r-pill); color: var(--rr-ok-text); background: var(--rr-ok-soft); }
-.rr-text { white-space: pre-wrap; overflow-wrap: anywhere; line-height: var(--rr-lh); color: var(--rr-text); }
-.rr-at { color: var(--rr-accent); font-weight: 600; padding: 0 2px; margin: 0 -1px; border-radius: var(--rr-s1); background: var(--rr-accent-soft); }
 
-/* hover actions: a small bar on the row's top right */
-.rr-tools { position: absolute; top: -14px; right: var(--rr-pad); display: flex; gap: 1px; padding: 2px; border: 1px solid var(--rr-line); border-radius: var(--rr-r);
-  background: var(--rr-raise); box-shadow: var(--rr-shadow); opacity: 0; pointer-events: none; transform: translateY(2px);
-  transition: opacity .1s, transform .1s; z-index: 2; }
+/* text: 15/22; inline code 13px mono; long links break */
+.rr-text { white-space: pre-wrap; overflow-wrap: anywhere; word-break: break-word; font-size: var(--rr-fs); line-height: 22px; color: var(--rr-text); }
+.rr-text code { font-size: 13px; }
+.rr-at { color: var(--rr-accent); font-weight: 500; padding: 0 2px; border-radius: var(--rr-r-xs); background: var(--rr-accent-soft); }
+.rr-at.is-me { color: var(--rr-warn-text); background: var(--rr-warn-soft); }
+
+/* hover actions: a small bar on the row's top right, over the row above; it does not move layout */
+.rr-tools { position: absolute; top: -14px; right: var(--rr-pad); height: 32px; display: flex; align-items: center; gap: 0; padding: 1px;
+  border: 1px solid var(--rr-line); border-radius: var(--rr-r); background: var(--rr-raise); box-shadow: var(--rr-shadow);
+  opacity: 0; pointer-events: none; transform: translateY(2px); transition: opacity var(--rr-fast) var(--rr-ease), transform var(--rr-fast) var(--rr-ease); z-index: 3; }
 .rr-msg:hover .rr-tools, .rr-msg:focus-within .rr-tools { opacity: 1; pointer-events: auto; transform: none; }
-.rr-tool { width: 30px; height: 28px; display: grid; place-items: center; border: 0; border-radius: var(--rr-r-sm); background: none; color: var(--rr-muted); cursor: pointer; }
-.rr-tool:hover { background: var(--rr-press); color: var(--rr-text-strong); }
+.rr-tool { position: relative; width: 28px; height: 28px; display: grid; place-items: center; border: 0; border-radius: var(--rr-r-sm); background: none;
+  color: var(--rr-muted); cursor: pointer; }
+.rr-tool:hover, .rr-tool:focus-visible { background: var(--rr-press); color: var(--rr-text-strong); }
+.rr-tip { position: absolute; top: calc(100% + 6px); right: 0; z-index: 4; display: inline-flex; align-items: center; gap: 6px; padding: 0 var(--rr-s2); height: 26px;
+  border-radius: var(--rr-r-sm); background: var(--rr-text-strong); color: var(--rr-bg); font-size: var(--rr-fs-xs); font-weight: 600; white-space: nowrap;
+  opacity: 0; pointer-events: none; transition: opacity var(--rr-fast) var(--rr-ease); box-shadow: var(--rr-shadow); }
+.rr-tip kbd { background: none; color: inherit; opacity: .7; border-color: currentColor; }
+.rr-tool:hover .rr-tip, .rr-tool:focus-visible .rr-tip { opacity: 1; transition-delay: .25s; }
 
-/* thread link under a message */
-.rr-replies { display: inline-flex; align-items: center; gap: 6px; margin: var(--rr-s1) 0 0 -6px; padding: var(--rr-s1) var(--rr-s2); min-width: 220px; border: 1px solid transparent;
-  border-radius: var(--rr-r); background: none; color: var(--rr-accent); font-size: var(--rr-fs-sm); cursor: pointer; text-align: left; }
-.rr-replies b { font-weight: 700; }
-.rr-replies-more { color: var(--rr-muted); font-size: var(--rr-fs-xs); opacity: 0; transition: opacity .1s; }
+/* thread link under a message: one 28px line, a box on hover */
+.rr-replies { display: inline-flex; align-items: center; gap: 6px; height: 28px; margin: 2px 0 0 -6px; padding: 0 var(--rr-s2) 0 6px; min-width: 240px;
+  border: 1px solid transparent; border-radius: var(--rr-r-sm); background: none; color: var(--rr-accent); font-size: var(--rr-fs-sm); cursor: pointer; text-align: left; }
+.rr-replies b { font-weight: 600; }
+.rr-replies-more { margin-left: auto; display: inline-flex; align-items: center; gap: 2px; color: var(--rr-muted); font-size: var(--rr-fs-sm); opacity: 0; transition: opacity var(--rr-fast); }
 .rr-replies:hover { border-color: var(--rr-line); background: var(--rr-raise); }
 .rr-replies:hover .rr-replies-more, .rr-replies:focus-visible .rr-replies-more { opacity: 1; }
 
-/* file cards */
-.rr-files { display: flex; flex-wrap: wrap; gap: var(--rr-s2); margin-top: 6px; }
-.rr-file { display: flex; align-items: center; gap: 10px; width: 300px; max-width: 100%; padding: var(--rr-s2) var(--rr-s3) var(--rr-s2) var(--rr-s2); border: 1px solid var(--rr-line);
-  border-radius: var(--rr-r-lg); background: var(--rr-raise); color: var(--rr-text); text-decoration: none; transition: border-color var(--rr-fast), box-shadow var(--rr-fast); }
-.rr-file:hover { border-color: var(--rr-line-strong); box-shadow: var(--rr-shadow); }
+/* file cards: 56px high, up to 360px wide */
+.rr-files { display: flex; flex-wrap: wrap; gap: var(--rr-s2); margin-top: var(--rr-s1); }
+.rr-file { display: flex; align-items: center; gap: var(--rr-s3); width: min(100%, 360px); height: 56px; padding: var(--rr-s2) var(--rr-s3); border: 1px solid var(--rr-line);
+  border-radius: var(--rr-r); background: var(--rr-raise); color: var(--rr-text); text-decoration: none; transition: border-color var(--rr-fast); }
+.rr-file:hover { border-color: var(--rr-line-strong); }
 .rr-file-icon { width: 36px; height: 36px; display: grid; place-items: center; flex-shrink: 0; border-radius: var(--rr-r); background: var(--rr-accent-soft); color: var(--rr-accent); }
-.rr-file-meta { min-width: 0; flex: 1; display: flex; flex-direction: column; line-height: 1.3; }
-.rr-file-meta b { font-size: var(--rr-fs-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--rr-text-strong); }
-.rr-file-meta span { font-size: 11.5px; color: var(--rr-muted); }
-.rr-file-go { color: var(--rr-muted); flex-shrink: 0; }
+.rr-file-meta { min-width: 0; flex: 1; display: flex; flex-direction: column; }
+.rr-file-meta b { font-size: 14px; font-weight: 600; line-height: 20px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--rr-text-strong); }
+.rr-file-meta span { font-size: var(--rr-fs-xs); line-height: 16px; color: var(--rr-muted); }
+.rr-file-go { color: var(--rr-muted); flex-shrink: 0; opacity: 0; transition: opacity var(--rr-fast); }
+.rr-file:hover .rr-file-go, .rr-file:focus-visible .rr-file-go { opacity: 1; }
 
-/* day line and New line */
-.rr-day { position: relative; display: flex; justify-content: center; margin: 14px 0 6px; }
+/* day line and New line. shortcut: the day pill does not stick to the top (M5) because each
+   row is its own wrapper, so a sticky pill would stick for one message only and draw its line
+   through it; making it stick needs rows grouped per day in the list markup. */
+.rr-day { position: relative; display: flex; justify-content: center; margin: var(--rr-s3) 0 var(--rr-s1); }
 .rr-day::before { content: ""; position: absolute; left: 0; right: 0; top: 50%; border-top: 1px solid var(--rr-line); }
-.rr-day span { position: relative; padding: 2px 14px; border: 1px solid var(--rr-line); border-radius: var(--rr-r-pill); background: var(--rr-bg);
-  font-size: var(--rr-fs-xs); font-weight: 700; color: var(--rr-text-strong); }
-.rr-new { position: relative; display: flex; justify-content: flex-end; margin: 6px var(--rr-pad) 2px; height: 14px; }
+.rr-day span { position: relative; height: 24px; display: inline-flex; align-items: center; padding: 0 14px; border: 1px solid var(--rr-line);
+  border-radius: var(--rr-r-pill); background: var(--rr-bg); font-size: var(--rr-fs-xs); font-weight: 600; color: var(--rr-text-strong); }
+.rr-new { position: relative; display: flex; justify-content: flex-end; margin: var(--rr-s1) 0 0; padding: 0 var(--rr-pad); height: 16px; }
 .rr-new::before { content: ""; position: absolute; left: 0; right: 0; top: 50%; border-top: 1px solid var(--rr-danger); }
-.rr-new span { position: relative; padding: 0 6px; background: var(--rr-bg); color: var(--rr-danger); font-size: var(--rr-fs-2xs); font-weight: 800;
-  line-height: 14px; text-transform: uppercase; letter-spacing: .05em; }
+.rr-new span { position: relative; padding: 0 var(--rr-s1) 0 6px; background: var(--rr-bg); color: var(--rr-danger); font-size: var(--rr-fs-2xs); font-weight: 700; line-height: 16px; }
 
 /* the room's first screen */
-.rr-intro { padding: 28px var(--rr-pad) 14px; display: flex; flex-direction: column; gap: var(--rr-s2); }
-.rr-intro-icon { width: 56px; height: 56px; display: grid; place-items: center; border-radius: var(--rr-r-xl); background: var(--rr-accent-soft); color: var(--rr-accent); }
-.rr-intro h2 { margin: 6px 0 0; font-size: 22px; font-weight: 700; color: var(--rr-text-strong); letter-spacing: -.015em; }
-.rr-intro p { margin: 0; font-size: var(--rr-fs-sm); }
+.rr-intro { padding: 32px var(--rr-pad) var(--rr-s4); display: flex; flex-direction: column; align-items: flex-start; gap: var(--rr-s2); }
+.rr-intro-icon { width: 48px; height: 48px; display: grid; place-items: center; border-radius: var(--rr-r-xl); background: var(--rr-accent-soft); color: var(--rr-accent); }
+.rr-intro h2 { margin: var(--rr-s1) 0 0; font-size: var(--rr-fs-hero); line-height: 28px; font-weight: 700; color: var(--rr-text-strong); letter-spacing: -.01em; }
+.rr-intro-say { margin: 0; font-size: 14px; line-height: 20px; color: var(--rr-muted); }
 .rr-intro-people { display: flex; flex-wrap: wrap; gap: 6px; margin: var(--rr-s1) 0; }
-.rr-person { display: inline-flex; align-items: center; gap: 6px; padding: 2px 10px 2px 3px; border: 1px solid var(--rr-line); border-radius: var(--rr-r-pill);
-  font-size: var(--rr-fs-sm); font-weight: 600; }
+.rr-person { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px 0 4px; border: 1px solid var(--rr-line); border-radius: var(--rr-r-pill);
+  font-size: var(--rr-fs-sm); font-weight: 600; color: var(--rr-text); }
+.rr-intro-try { font: inherit; font-family: var(--rr-mono); font-size: 13px; padding: 1px 6px; border: 1px solid var(--rr-line); border-radius: var(--rr-r-xs);
+  background: var(--rr-press); color: var(--rr-text); cursor: pointer; }
+.rr-intro-try:hover { border-color: var(--rr-accent); color: var(--rr-text-strong); }
 .rr-scroll > .rr-empty { margin: auto 0 0; padding: 0; text-align: left; }
+.rr-scroll > .rr-empty:not(:has(.rr-intro)) { margin: auto; padding: 24px; text-align: center; font-size: var(--rr-fs-sm); }
 
-.rr-more { display: flex; justify-content: center; align-items: center; gap: var(--rr-s2); padding: 10px var(--rr-s4); color: var(--rr-muted); font-size: var(--rr-fs-xs); }
-.rr-spin { width: 12px; height: 12px; border-radius: 50%; border: 2px solid var(--rr-line); border-top-color: var(--rr-accent); animation: rr-turn .8s linear infinite; }
-.rr-jump { position: absolute; left: 50%; bottom: var(--rr-s3); transform: translateX(-50%); display: inline-flex; align-items: center; gap: 6px; padding: 6px 14px;
-  border: 0; border-radius: var(--rr-r-pill); background: var(--rr-accent); color: var(--rr-on-accent); font-size: var(--rr-fs-sm); font-weight: 700;
-  cursor: pointer; box-shadow: var(--rr-shadow-lg); animation: rr-rise .18s var(--rr-ease); }
+/* an older page loading: two skeleton rows */
+.rr-more-rows { padding: var(--rr-s3) var(--rr-pad) var(--rr-s1); display: flex; flex-direction: column; gap: var(--rr-s4); }
+
+/* jump to latest: a pill in the middle of the list's bottom edge */
+.rr-jump { position: absolute; left: 50%; bottom: var(--rr-s3); transform: translateX(-50%); z-index: 4; display: inline-flex; align-items: center; gap: 6px; height: 32px;
+  padding: 0 14px; border: 0; border-radius: var(--rr-r-pill); background: var(--rr-accent); color: var(--rr-on-accent); font-size: var(--rr-fs-sm); font-weight: 600;
+  cursor: pointer; box-shadow: var(--rr-shadow); animation: rr-rise .18s var(--rr-ease); white-space: nowrap; }
 `;
-const composerCss = "/* Composer: the message box, its bottom bar and the @ list. */\n.rr-composer { padding: 0 var(--rr-pad) 14px; flex-shrink: 0; }\n.rr-send-err { margin-bottom: 6px; }\n.rr-box { position: relative; display: flex; flex-direction: column; border: 1px solid var(--rr-line-strong); border-radius: var(--rr-r-lg); background: var(--rr-raise);\n  transition: border-color var(--rr-fast), box-shadow var(--rr-fast); }\n.rr-box:focus-within { border-color: color-mix(in srgb, var(--rr-accent) 60%, var(--rr-line-strong)); box-shadow: 0 0 0 3px color-mix(in srgb, var(--rr-accent) 18%, transparent); }\n.rr-box.is-off { opacity: .6; }\n.rr-box textarea { resize: none; border: 0; outline: none; box-shadow: none; background: none; color: var(--rr-text); font-size: var(--rr-fs);\n  line-height: var(--rr-lh); padding: 11px 14px var(--rr-s1); min-height: 42px; max-height: 200px; }\n.rr-box textarea::placeholder { color: var(--rr-muted); }\n.rr-box-bar { display: flex; align-items: center; gap: 6px; padding: var(--rr-s1) 6px 6px var(--rr-s2); }\n.rr-box-hint { font-size: 11.5px; color: var(--rr-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; opacity: 0; transition: opacity var(--rr-fast); }\n.rr-box:focus-within .rr-box-hint { opacity: 1; }\n.rr.is-narrow .rr-box-hint { display: none; }\n.rr-send { width: 32px; height: 28px; display: grid; place-items: center; flex-shrink: 0; border: 0; border-radius: var(--rr-r); background: var(--rr-accent);\n  color: var(--rr-on-accent); cursor: pointer; transition: background-color var(--rr-fast), color var(--rr-fast); }\n.rr-send:disabled { background: none; color: var(--rr-muted); cursor: default; }\n\n/* @ list */\n.rr-at-list { position: absolute; left: 0; right: 0; bottom: calc(100% + 6px); z-index: 10; margin: 0; padding: 6px; list-style: none; max-height: 300px;\n  overflow-y: auto; border: 1px solid var(--rr-line); border-radius: var(--rr-r-lg); background: var(--rr-raise); box-shadow: var(--rr-shadow-lg);\n  animation: rr-pop var(--rr-fast) var(--rr-ease); }\n.rr-at-head { padding: var(--rr-s1) var(--rr-s2) 6px; font-size: 11.5px; font-weight: 600; color: var(--rr-muted); }\n.rr-at-opt { display: flex; align-items: center; gap: var(--rr-s2); padding: 5px var(--rr-s2); border-radius: var(--rr-r); cursor: pointer; font-size: var(--rr-fs-sm); }\n.rr-at-opt b { color: var(--rr-text-strong); }\n.rr-at-opt.is-on { background: var(--rr-accent); color: var(--rr-on-accent); }\n.rr-at-opt.is-on b, .rr-at-opt.is-on .rr-muted { color: inherit; }\n.rr.is-narrow .rr-at-opt .rr-av-wrap { --av: 22px; }\n";
+const composerCss = "/* Composer: the message box, its bottom bar and the @ list. One frame only: the box draws the\n   border, the textarea inside draws none (no second ring on focus). */\n.rr-composer { padding: 0 var(--rr-pad) 14px; flex-shrink: 0; }\n.rr-send-err { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; font-size: var(--rr-fs-xs); line-height: 16px; color: var(--rr-danger-text); }\n.rr-retry { display: inline-flex; align-items: center; gap: var(--rr-s1); padding: 0 var(--rr-s1); height: 20px; border: 0; border-radius: var(--rr-r-xs); background: none;\n  color: var(--rr-danger-text); font-size: var(--rr-fs-xs); font-weight: 600; cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }\n.rr-retry:hover { background: var(--rr-danger-soft); }\n\n.rr-box { position: relative; display: flex; flex-direction: column; min-height: 80px; border: 1px solid var(--rr-line-strong); border-radius: var(--rr-r);\n  background: var(--rr-raise); transition: border-color var(--rr-fast); }\n.rr-box:focus-within { border-color: var(--rr-accent); }\n.rr-box.is-off { opacity: .6; }\n.rr-box textarea, .rr-box textarea:focus, .rr-box textarea:focus-visible { border: 0; outline: none; box-shadow: none; }\n.rr-box textarea { display: block; width: 100%; resize: none; background: none; color: var(--rr-text); font-size: var(--rr-fs); line-height: 22px;\n  padding: 9px 12px 0; margin: 0; min-height: 44px; max-height: 40vh; overflow-y: auto; }\n.rr-box textarea::placeholder { color: var(--rr-muted); }\n\n/* bottom bar: @ on the left, the key hint (focused and empty only), send on the right */\n.rr-box-bar { height: 36px; display: flex; align-items: center; gap: var(--rr-s2); padding: 0 var(--rr-s1); margin-top: auto; }\n.rr-box-btn { width: 28px; height: 28px; display: grid; place-items: center; flex-shrink: 0; padding: 0; border: 0; border-radius: var(--rr-r-sm); background: none;\n  color: var(--rr-muted); cursor: pointer; transition: background-color var(--rr-fast), color var(--rr-fast); }\n.rr-box-btn:hover:not(:disabled) { background: var(--rr-press); color: var(--rr-text-strong); }\n.rr-box-btn:disabled { opacity: .45; cursor: default; }\n.rr-box-hint { font-size: var(--rr-fs-xs); color: var(--rr-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; opacity: 0; transition: opacity var(--rr-fast); }\n.rr-box.is-empty:focus-within .rr-box-hint { opacity: 1; }\n.rr.is-narrow .rr-box-hint { display: none; }\n.rr-send { width: 28px; height: 28px; display: grid; place-items: center; flex-shrink: 0; padding: 0; border: 0; border-radius: var(--rr-r-sm); background: var(--rr-accent);\n  color: var(--rr-on-accent); cursor: pointer; transition: background-color var(--rr-fast), color var(--rr-fast); }\n.rr-send:disabled { background: none; color: var(--rr-muted); cursor: default; }\n\n/* @ list: sits on the box's top edge, 320px wide, 36px rows, up to 6 rows then scrolls */\n.rr-at-list { position: absolute; left: 0; bottom: calc(100% + var(--rr-s1)); z-index: 10; width: 320px; max-width: 100%; margin: 0; padding: var(--rr-s1); list-style: none;\n  max-height: calc(6 * 36px + 2 * var(--rr-s1) + 2px); overflow-y: auto; border: 1px solid var(--rr-line); border-radius: var(--rr-r); background: var(--rr-raise);\n  box-shadow: var(--rr-shadow-lg); animation: rr-pop var(--rr-fast) var(--rr-ease); }\n.rr-at-opt { display: flex; align-items: center; gap: var(--rr-s2); height: 36px; padding: 0 var(--rr-s2); border-radius: var(--rr-r-sm); cursor: pointer; }\n.rr-at-opt b { font-size: 14px; font-weight: 600; color: var(--rr-text-strong); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }\n.rr-at-note { font-size: var(--rr-fs-xs); color: var(--rr-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }\n.rr-at-opt.is-on { background: var(--rr-press); }\n\n/* M13: an 18px line under the box while a Bot works on this room */\n.rr-working { display: flex; align-items: center; gap: 6px; height: 18px; margin-top: 2px; padding-left: 2px; font-size: var(--rr-fs-xs); color: var(--rr-muted); }\n.rr-dots { display: inline-flex; gap: 3px; }\n.rr-dots i { width: 4px; height: 4px; border-radius: 50%; background: currentColor; animation: rr-dot 1.2s ease-in-out infinite; }\n.rr-dots i:nth-child(2) { animation-delay: .15s; }\n.rr-dots i:nth-child(3) { animation-delay: .3s; }\n@keyframes rr-dot { 0%, 60%, 100% { transform: none; opacity: .5; } 30% { transform: translateY(-3px); opacity: 1; } }\n";
 const progressCss = '/* ProgressRow: one 40px line of task chips under the box, Needs you first (B1). */\n.rr-progress { position: relative; display: flex; align-items: center; gap: 6px; height: 40px; padding: 0 var(--rr-pad); border-top: 1px solid var(--rr-line);\n  flex-shrink: 0; }\n.rr-progress-label { font-size: var(--rr-fs-2xs); font-weight: 700; text-transform: uppercase; letter-spacing: .06em; color: var(--rr-muted); margin-right: var(--rr-s1);\n  flex-shrink: 0; }\n.rr-progress-ruler { position: absolute; left: 0; top: 0; visibility: hidden; pointer-events: none; display: flex; gap: 6px; white-space: nowrap; }\n.rr-chip { display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0; height: 26px; padding: 0 10px 0 9px; border: 1px solid var(--rr-line);\n  border-radius: var(--rr-r-pill); background: none; color: var(--rr-text); font-size: var(--rr-fs-xs); cursor: pointer;\n  transition: border-color var(--rr-fast), background-color var(--rr-fast); }\n.rr-chip:hover { border-color: var(--rr-line-strong); background: var(--rr-hover); }\n.rr-chip b { white-space: nowrap; font-weight: 600; }\n.rr-chip-text { max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--rr-muted); }\n.rr-chip-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--rr-muted); flex-shrink: 0; }\n.rr-chip.is-you { border-color: var(--rr-danger); background: var(--rr-danger-soft); }\n.rr-chip.is-you b { color: var(--rr-danger-text); }\n.rr-chip.is-you .rr-chip-dot { background: var(--rr-danger); }\n.rr-chip.is-work b { color: var(--rr-accent); }\n.rr-chip.is-work .rr-chip-dot { background: var(--rr-accent); animation: rr-breathe 1.6s ease-in-out infinite; }\n.rr-chip.is-wait b { color: var(--rr-warn-text); }\n.rr-chip.is-wait .rr-chip-dot { background: var(--rr-warn); }\n.rr-chip.is-done b, .rr-chip.is-done svg { color: var(--rr-ok-text); }\n.rr-chip.is-more { color: var(--rr-muted); }\n.rr-chip.is-more[aria-expanded="true"] { background: var(--rr-press); color: var(--rr-text-strong); }\n\n/* the "+N more" list, opening upward */\n.rr-more-wrap { position: relative; flex-shrink: 0; }\n.rr-more-list { position: absolute; bottom: calc(100% + 8px); right: 0; z-index: 12; width: 360px; max-width: calc(100vw - 32px); max-height: 320px; overflow-y: auto;\n  display: flex; flex-direction: column; gap: 2px; padding: 6px; border: 1px solid var(--rr-line); border-radius: var(--rr-r); background: var(--rr-raise);\n  box-shadow: var(--rr-shadow-lg); animation: rr-pop var(--rr-fast) var(--rr-ease); }\n.rr-chip.is-row { width: 100%; height: 32px; border-radius: var(--rr-r-sm); border-color: transparent; justify-content: flex-start; }\n.rr-chip.is-row .rr-chip-text { max-width: none; flex: 1; min-width: 0; text-align: left; }\n.rr-chip.is-row.is-you { border-color: transparent; }\n';
 const threadCss = `/* ThreadPanel: the right column (UI-REVIEW T1-T3, N2).
    Wide: a 400px column. 901-1100px: floats over the room with a shadow. Narrow: covers it. */
@@ -451,9 +479,128 @@ function timeLabel(ms) {
   if (!ms) return "";
   return new Date(ms).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
 }
+function fullTime(ms) {
+  if (!ms) return "";
+  const d = new Date(ms);
+  return `${d.toLocaleDateString("en-US", { weekday: "long", month: "short", day: "numeric" })}, ${timeLabel(ms)}`;
+}
+function startsBlock(r, lit) {
+  return !r.cont || !!lit;
+}
+function isMyAt(at, room, me) {
+  const mine = (room?.members || []).find((x) => x.id === me);
+  return !!mine && String(at || "").replace(/^@/, "").toLowerCase() === mine.name.toLowerCase();
+}
+function mentionNote(m) {
+  if (m.kind === "bot") return `${m.owner}'s Bot`;
+  return m.mine ? "you" : "person";
+}
+function botLine(m) {
+  return `${m.name} · ${m.owner}'s Bot${m.mine === false ? ", from their crew" : ""}`;
+}
+function jumpLabel(unseen) {
+  if (unseen > 0) return `${unseen} new message${unseen === 1 ? "" : "s"}`;
+  return "Jump to latest";
+}
+function messageLink(href, code, id) {
+  return `${String(href || "").split("#")[0]}#room=${encodeURIComponent(code)}&msg=${encodeURIComponent(id)}`;
+}
+function readMessageLink(hash) {
+  const q = new URLSearchParams(String(hash || "").replace(/^#/, ""));
+  const room = q.get("room");
+  return room ? { room, msg: q.get("msg") || null } : null;
+}
+function composerKey(e, { open = false, pick = 0, count = 0 } = {}) {
+  if (open && count > 0) {
+    if (e.key === "ArrowDown") return { do: "move", pick: (pick + 1) % count };
+    if (e.key === "ArrowUp") return { do: "move", pick: (pick + count - 1) % count };
+    if ((e.key === "Enter" || e.key === "Tab") && !e.shiftKey) return { do: "choose" };
+    if (e.key === "Escape") return { do: "close" };
+  }
+  if (e.key === "Enter" && !e.shiftKey && !e.isComposing) return { do: "send" };
+  return null;
+}
 function fileKind(name) {
   const m = String(name || "").match(/\.([a-z0-9]{1,6})$/i);
   return m ? m[1].toUpperCase() : "FILE";
+}
+function workingBots(board, room) {
+  const out = [];
+  for (const r of board?.rows || []) {
+    if (r.state !== "working") continue;
+    for (const id of r.to || []) {
+      const m = memberOf(room, id);
+      if (m.kind === "bot" && !out.includes(m.name)) out.push(m.name);
+    }
+  }
+  return out;
+}
+function workingWords(names) {
+  const n = names.length;
+  if (n === 1) return `${names[0]} is working…`;
+  if (n === 2) return `${names[0]} and ${names[1]} are working…`;
+  return `${names[0]}, ${names[1]} and ${n - 2} more are working…`;
+}
+const RANK = { you: 0, work: 1, wait: 2, open: 3, done: 4 };
+function orderChips(list) {
+  return (list || []).map((c, i) => [c, i]).sort((a, b) => (RANK[a[0].stage] ?? 9) - (RANK[b[0].stage] ?? 9) || a[1] - b[1]).map(([c]) => c);
+}
+function fitCount(widths, room, gap, moreW) {
+  const n = widths.length;
+  const total = widths.reduce((s, w) => s + w, 0) + gap * Math.max(0, n - 1);
+  if (total <= room) return n;
+  let used = 0;
+  for (let i = 0; i < n; i += 1) {
+    const next = used + (i ? gap : 0) + widths[i];
+    if (next + gap + moreW > room) return Math.max(1, i);
+    used = next;
+  }
+  return n;
+}
+function otherPerson(room, me) {
+  const p = (room?.members || []).find((m) => m.kind === "person" && !m.mine);
+  if (p?.name) return p.name;
+  const alias = room?.host === false ? room?.host_alias : room?.friend;
+  return alias || "";
+}
+function defaultTitle(room) {
+  const t = String(room?.title || "").trim();
+  if (!t) return true;
+  const a = room?.host_alias || "";
+  const f = room?.friend || "";
+  return t === `${a} + ${f}` || t === `${f} + ${a}` || /^[\w.@-]+ \+ [\w.@-]*$/.test(t);
+}
+function myName(room, me) {
+  const p = (room?.members || []).find((m) => m.kind === "person" && m.mine);
+  return p?.name || (room?.host ? room?.host_alias || "" : room?.friend || "");
+}
+function roomName(room, who) {
+  if (!defaultTitle(room)) return room.title.trim();
+  const me = myName(room);
+  const other = otherPerson(room);
+  if (other && other !== me) return other;
+  if (other === me && me) return `${me} (you)`;
+  return room?.title?.trim() || room?.code || "";
+}
+function roomRows(rooms, me) {
+  const names = (rooms || []).map((r) => roomName(r));
+  const n = /* @__PURE__ */ new Map();
+  for (const x of names) n.set(x, (n.get(x) || 0) + 1);
+  const out = {};
+  (rooms || []).forEach((r, i) => {
+    out[r.code] = { name: names[i], code: n.get(names[i]) > 1 ? r.code : "" };
+  });
+  return out;
+}
+function unreadText(n) {
+  const k = Math.max(0, Math.floor(Number(n) || 0));
+  if (!k) return "";
+  return k > 99 ? "99+" : String(k);
+}
+function replyText(n) {
+  const k = Math.max(0, Math.floor(Number(n) || 0));
+  if (!k) return "No replies yet";
+  return `${k} ${k === 1 ? "reply" : "replies"}`;
 }
 const PAGE = 50;
 const MAX_PAGES = 3;
@@ -585,10 +732,13 @@ function useMedia(q) {
   return on;
 }
 function Avatar({ m, size = 36 }) {
-  return /* @__PURE__ */ jsxs("span", { className: "rr-av-wrap", title: whoLine(m), style: { "--av": `${size}px` }, children: [
-    /* @__PURE__ */ jsx("span", { className: `rr-av ${m.kind === "bot" ? "is-bot" : "is-person"}`, style: { "--h": hue(m.id) }, "aria-hidden": "true", children: m.kind === "bot" ? /* @__PURE__ */ jsx(Bot, { size: Math.round(size * 0.5) }) : initials(m.name) }),
-    m.kind === "bot" && m.mine === false && size >= 24 && /* @__PURE__ */ jsx("span", { className: "rr-theirs", role: "img", "aria-label": `From ${m.owner}'s crew`, "data-testid": "rr-theirs", children: /* @__PURE__ */ jsx(Globe, { size: 9 }) })
-  ] });
+  return (
+    // a message avatar (36) takes its size from the CSS, so the narrow rule (32px) can win
+    /* @__PURE__ */ jsxs("span", { className: "rr-av-wrap", title: whoLine(m), style: size === 36 ? void 0 : { "--av": `${size}px` }, children: [
+      /* @__PURE__ */ jsx("span", { className: `rr-av ${m.kind === "bot" ? "is-bot" : "is-person"}`, style: { "--h": hue(m.id) }, "aria-hidden": "true", children: m.kind === "bot" ? /* @__PURE__ */ jsx(Bot, { size: Math.round(size * 0.5) }) : initials(m.name) }),
+      m.kind === "bot" && m.mine === false && size >= 24 && /* @__PURE__ */ jsx("span", { className: "rr-theirs", role: "img", "aria-label": `From ${m.owner}'s crew`, "data-testid": "rr-theirs", children: /* @__PURE__ */ jsx(Globe, { size: 9 }) })
+    ] })
+  );
 }
 function useNote() {
   const [text, setText] = useState("");
@@ -713,51 +863,6 @@ function useRoom(api, code, thread, me) {
     } else main.setList((s) => s ? addLive(s, [m]) : s);
   }, [me, thread]);
   return { main, side, board, load, add };
-}
-function otherPerson(room, me) {
-  const p = (room?.members || []).find((m) => m.kind === "person" && !m.mine);
-  if (p?.name) return p.name;
-  const alias = room?.host === false ? room?.host_alias : room?.friend;
-  return alias || "";
-}
-function defaultTitle(room) {
-  const t = String(room?.title || "").trim();
-  if (!t) return true;
-  const a = room?.host_alias || "";
-  const f = room?.friend || "";
-  return t === `${a} + ${f}` || t === `${f} + ${a}` || /^[\w.@-]+ \+ [\w.@-]*$/.test(t);
-}
-function myName(room, me) {
-  const p = (room?.members || []).find((m) => m.kind === "person" && m.mine);
-  return p?.name || (room?.host ? room?.host_alias || "" : room?.friend || "");
-}
-function roomName(room, who) {
-  if (!defaultTitle(room)) return room.title.trim();
-  const me = myName(room);
-  const other = otherPerson(room);
-  if (other && other !== me) return other;
-  if (other === me && me) return `${me} (you)`;
-  return room?.title?.trim() || room?.code || "";
-}
-function roomRows(rooms, me) {
-  const names = (rooms || []).map((r) => roomName(r));
-  const n = /* @__PURE__ */ new Map();
-  for (const x of names) n.set(x, (n.get(x) || 0) + 1);
-  const out = {};
-  (rooms || []).forEach((r, i) => {
-    out[r.code] = { name: names[i], code: n.get(names[i]) > 1 ? r.code : "" };
-  });
-  return out;
-}
-function unreadText(n) {
-  const k = Math.max(0, Math.floor(Number(n) || 0));
-  if (!k) return "";
-  return k > 99 ? "99+" : String(k);
-}
-function replyText(n) {
-  const k = Math.max(0, Math.floor(Number(n) || 0));
-  if (!k) return "No replies yet";
-  return `${k} ${k === 1 ? "reply" : "replies"}`;
 }
 function RoomList({ rooms, current, pick, api, reload, slack, onClose }) {
   const [form, setForm] = useState("");
@@ -1189,8 +1294,20 @@ function MessageList({ paged, row, testid, empty: none, hide, newLine = null }) 
   const stick = useRef(true);
   const moving = useRef(false);
   const seen = useRef(null);
+  const newest = useRef(0);
+  const [away, setAway] = useState(false);
+  const [awayNew, setAwayNew] = useState(0);
+  const [newGone, setNewGone] = useState(false);
+  useEffect(() => {
+    if (!newLine || newGone) return void 0;
+    const f = (e) => {
+      if (e.key === "Escape") setNewGone(true);
+    };
+    window.addEventListener("keydown", f);
+    return () => window.removeEventListener("keydown", f);
+  }, [newLine, newGone]);
   const items = useMemo(() => list ? shown(list).filter((m) => m.id !== hide) : [], [list, hide]);
-  const rows = useMemo(() => layout(items, { firstUnread: newLine }), [items, newLine]);
+  const rows = useMemo(() => layout(items, { firstUnread: newGone ? null : newLine }), [items, newLine, newGone]);
   const fresh = /* @__PURE__ */ new Set();
   if (seen.current && stick.current) {
     for (const m of items) if (!seen.current.has(m.id)) fresh.add(m.id);
@@ -1200,6 +1317,7 @@ function MessageList({ paged, row, testid, empty: none, hide, newLine = null }) 
     if (!el) return;
     stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 4 && !canDown(list);
     for (const c of el.children) {
+      if (!c.dataset.id || c.dataset.id.startsWith("__")) continue;
       if (c.offsetTop + c.offsetHeight > el.scrollTop) {
         anchor.current = { id: c.dataset.id, top: c.offsetTop - el.scrollTop };
         break;
@@ -1209,12 +1327,17 @@ function MessageList({ paged, row, testid, empty: none, hide, newLine = null }) 
   useLayoutEffect(() => {
     const el = ref.current;
     moving.current = false;
+    if (list && seen.current && !stick.current) {
+      const late = items.filter((m) => !seen.current.has(m.id) && m.ts > newest.current).length;
+      if (late) setAwayNew((n) => n + late);
+    }
+    if (items.length) newest.current = Math.max(newest.current, items.at(-1).ts || 0);
     if (list) seen.current = /* @__PURE__ */ new Set([...seen.current || [], ...items.map((m) => m.id)]);
     if (!el || !list) return;
     if (stick.current) {
       const nl = !anchor.current && newLine && el.querySelector('[data-testid="rr-new-line"]');
       if (nl) {
-        el.scrollTop = Math.max(0, nl.offsetTop - 80);
+        el.scrollTop = Math.max(0, nl.offsetTop - 64);
         save();
         return;
       }
@@ -1226,6 +1349,11 @@ function MessageList({ paged, row, testid, empty: none, hide, newLine = null }) 
   }, [rows]);
   const onScroll = () => {
     const el = ref.current;
+    if (el && list) {
+      const far = el.scrollHeight - el.scrollTop - el.clientHeight > el.clientHeight;
+      if (far !== away) setAway(far);
+      if (!far && awayNew && !canDown(list)) setAwayNew(0);
+    }
     if (!el || !list || moving.current) {
       save();
       return;
@@ -1243,8 +1371,13 @@ function MessageList({ paged, row, testid, empty: none, hide, newLine = null }) 
   };
   const jump = () => {
     stick.current = true;
+    setAway(false);
+    setAwayNew(0);
     setList(bottom);
+    const el = ref.current;
+    if (el) el.scrollTop = el.scrollHeight;
   };
+  const unseen = (list?.unseen || 0) + awayNew;
   return /* @__PURE__ */ jsxs("div", { className: "rr-scroll-wrap", children: [
     /* @__PURE__ */ jsxs(
       "div",
@@ -1260,9 +1393,9 @@ function MessageList({ paged, row, testid, empty: none, hide, newLine = null }) 
         "aria-busy": !list,
         children: [
           !list && /* @__PURE__ */ jsx(SkeletonRows, {}),
-          list && olderCursor(list) && list.lo === 0 && /* @__PURE__ */ jsxs("div", { className: "rr-more", "data-id": "__more", children: [
-            /* @__PURE__ */ jsx("span", { className: "rr-spin", "aria-hidden": "true" }),
-            "Loading earlier messages…"
+          list && olderCursor(list) && list.lo === 0 && /* @__PURE__ */ jsxs("div", { className: "rr-more", "data-id": "__more", "data-testid": "rr-more", children: [
+            /* @__PURE__ */ jsx("span", { className: "rr-sr", children: "Loading earlier messages…" }),
+            /* @__PURE__ */ jsx(OlderRows, {})
           ] }),
           list && !olderCursor(list) && list.lo === 0 && items.length > 0 && typeof none !== "string" && /* @__PURE__ */ jsx("div", { "data-id": "__intro", children: none }),
           list && !items.length && /* @__PURE__ */ jsx("div", { className: "rr-empty", "data-id": "__none", children: none }),
@@ -1270,16 +1403,29 @@ function MessageList({ paged, row, testid, empty: none, hide, newLine = null }) 
         ]
       }
     ),
-    list && (list.unseen > 0 || canDown(list)) && /* @__PURE__ */ jsxs("button", { type: "button", className: "rr-jump", onClick: jump, "data-testid": "rr-jump", children: [
+    list && (unseen > 0 || canDown(list) || away) && /* @__PURE__ */ jsxs("button", { type: "button", className: "rr-jump", onClick: jump, "data-testid": "rr-jump", children: [
       /* @__PURE__ */ jsx(ArrowDown, { size: 14 }),
-      list.unseen > 0 ? `${list.unseen} new` : "Latest"
+      jumpLabel(unseen)
     ] })
   ] });
 }
+function OlderRows() {
+  return /* @__PURE__ */ jsx("div", { className: "rr-more-rows", "aria-hidden": "true", children: [[22, 70], [16, 48]].map(([a, b], i) => /* @__PURE__ */ jsxs("div", { className: "rr-skel-row", children: [
+    /* @__PURE__ */ jsx("span", { className: "rr-skel rr-skel-av" }),
+    /* @__PURE__ */ jsxs("div", { className: "rr-skel-lines", children: [
+      /* @__PURE__ */ jsx("span", { className: "rr-skel", style: { width: `${a}%` } }),
+      /* @__PURE__ */ jsx("span", { className: "rr-skel", style: { width: `${b}%` } })
+    ] })
+  ] }, i)) });
+}
+function fillBox(code, text) {
+  window.dispatchEvent(new CustomEvent("rr-fill", { detail: { code, text } }));
+}
 function Intro({ room }) {
   const bots = (room.members || []).filter((m) => m.kind === "bot");
-  return /* @__PURE__ */ jsxs("div", { className: "rr-intro", children: [
-    /* @__PURE__ */ jsx("div", { className: "rr-intro-icon", children: /* @__PURE__ */ jsx(Hash, { size: 26 }) }),
+  const ask = bots.length ? `@${bots[0].name} what can you do?` : "";
+  return /* @__PURE__ */ jsxs("div", { className: "rr-intro", "data-testid": "rr-intro", children: [
+    /* @__PURE__ */ jsx("div", { className: "rr-intro-icon", children: /* @__PURE__ */ jsx(Hash, { size: 24 }) }),
     /* @__PURE__ */ jsxs("h2", { children: [
       "This is the very beginning of ",
       /* @__PURE__ */ jsxs("b", { children: [
@@ -1287,86 +1433,115 @@ function Intro({ room }) {
         room.title
       ] })
     ] }),
-    /* @__PURE__ */ jsx("p", { className: "rr-muted", children: "Everyone here sees every message. A Bot only wakes when someone types its name with @." }),
+    /* @__PURE__ */ jsx("p", { className: "rr-intro-say", children: "Everyone here sees every message. A Bot only wakes when someone types its name with @." }),
     /* @__PURE__ */ jsx("div", { className: "rr-intro-people", children: (room.members || []).map((m) => /* @__PURE__ */ jsxs("span", { className: "rr-person", children: [
-      /* @__PURE__ */ jsx(Avatar, { m, size: 20 }),
+      /* @__PURE__ */ jsx(Avatar, { m, size: 18 }),
       m.name
     ] }, m.id)) }),
-    bots.length > 0 && /* @__PURE__ */ jsxs("p", { className: "rr-muted", children: [
+    ask && /* @__PURE__ */ jsxs("p", { className: "rr-intro-say", children: [
       "Try: ",
-      /* @__PURE__ */ jsxs("code", { children: [
-        "@",
-        bots[0].name,
-        " what can you do?"
-      ] })
+      /* @__PURE__ */ jsx(
+        "button",
+        {
+          type: "button",
+          className: "rr-intro-try",
+          onClick: () => fillBox(room.code, ask),
+          "data-testid": "rr-intro-try",
+          title: "Put this in the message box",
+          children: ask
+        }
+      )
     ] })
   ] });
 }
-function Text({ text, room }) {
-  return /* @__PURE__ */ jsx("div", { className: "rr-text", children: mentionParts(text, room).map((p, i) => p.at ? /* @__PURE__ */ jsx("span", { className: "rr-at", children: p.at }, i) : /* @__PURE__ */ jsx("span", { children: p.t }, i)) });
+function Text({ text, room, me }) {
+  return /* @__PURE__ */ jsx("div", { className: "rr-text", children: mentionParts(text, room).map((p, i) => p.at ? /* @__PURE__ */ jsx("span", { className: `rr-at ${isMyAt(p.at, room, me) ? "is-me" : ""}`, children: p.at }, i) : /* @__PURE__ */ jsx("span", { children: p.t }, i)) });
 }
+const shortTime = (ms) => timeLabel(ms).replace(/ [AP]M$/, "");
 function Message({ r, room, me, onThread, active }) {
-  const { m, day, unread, cont } = r;
+  const { m, day, unread } = r;
   const who = memberOf(room, m.by);
-  const [copied, setCopied] = useState(false);
-  const copyText = () => navigator.clipboard?.writeText(m.text || "").then(() => {
-    setCopied(true);
-    setTimeout(() => setCopied(false), 1200);
+  const [copied, setCopied] = useState("");
+  const copy = (what, s) => navigator.clipboard?.writeText(s).then(() => {
+    setCopied(what);
+    setTimeout(() => setCopied(""), 1200);
   }).catch(() => {
   });
+  const copyText = () => copy("text", m.text || "");
+  const copyLink = () => copy("link", messageLink(window.location.href, room.code, m.id));
   const lit = mentionsMe(m, room, me);
+  const cont = !startsBlock(r, lit);
+  const onKey = (e) => {
+    if (e.target !== e.currentTarget || e.metaKey || e.ctrlKey || e.altKey) return;
+    const k = e.key.toLowerCase();
+    if (k === "r" && onThread) {
+      e.preventDefault();
+      onThread(m.id);
+    } else if (k === "c") {
+      e.preventDefault();
+      copyText();
+    }
+  };
+  const when = new Date(m.ts).toISOString();
   return /* @__PURE__ */ jsxs(Fragment, { children: [
     day && /* @__PURE__ */ jsx("div", { className: "rr-day", role: "separator", "aria-label": day, children: /* @__PURE__ */ jsx("span", { children: day }) }),
     unread && /* @__PURE__ */ jsx("div", { className: "rr-new", role: "separator", "aria-label": "New messages", "data-testid": "rr-new-line", children: /* @__PURE__ */ jsx("span", { children: "New" }) }),
-    /* @__PURE__ */ jsxs("div", { className: `rr-msg ${cont ? "is-cont" : ""} ${active ? "is-active" : ""} ${lit ? "is-me" : ""}`, "data-testid": "rr-msg", "data-cont": cont ? "1" : "0", children: [
-      /* @__PURE__ */ jsx("div", { className: "rr-gutter", children: cont ? /* @__PURE__ */ jsx("time", { className: "rr-hover-time", dateTime: new Date(m.ts).toISOString(), children: timeLabel(m.ts).replace(/ [AP]M$/, "") }) : /* @__PURE__ */ jsx(Avatar, { m: who }) }),
-      /* @__PURE__ */ jsxs("div", { className: "rr-msg-body", children: [
-        !cont && /* @__PURE__ */ jsxs("div", { className: "rr-msg-head", children: [
-          /* @__PURE__ */ jsx("b", { className: "rr-name", children: who.name }),
-          who.kind === "bot" && /* @__PURE__ */ jsx("span", { className: "rr-tag", children: "Bot" }),
-          who.kind === "bot" && who.mine === false && /* @__PURE__ */ jsxs("span", { className: "rr-muted", children: [
-            who.owner,
-            "'s crew"
+    /* @__PURE__ */ jsxs(
+      "div",
+      {
+        className: `rr-msg ${cont ? "is-cont" : ""} ${active ? "is-active" : ""} ${lit ? "is-me" : ""}`,
+        "data-testid": "rr-msg",
+        "data-cont": cont ? "1" : "0",
+        tabIndex: 0,
+        onKeyDown: onKey,
+        children: [
+          /* @__PURE__ */ jsx("div", { className: "rr-gutter", children: cont ? /* @__PURE__ */ jsx("time", { className: "rr-hover-time", dateTime: when, title: fullTime(m.ts), children: shortTime(m.ts) }) : /* @__PURE__ */ jsx(Avatar, { m: who }) }),
+          /* @__PURE__ */ jsxs("div", { className: "rr-msg-body", children: [
+            !cont && /* @__PURE__ */ jsxs("div", { className: "rr-msg-head", children: [
+              /* @__PURE__ */ jsx("b", { className: "rr-name", children: who.name }),
+              who.kind === "bot" && /* @__PURE__ */ jsx("span", { className: "rr-tag", title: botLine(who), "data-testid": "rr-bot-tag", children: "Bot" }),
+              /* @__PURE__ */ jsx("time", { className: "rr-time", dateTime: when, title: fullTime(m.ts), children: timeLabel(m.ts) }),
+              m.result && /* @__PURE__ */ jsxs("span", { className: "rr-result", children: [
+                /* @__PURE__ */ jsx(CircleCheck, { size: 12 }),
+                "Result"
+              ] })
+            ] }),
+            /* @__PURE__ */ jsx(Text, { text: m.text, room, me }),
+            m.files?.length > 0 && /* @__PURE__ */ jsx("div", { className: "rr-files", children: m.files.map((f) => /* @__PURE__ */ jsx(FileCard, { f }, f.url)) }),
+            onThread && m.replies > 0 && /* @__PURE__ */ jsxs("button", { type: "button", className: "rr-replies", onClick: () => onThread(m.id), "data-testid": "rr-replies", children: [
+              /* @__PURE__ */ jsx(MessageSquare, { size: 14, "aria-hidden": "true" }),
+              /* @__PURE__ */ jsxs("b", { children: [
+                m.replies,
+                " ",
+                m.replies === 1 ? "reply" : "replies"
+              ] }),
+              /* @__PURE__ */ jsxs("span", { className: "rr-replies-more", children: [
+                "View thread",
+                /* @__PURE__ */ jsx(ChevronRight, { size: 13, "aria-hidden": "true" })
+              ] })
+            ] })
           ] }),
-          who.kind === "bot" && who.mine !== false && /* @__PURE__ */ jsx("span", { className: "rr-muted", children: who.owner }),
-          /* @__PURE__ */ jsx("time", { className: "rr-time", dateTime: new Date(m.ts).toISOString(), title: new Date(m.ts).toLocaleString("en-US"), children: timeLabel(m.ts) }),
-          m.result && /* @__PURE__ */ jsxs("span", { className: "rr-result", children: [
-            /* @__PURE__ */ jsx(CircleCheck, { size: 12 }),
-            "Result"
+          /* @__PURE__ */ jsxs("div", { className: "rr-tools", role: "toolbar", "aria-label": "Message actions", children: [
+            onThread && /* @__PURE__ */ jsx(Tool, { label: "Reply in thread", keys: "R", onClick: () => onThread(m.id), testid: "rr-reply", children: /* @__PURE__ */ jsx(MessageSquare, { size: 16 }) }),
+            /* @__PURE__ */ jsx(Tool, { label: copied === "text" ? "Copied" : "Copy text", keys: "C", onClick: copyText, testid: "rr-copy", children: copied === "text" ? /* @__PURE__ */ jsx(Check, { size: 16, className: "rr-ok" }) : /* @__PURE__ */ jsx(Copy, { size: 16 }) }),
+            /* @__PURE__ */ jsx(Tool, { label: copied === "link" ? "Link copied" : "Copy link", onClick: copyLink, testid: "rr-copy-link", children: copied === "link" ? /* @__PURE__ */ jsx(Check, { size: 16, className: "rr-ok" }) : /* @__PURE__ */ jsx(Link2, { size: 16 }) })
           ] })
-        ] }),
-        /* @__PURE__ */ jsx(Text, { text: m.text, room }),
-        m.files?.length > 0 && /* @__PURE__ */ jsx("div", { className: "rr-files", children: m.files.map((f) => /* @__PURE__ */ jsx(FileCard, { f }, f.url)) }),
-        onThread && m.replies > 0 && /* @__PURE__ */ jsxs("button", { type: "button", className: "rr-replies", onClick: () => onThread(m.id), "data-testid": "rr-replies", children: [
-          /* @__PURE__ */ jsx(MessageSquare, { size: 13 }),
-          /* @__PURE__ */ jsxs("b", { children: [
-            m.replies,
-            " ",
-            m.replies === 1 ? "reply" : "replies"
-          ] }),
-          /* @__PURE__ */ jsx("span", { className: "rr-replies-more", children: "View thread" })
-        ] })
-      ] }),
-      /* @__PURE__ */ jsxs("div", { className: "rr-tools", role: "toolbar", "aria-label": "Message actions", children: [
-        onThread && /* @__PURE__ */ jsx(
-          "button",
-          {
-            type: "button",
-            className: "rr-tool",
-            title: "Reply in thread",
-            "aria-label": "Reply in thread",
-            onClick: () => onThread(m.id),
-            "data-testid": "rr-reply",
-            children: /* @__PURE__ */ jsx(MessageSquare, { size: 15 })
-          }
-        ),
-        /* @__PURE__ */ jsx("button", { type: "button", className: "rr-tool", title: copied ? "Copied" : "Copy text", "aria-label": "Copy text", onClick: copyText, children: copied ? /* @__PURE__ */ jsx(Check, { size: 15, className: "rr-ok" }) : /* @__PURE__ */ jsx(Copy, { size: 15 }) })
-      ] })
+        ]
+      }
+    )
+  ] });
+}
+function Tool({ label, keys, onClick, testid, children }) {
+  return /* @__PURE__ */ jsxs("button", { type: "button", className: "rr-tool", "aria-label": label, onClick, "data-testid": testid, "aria-keyshortcuts": keys, children: [
+    children,
+    /* @__PURE__ */ jsxs("span", { className: "rr-tip", role: "tooltip", children: [
+      label,
+      keys && /* @__PURE__ */ jsx("kbd", { children: keys })
     ] })
   ] });
 }
 function FileCard({ f }) {
-  return /* @__PURE__ */ jsxs("a", { className: "rr-file", href: f.url, target: "_blank", rel: "noreferrer", title: `Open ${f.name}`, children: [
+  return /* @__PURE__ */ jsxs("a", { className: "rr-file", href: f.url, target: "_blank", rel: "noreferrer", title: `Open ${f.name}`, "data-testid": "rr-file", children: [
     /* @__PURE__ */ jsx("span", { className: "rr-file-icon", "aria-hidden": "true", children: /* @__PURE__ */ jsx(FileText, { size: 18 }) }),
     /* @__PURE__ */ jsxs("span", { className: "rr-file-meta", children: [
       /* @__PURE__ */ jsx("b", { children: f.name }),
@@ -1375,29 +1550,47 @@ function FileCard({ f }) {
         " · Open in Kiro Files"
       ] })
     ] }),
-    /* @__PURE__ */ jsx(ExternalLink, { size: 13, className: "rr-file-go", "aria-hidden": "true" })
+    /* @__PURE__ */ jsx(ExternalLink, { size: 14, className: "rr-file-go", "aria-hidden": "true" })
   ] });
 }
 const drafts = /* @__PURE__ */ new Map();
-function Composer({ disabled, onSend, placeholder, room, draft }) {
+function Composer({ disabled, onSend, placeholder, room, draft, working }) {
   const [text, setTextRaw] = useState(() => drafts.get(draft) || "");
   const setText = (v) => setTextRaw((x) => {
     const n = typeof v === "function" ? v(x) : v;
     drafts.set(draft, n);
     return n;
   });
-  const [err, setErr] = useState("");
+  const [err, setErr] = useState(null);
   const [at, setAt] = useState(null);
   const [pick, setPick] = useState(0);
   const box = useRef(null);
   const options = useMemo(() => at ? mentionOptions(room, at.query) : [], [at, room]);
   const open = !!at && options.length > 0;
+  const caretTo = useRef(null);
   useLayoutEffect(() => {
     const el = box.current;
     if (!el) return;
+    if (caretTo.current != null) {
+      el.focus();
+      el.setSelectionRange(caretTo.current, caretTo.current);
+      caretTo.current = null;
+    }
     el.style.height = "auto";
-    el.style.height = `${Math.min(el.scrollHeight, 200)}px`;
+    el.style.height = `${Math.min(el.scrollHeight, Math.round(window.innerHeight * 0.4))}px`;
   }, [text]);
+  useEffect(() => {
+    if (open) document.getElementById(`${listId}-${pick}`)?.scrollIntoView?.({ block: "nearest" });
+  });
+  useEffect(() => {
+    const f = (e) => {
+      if (disabled || draft !== draftKey(e.detail?.code)) return;
+      caretTo.current = e.detail.text.length;
+      setText(e.detail.text);
+    };
+    window.addEventListener("rr-fill", f);
+    return () => window.removeEventListener("rr-fill", f);
+  }, [draft, disabled]);
   const look = (el) => {
     setAt(mentionAt(el.value, el.selectionStart ?? el.value.length));
     setPick(0);
@@ -1405,28 +1598,32 @@ function Composer({ disabled, onSend, placeholder, room, draft }) {
   const choose = (mem) => {
     if (!at) return;
     const r = applyMention(text, at, mem);
+    caretTo.current = r.caret;
     setText(r.text);
     setAt(null);
-    requestAnimationFrame(() => {
-      const el = box.current;
-      if (el) {
-        el.focus();
-        el.setSelectionRange(r.caret, r.caret);
-      }
-    });
   };
-  const go = async () => {
-    const t = text.trim();
+  const send = async (t) => {
     if (!t || disabled) return;
-    setText("");
-    setErr("");
+    setErr(null);
     setAt(null);
     try {
       await onSend(t);
     } catch (e) {
       setText((x) => x || t);
-      setErr(errorWords(e));
+      setErr({ words: errorWords(e), text: t });
     }
+  };
+  const go = () => {
+    const t = text.trim();
+    if (!t || disabled) return;
+    setText("");
+    send(t);
+  };
+  const retry = () => {
+    if (err && text.trim() === err.text) {
+      setText("");
+      send(err.text);
+    } else go();
   };
   const startAt = () => {
     const el = box.current;
@@ -1434,79 +1631,64 @@ function Composer({ disabled, onSend, placeholder, room, draft }) {
     const c = el.selectionStart ?? text.length;
     const pre = c > 0 && !/\s/.test(text[c - 1]) ? " @" : "@";
     const n = text.slice(0, c) + pre + text.slice(c);
+    const p = c + pre.length;
+    caretTo.current = p;
     setText(n);
-    requestAnimationFrame(() => {
-      el.focus();
-      const p = c + pre.length;
-      el.setSelectionRange(p, p);
-      setAt(mentionAt(n, p));
-    });
+    setAt(mentionAt(n, p));
+    setPick(0);
   };
   const onKey = (e) => {
-    if (open) {
-      if (e.key === "ArrowDown") {
-        e.preventDefault();
-        setPick((p) => (p + 1) % options.length);
-        return;
-      }
-      if (e.key === "ArrowUp") {
-        e.preventDefault();
-        setPick((p) => (p + options.length - 1) % options.length);
-        return;
-      }
-      if ((e.key === "Enter" || e.key === "Tab") && !e.shiftKey) {
-        e.preventDefault();
-        choose(options[pick]);
-        return;
-      }
-      if (e.key === "Escape") {
-        e.preventDefault();
-        e.stopPropagation();
-        setAt(null);
-        return;
-      }
-    }
-    if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
-      e.preventDefault();
-      go();
-    }
+    const k = composerKey({ key: e.key, shiftKey: e.shiftKey, isComposing: e.nativeEvent.isComposing }, { open, pick, count: options.length });
+    if (!k) return;
+    e.preventDefault();
+    if (k.do === "move") setPick(k.pick);
+    else if (k.do === "choose") choose(options[pick]);
+    else if (k.do === "close") {
+      e.stopPropagation();
+      setAt(null);
+    } else if (k.do === "send") go();
   };
   const listId = `rr-at-${draft.replace(/[^\w-]/g, "_")}`;
+  const has = !!text.trim();
   return /* @__PURE__ */ jsxs("div", { className: "rr-composer", children: [
-    err && /* @__PURE__ */ jsxs("div", { className: "rr-err rr-send-err", role: "alert", "data-testid": "rr-send-err", children: [
-      "Not sent: ",
-      err
-    ] }),
-    /* @__PURE__ */ jsxs("div", { className: `rr-box ${disabled ? "is-off" : ""}`, children: [
-      open && /* @__PURE__ */ jsxs("ul", { className: "rr-at-list", role: "listbox", id: listId, "aria-label": "People and Bots", "data-testid": "rr-at-list", children: [
-        /* @__PURE__ */ jsx("li", { className: "rr-at-head", role: "presentation", children: "People and Bots in this room" }),
-        options.map((m, i) => /* @__PURE__ */ jsxs(
-          "li",
-          {
-            id: `${listId}-${i}`,
-            role: "option",
-            "aria-selected": i === pick,
-            className: `rr-at-opt ${i === pick ? "is-on" : ""}`,
-            onMouseDown: (e) => {
-              e.preventDefault();
-              choose(m);
-            },
-            onMouseEnter: () => setPick(i),
-            "data-testid": "rr-at-opt",
-            children: [
-              /* @__PURE__ */ jsx(Avatar, { m, size: 22 }),
-              /* @__PURE__ */ jsx("b", { children: m.name }),
-              /* @__PURE__ */ jsx("span", { className: "rr-muted", children: m.kind === "bot" ? `Bot · ${m.owner}${m.mine === false ? "'s crew" : ""}` : m.mine ? "you" : "person" })
-            ]
-          },
-          m.id
-        ))
+    err && /* @__PURE__ */ jsxs("div", { className: "rr-send-err", role: "alert", "data-testid": "rr-send-err", children: [
+      /* @__PURE__ */ jsxs("span", { children: [
+        "Not sent",
+        err.words ? `: ${err.words}` : ""
       ] }),
+      /* @__PURE__ */ jsx("span", { "aria-hidden": "true", children: "·" }),
+      /* @__PURE__ */ jsxs("button", { type: "button", className: "rr-retry", onClick: retry, "data-testid": "rr-retry", children: [
+        /* @__PURE__ */ jsx(RotateCw, { size: 12, "aria-hidden": "true" }),
+        "Retry"
+      ] })
+    ] }),
+    /* @__PURE__ */ jsxs("div", { className: `rr-box ${disabled ? "is-off" : ""} ${has ? "has-text" : "is-empty"}`, children: [
+      open && /* @__PURE__ */ jsx("ul", { className: "rr-at-list", role: "listbox", id: listId, "aria-label": "People and Bots", "data-testid": "rr-at-list", children: options.map((m, i) => /* @__PURE__ */ jsxs(
+        "li",
+        {
+          id: `${listId}-${i}`,
+          role: "option",
+          "aria-selected": i === pick,
+          className: `rr-at-opt ${i === pick ? "is-on" : ""}`,
+          onMouseDown: (e) => {
+            e.preventDefault();
+            choose(m);
+          },
+          onMouseEnter: () => setPick(i),
+          "data-testid": "rr-at-opt",
+          children: [
+            /* @__PURE__ */ jsx(Avatar, { m, size: 24 }),
+            /* @__PURE__ */ jsx("b", { children: m.name }),
+            /* @__PURE__ */ jsx("span", { className: "rr-at-note", children: mentionNote(m) })
+          ]
+        },
+        m.id
+      )) }),
       /* @__PURE__ */ jsx(
         "textarea",
         {
           ref: box,
-          rows: 1,
+          rows: 2,
           value: text,
           disabled,
           placeholder: disabled ? "This room is closed." : placeholder,
@@ -1534,45 +1716,37 @@ function Composer({ disabled, onSend, placeholder, room, draft }) {
           "button",
           {
             type: "button",
-            className: "rr-icon is-sm",
+            className: "rr-box-btn",
             title: "Mention a person or Bot",
             "aria-label": "Mention a person or Bot",
             disabled,
             onMouseDown: (e) => e.preventDefault(),
             onClick: startAt,
             "data-testid": "rr-at-btn",
-            children: /* @__PURE__ */ jsx(AtSign, { size: 15 })
+            children: /* @__PURE__ */ jsx(AtSign, { size: 16 })
           }
         ),
-        /* @__PURE__ */ jsxs("span", { className: "rr-box-hint", children: [
+        /* @__PURE__ */ jsxs("span", { className: "rr-box-hint", "data-testid": "rr-box-hint", children: [
           /* @__PURE__ */ jsx("kbd", { children: "Enter" }),
           " to send · ",
           /* @__PURE__ */ jsx("kbd", { children: "Shift" }),
           " + ",
           /* @__PURE__ */ jsx("kbd", { children: "Enter" }),
-          " for a new line"
+          " new line"
         ] }),
         /* @__PURE__ */ jsx("span", { className: "rr-spacer" }),
-        /* @__PURE__ */ jsx("button", { type: "button", className: "rr-send", "aria-label": "Send", disabled: disabled || !text.trim(), onClick: go, "data-testid": "rr-send", children: /* @__PURE__ */ jsx(SendHorizontal, { size: 15 }) })
+        /* @__PURE__ */ jsx("button", { type: "button", className: "rr-send", "aria-label": "Send", title: "Send (Enter)", disabled: disabled || !has, onClick: go, "data-testid": "rr-send", children: /* @__PURE__ */ jsx(SendHorizontal, { size: 16 }) })
       ] })
-    ] })
+    ] }),
+    /* @__PURE__ */ jsx("div", { className: "rr-working", "aria-live": "polite", "data-testid": "rr-working", children: working?.length > 0 && /* @__PURE__ */ jsxs(Fragment, { children: [
+      /* @__PURE__ */ jsxs("span", { className: "rr-dots", "aria-hidden": "true", children: [
+        /* @__PURE__ */ jsx("i", {}),
+        /* @__PURE__ */ jsx("i", {}),
+        /* @__PURE__ */ jsx("i", {})
+      ] }),
+      workingWords(working)
+    ] }) })
   ] });
-}
-const RANK = { you: 0, work: 1, wait: 2, open: 3, done: 4 };
-function orderChips(list) {
-  return (list || []).map((c, i) => [c, i]).sort((a, b) => (RANK[a[0].stage] ?? 9) - (RANK[b[0].stage] ?? 9) || a[1] - b[1]).map(([c]) => c);
-}
-function fitCount(widths, room, gap, moreW) {
-  const n = widths.length;
-  const total = widths.reduce((s, w) => s + w, 0) + gap * Math.max(0, n - 1);
-  if (total <= room) return n;
-  let used = 0;
-  for (let i = 0; i < n; i += 1) {
-    const next = used + (i ? gap : 0) + widths[i];
-    if (next + gap + moreW > room) return Math.max(1, i);
-    used = next;
-  }
-  return n;
 }
 const GAP = 6;
 const MORE_W = 84;
@@ -1748,8 +1922,13 @@ function RemoteApp() {
   usePoll(load, ROOMS_MS, [load]);
   const rooms = view?.rooms || [];
   const room = rooms.find((r) => r.code === current) || null;
+  const shownRoom = useMemo(() => room && { ...room, title: roomName(room) }, [room]);
+  const link = useRef(readMessageLink(typeof location !== "undefined" ? location.hash : ""));
   useEffect(() => {
-    if (!room && rooms.length) setCurrent(rooms[0].code);
+    if (!room && rooms.length) {
+      const l = link.current;
+      setCurrent(l && rooms.some((r) => r.code === l.room) ? l.room : rooms[0].code);
+    }
   }, [room, rooms]);
   const pick = useCallback((code) => {
     setCurrent(code);
@@ -1785,13 +1964,17 @@ function RemoteApp() {
       room ? /* @__PURE__ */ jsx(
         RoomView,
         {
-          room,
+          room: shownRoom,
           me: view.me,
           stopped: view.stopped,
           api,
           reload: load,
           narrow,
-          openRail: () => setDrawer(true)
+          openRail: () => setDrawer(true),
+          goTo: link.current?.room === room.code ? link.current.msg : null,
+          onGone: () => {
+            link.current = null;
+          }
         },
         room.code
       ) : /* @__PURE__ */ jsx("main", { className: "rr-main", children: /* @__PURE__ */ jsx(NoRooms, { narrow, openRail: () => setDrawer(true) }) })
@@ -1833,9 +2016,24 @@ function NoRooms({ narrow, openRail }) {
     ] })
   ] });
 }
-function RoomView({ room, me, stopped, api, reload, narrow, openRail }) {
+function RoomView({ room, me, stopped, api, reload, narrow, openRail, goTo, onGone }) {
   const [thread, setThread] = useState(null);
   const { main, side, board, load, add } = useRoom(api, room.code, thread, me);
+  const working = useMemo(() => workingBots(board, room), [board, room]);
+  const went = useRef(false);
+  useEffect(() => {
+    if (!goTo || went.current || !main.list) return;
+    went.current = true;
+    onGone();
+    if (!find(main.list, goTo)) return;
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      const el = document.querySelector(`[data-testid="rr-messages"] [data-id="${CSS.escape(goTo)}"]`);
+      if (!el) return;
+      el.scrollIntoView({ block: "center" });
+      el.classList.add("rr-flash");
+      setTimeout(() => el.classList.remove("rr-flash"), 1300);
+    }));
+  }, [goTo, main.list, onGone]);
   const unreadAtOpen = useRef(room.unread || 0);
   const [newLine, setNewLine] = useState(void 0);
   useEffect(() => {
@@ -1877,6 +2075,7 @@ function RoomView({ room, me, stopped, api, reload, narrow, openRail }) {
           draft: draftKey(room.code),
           room,
           disabled: readOnly,
+          working,
           onSend: (t) => send(t),
           placeholder: halted ? "Bots are stopped. Messages still reach people." : `Message #${room.title}`
         },

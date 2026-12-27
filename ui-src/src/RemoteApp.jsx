@@ -9,7 +9,7 @@
 //   right   ThreadPanel   a thread, while one is open (covers the room on narrow screens)
 // Parts live in ./remote/, one .jsx and one .css each; ./remote/tokens.css holds every colour,
 // space, size and radius. The wire is ./remote/data.js (API notes: GET /rooms, /rooms/{code}/...).
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useAppApi } from '@kirocrew/app-sdk'
 import { Btn } from '@kirocrew/app-sdk/ui'
 import { Hash, Menu, X } from 'lucide-react'
@@ -22,7 +22,9 @@ import composerCss from './remote/Composer.css?inline'
 import progressCss from './remote/ProgressRow.css?inline'
 import threadCss from './remote/ThreadPanel.css?inline'
 import { errorWords } from './remoteModel.js'
-import { draftKey, firstUnreadId } from './chatView.js'
+import { draftKey, firstUnreadId, readMessageLink } from './chatView.js'
+import { workingBots } from './progressModel.js'
+import { roomName } from './roomList.js'
 import { find, shown } from './pageModel.js'
 import { BASE, Note, SkeletonRows, useMedia, useNote, usePoll } from './remote/shared.jsx'
 import { useRoom } from './remote/data.js'
@@ -50,7 +52,16 @@ export default function RemoteApp() {
   usePoll(load, ROOMS_MS, [load])
   const rooms = view?.rooms || []
   const room = rooms.find((r) => r.code === current) || null
-  useEffect(() => { if (!room && rooms.length) setCurrent(rooms[0].code) }, [room, rooms])
+  // one name everywhere: the header, the box and the thread say what the room list says (S1)
+  const shownRoom = useMemo(() => room && { ...room, title: roomName(room) }, [room])
+  // a copied message link (#room=..&msg=..) opens that room and shows that message once
+  const link = useRef(readMessageLink(typeof location !== 'undefined' ? location.hash : ''))
+  useEffect(() => {
+    if (!room && rooms.length) {
+      const l = link.current
+      setCurrent(l && rooms.some((r) => r.code === l.room) ? l.room : rooms[0].code)
+    }
+  }, [room, rooms])
   const pick = useCallback((code) => { setCurrent(code); setDrawer(false) }, [])
   // Alt+Up / Alt+Down walk the room list, the way Slack moves between channels
   useEffect(() => {
@@ -73,8 +84,9 @@ export default function RemoteApp() {
             onClose={narrow ? () => setDrawer(false) : null} />}
           {narrow && drawer && <button type="button" className="rr-scrim" aria-label="Close the room list" onClick={() => setDrawer(false)} />}
           {room
-            ? <RoomView key={room.code} room={room} me={view.me} stopped={view.stopped} api={api} reload={load}
-              narrow={narrow} openRail={() => setDrawer(true)} />
+            ? <RoomView key={room.code} room={shownRoom} me={view.me} stopped={view.stopped} api={api} reload={load}
+              narrow={narrow} openRail={() => setDrawer(true)}
+              goTo={link.current?.room === room.code ? link.current.msg : null} onGone={() => { link.current = null }} />
             : <main className="rr-main"><NoRooms narrow={narrow} openRail={() => setDrawer(true)} /></main>}
         </div>
       )}
@@ -118,9 +130,25 @@ function NoRooms({ narrow, openRail }) {
   )
 }
 
-function RoomView({ room, me, stopped, api, reload, narrow, openRail }) {
+function RoomView({ room, me, stopped, api, reload, narrow, openRail, goTo, onGone }) {
   const [thread, setThread] = useState(null)
   const { main, side, board, load, add } = useRoom(api, room.code, thread, me)
+  const working = useMemo(() => workingBots(board, room), [board, room])
+  // a message link: once that message is loaded, bring it into view and flash it
+  const went = useRef(false)
+  useEffect(() => {
+    if (!goTo || went.current || !main.list) return
+    went.current = true
+    onGone()
+    if (!find(main.list, goTo)) return // not in the newest page: the room opens as usual
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      const el = document.querySelector(`[data-testid="rr-messages"] [data-id="${CSS.escape(goTo)}"]`)
+      if (!el) return
+      el.scrollIntoView({ block: 'center' })
+      el.classList.add('rr-flash')
+      setTimeout(() => el.classList.remove('rr-flash'), 1300)
+    }))
+  }, [goTo, main.list, onGone])
   // the "New" line: where the room's unread messages started when I opened it; it stays
   // put while I read, the way Slack keeps it until you leave the channel
   const unreadAtOpen = useRef(room.unread || 0)
@@ -159,7 +187,7 @@ function RoomView({ room, me, stopped, api, reload, narrow, openRail }) {
         <RoomHeader room={room} stopped={stopped} api={api} reload={reload} narrow={narrow} openRail={openRail} say={say} />
         <MessageList paged={main} testid="rr-messages" newLine={newLine} empty={<Intro room={room} />} row={row} />
         <Note text={note} />
-        <Composer key={`main-${room.code}`} draft={draftKey(room.code)} room={room} disabled={readOnly}
+        <Composer key={`main-${room.code}`} draft={draftKey(room.code)} room={room} disabled={readOnly} working={working}
           onSend={(t) => send(t)} placeholder={halted ? 'Bots are stopped. Messages still reach people.' : `Message #${room.title}`} />
         <ProgressRow board={board} room={room} onOpen={openTask} />
       </main>

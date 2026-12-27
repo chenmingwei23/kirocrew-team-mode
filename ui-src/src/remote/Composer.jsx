@@ -5,11 +5,12 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { AtSign, RotateCw, SendHorizontal } from 'lucide-react'
 import { errorWords } from '../remoteModel.js'
 import { applyMention, composerKey, draftKey, mentionAt, mentionNote, mentionOptions } from '../chatView.js'
+import { workingWords } from '../progressModel.js'
 import { Avatar } from './shared.jsx'
 
 const drafts = new Map()
 
-export default function Composer({ disabled, onSend, placeholder, room, draft }) {
+export default function Composer({ disabled, onSend, placeholder, room, draft, working }) {
   const [text, setTextRaw] = useState(() => drafts.get(draft) || '')
   const setText = (v) => setTextRaw((x) => { const n = typeof v === 'function' ? v(x) : v; drafts.set(draft, n); return n })
   const [err, setErr] = useState(null) // { words, text }: the last send that failed
@@ -106,6 +107,12 @@ export default function Composer({ disabled, onSend, placeholder, room, draft })
             <SendHorizontal size={16} /></button>
         </div>
       </div>
+      {/* M13: which Bots are working on this room's messages right now (from the board) */}
+      <div className="rr-working" aria-live="polite" data-testid="rr-working">
+        {working?.length > 0 && <><span className="rr-dots" aria-hidden="true"><i /><i /><i /></span>
+          {workingWords(working)}</>}
+      </div>
     </div>
   )
 }
+

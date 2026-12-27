@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   applyMention, botLine, composerKey, dayLabel, fileKind, firstUnreadId, fullTime, GROUP_MS, hue, initials, isMyAt, jumpLabel, layout,
-  mentionAt, mentionNote, mentionOptions, mentionsMe, messageLink, roomLabels, startsBlock,
+  mentionAt, mentionNote, mentionOptions, mentionsMe, messageLink, readMessageLink, roomLabels, startsBlock,
 } from './chatView.js'
 
 const room = {
@@ -102,6 +102,9 @@ test('@ pills, @ list notes, BOT tooltip, jump words and message links', () => {
   assert.equal(botLine(room.members[2]), "Sage · ana's Bot")
   assert.deepEqual([0, 1, 3].map(jumpLabel), ['Jump to latest', '1 new message', '3 new messages'])
   assert.equal(messageLink('http://h/apps/team-mode#old', 'K7Q-29M', 'cmt_1'), 'http://h/apps/team-mode#room=K7Q-29M&msg=cmt_1')
+  assert.deepEqual(readMessageLink('#room=K7Q-29M&msg=cmt_1'), { room: 'K7Q-29M', msg: 'cmt_1' })
+  assert.deepEqual(readMessageLink(new URL(messageLink('http://h/x', 'A B', 'c&d')).hash), { room: 'A B', msg: 'c&d' })
+  assert.equal(readMessageLink('#other'), null)
   assert.equal(fullTime(new Date(2026, 11, 26, 23, 49).getTime()), 'Saturday, Dec 26, 11:49 PM')
 })
 

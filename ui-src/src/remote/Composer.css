@@ -36,3 +36,11 @@
 .rr-at-opt b { font-size: 14px; font-weight: 600; color: var(--rr-text-strong); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .rr-at-note { font-size: var(--rr-fs-xs); color: var(--rr-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .rr-at-opt.is-on { background: var(--rr-press); }
+
+/* M13: an 18px line under the box while a Bot works on this room */
+.rr-working { display: flex; align-items: center; gap: 6px; height: 18px; margin-top: 2px; padding-left: 2px; font-size: var(--rr-fs-xs); color: var(--rr-muted); }
+.rr-dots { display: inline-flex; gap: 3px; }
+.rr-dots i { width: 4px; height: 4px; border-radius: 50%; background: currentColor; animation: rr-dot 1.2s ease-in-out infinite; }
+.rr-dots i:nth-child(2) { animation-delay: .15s; }
+.rr-dots i:nth-child(3) { animation-delay: .3s; }
+@keyframes rr-dot { 0%, 60%, 100% { transform: none; opacity: .5; } 30% { transform: translateY(-3px); opacity: 1; } }

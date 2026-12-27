@@ -34,7 +34,8 @@ export function useMedia(q) {
  *  person's crew carries a small globe. */
 export function Avatar({ m, size = 36 }) {
   return (
-    <span className="rr-av-wrap" title={whoLine(m)} style={{ '--av': `${size}px` }}>
+    // a message avatar (36) takes its size from the CSS, so the narrow rule (32px) can win
+    <span className="rr-av-wrap" title={whoLine(m)} style={size === 36 ? undefined : { '--av': `${size}px` }}>
       <span className={`rr-av ${m.kind === 'bot' ? 'is-bot' : 'is-person'}`} style={{ '--h': hue(m.id) }} aria-hidden="true">
         {m.kind === 'bot' ? <Bot size={Math.round(size * 0.5)} /> : initials(m.name)}</span>
       {m.kind === 'bot' && m.mine === false && size >= 24 && <span className="rr-theirs" role="img" aria-label={`From ${m.owner}'s crew`} data-testid="rr-theirs"><Globe size={9} /></span>}

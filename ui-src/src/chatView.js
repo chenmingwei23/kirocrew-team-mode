@@ -170,6 +170,13 @@ export function messageLink(href, code, id) {
   return `${String(href || '').split('#')[0]}#room=${encodeURIComponent(code)}&msg=${encodeURIComponent(id)}`
 }
 
+/** The other way: `{ room, msg }` from a page hash made by messageLink, or null. */
+export function readMessageLink(hash) {
+  const q = new URLSearchParams(String(hash || '').replace(/^#/, ''))
+  const room = q.get('room')
+  return room ? { room, msg: q.get('msg') || null } : null
+}
+
 /**
  * What a key does in the message box. `open` = the @ list is showing with `count` rows.
  * Returns { do: 'move', pick } | { do: 'choose' } | { do: 'close' } | { do: 'send' } | null

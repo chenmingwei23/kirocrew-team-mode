@@ -12,6 +12,10 @@
 .rr-heads:hover { background: var(--rr-hover); color: var(--rr-text); }
 .rr-heads-stack { display: inline-flex; }
 .rr-heads-stack > .rr-av-wrap + .rr-av-wrap { margin-left: -4px; }
+/* the first face sits on top, so its initials are never covered */
+.rr-heads-stack > .rr-av-wrap:nth-child(1) { z-index: 3; }
+.rr-heads-stack > .rr-av-wrap:nth-child(2) { z-index: 2; }
+.rr-heads-stack > .rr-av-wrap:nth-child(3) { z-index: 1; }
 .rr-heads-stack .rr-av.is-person { font-size: 10px; }
 .rr-heads-stack .rr-av { box-shadow: 0 0 0 2px var(--rr-bg); }
 .rr-heads-n { font-variant-numeric: tabular-nums; }

@@ -1,4 +1,27 @@
-// Pure helpers for the progress line (remote/ProgressRow.jsx): chip order and how many fit.
+// Pure helpers for the progress line (remote/ProgressRow.jsx): chip order and how many fit;
+// and the "Sage is working…" line under the box (M13), both read from the room's board.
+import { memberOf } from './remoteModel.js'
+
+/** Names of the Bots the board says are working now, once each, in board order. */
+export function workingBots(board, room) {
+  const out = []
+  for (const r of board?.rows || []) {
+    if (r.state !== 'working') continue
+    for (const id of r.to || []) {
+      const m = memberOf(room, id)
+      if (m.kind === 'bot' && !out.includes(m.name)) out.push(m.name)
+    }
+  }
+  return out
+}
+
+/** "Sage is working…", "Sage and Pike are working…", "Sage, Pike and 1 more are working…" */
+export function workingWords(names) {
+  const n = names.length
+  if (n === 1) return `${names[0]} is working…`
+  if (n === 2) return `${names[0]} and ${names[1]} are working…`
+  return `${names[0]}, ${names[1]} and ${n - 2} more are working…`
+}
 
 const RANK = { you: 0, work: 1, wait: 2, open: 3, done: 4 }
 
