@@ -178,18 +178,29 @@ def put(local: Path, folder: str) -> dict:
 
 
 def shared_with(path: str) -> list[str]:
-    """Aliases a folder or document is shared with (``share ls``)."""
+    """Who a folder or document is shared with as Editor or more (``share ls``): people by
+    alias, groups as ``group:<name>``. A viewer or commenter share lets nobody into a room,
+    so it is left out."""
     try:
         d = json.loads(ok(["share", "ls", "--json", path], timeout=30))
     except (KfError, ValueError):
         return []
-    out = []
+    out: list[str] = []
     for e in (d.get("entries") or []) + (d.get("effective") or []):
-        if isinstance(e, dict):
-            for k in ("alias", "login", "name", "displayName", "email", "user", "principal"):
-                v = e.get(k)
-                if isinstance(v, str) and v:
-                    out.append(v.split("@")[0])
+        if not isinstance(e, dict) or e.get("role") not in (None, "editor", "full_access", "owner"):
+            continue
+        p = e.get("principal")
+        if isinstance(p, dict) and p.get("kind") == "group":
+            name = p.get("groupId") or p.get("name")
+            got = f"group:{name}" if isinstance(name, str) and name else ""
+        else:
+            src = p if isinstance(p, dict) else e
+            got = next((v.split("@")[0] for k in ("alias", "login", "name", "displayName", "email", "user")
+                        if isinstance(v := src.get(k), str) and v), "")
+            if not got and isinstance(p, str) and p:
+                got = p.split("@")[0]
+        if got and got not in out:
+            out.append(got)
     return out
 
 

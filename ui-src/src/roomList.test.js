@@ -9,6 +9,9 @@ test('otherPerson: members first, then friend for a host and host_alias for a gu
   assert.equal(otherPerson(host('zejiangg')), 'zejiangg')
   assert.equal(otherPerson({ host: false, host_alias: 'joe', friend: 'me' }), 'joe')
   assert.equal(otherPerson({ host: true, friend: '' }), '')
+  const p = (name, mine = false) => ({ kind: 'person', name, mine })
+  assert.equal(otherPerson({ members: [p('me', true), p('bob'), p('carol')] }), 'bob, carol')
+  assert.equal(otherPerson({ members: [p('me', true), p('bob'), p('carol'), p('dave'), p('erin')] }), 'bob, carol +2')
 })
 
 test('roomName: a typed topic wins; the default pairing becomes the other person', () => {

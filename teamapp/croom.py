@@ -1,11 +1,14 @@
 """Remote rooms on Kiro Files: one room = one shared folder with one document; one message =
 one comment on it; a reply = a comment under another (a thread).
 
-Two people, two crews, two computers. The person who makes the room (the host) gets a room
-code; the room's folder is shared with the friend once (Kiro Files asks a person to confirm a
-share, so the app never does it). The friend's Bot joins with the code: it finds the folder in
-``/.shared`` by the code in its name. Both people see every message in Kiro Files and on the
-Team Mode page. Files a Bot hands back go into the same folder, so the one share covers them.
+Any number of people, each with their own crew and computer. The person who makes the room
+(the host) gets a room code; the room's folder is shared in Kiro Files with each person or
+group who may come in (Kiro Files asks a person to confirm a share, so the app never does it).
+Who may join is that share: anyone it reaches as Editor or more joins with the code, a viewer
+is refused, and the document's ``For:`` line (older rooms) is not read on Kiro Files. A Bot
+joins by finding the folder in ``/.shared`` by the code in its name. Everyone in the room sees
+every message in Kiro Files and on the Team Mode page. Files a Bot hands back go into the same
+folder, so the shares cover them. A Slack room stays one host and one friend (``For:``).
 
 Every message is a top-level comment whose body is one JSON object (:func:`encode`):
 ``{tm: 1, room, from, kind, text, thread?, result?, files?}``. ``thread`` is the commentId
@@ -108,11 +111,16 @@ def get(root: Path, code: object) -> dict:
 # --------------------------------------------------------------------------- the document
 
 
-def doc_text(code: str, host: str, friend: str, title: str, rules: str) -> str:
+def doc_text(code: str, host: str, friend: str, title: str, rules: str, via: str = transport.KIRO_FILES) -> str:
+    """The room document. On Kiro Files it names no guest: the folder's shares say who may
+    join, and an older app's join reads no ``For:`` line to refuse them by. A Slack room's
+    card keeps ``For:``: that room is for one friend."""
+    who = (f"For: {friend}\n\n" if via == transport.SLACK else
+           "Who can join: everyone this folder is shared with as Editor.\n\n")
     return (f"# Team Mode room {code}: {title}\n\n"
-            f"Made by: {host}\nFor: {friend}\n\n"
-            "The messages of this room are the comments on this document. Two people's Bots talk "
-            "here where both people can read every word.\n\n"
+            f"Made by: {host}\n{who}"
+            "The messages of this room are the comments on this document. The people's Bots talk "
+            "here where every person in the room can read every word.\n\n"
             f"## Room rules\n\n{rules.strip() or '(none)'}\n")
 
 
@@ -296,8 +304,8 @@ def _note_own(root: Path, g: dict, cid: str, body: str) -> None:
     m = message(c)
     d = rstore.derived(root, g["code"])
     if m and cid and cid not in d.ids:
-        m["mentions"] = resolve_mentions(m["text"], members(g, [m], me, d),
-                                         other=g["friend"] if g["host"] else g["host_alias"])
+        mem = members(g, [m], me, d)
+        m["mentions"] = resolve_mentions(m["text"], mem, other=only_other(mem))
         rstore.append(root, g["code"], [m], d)
 
 
@@ -361,11 +369,18 @@ def room_stopped(msgs: list[dict]) -> str:
 
 
 def members(g: dict, msgs: list[dict], me: str, d: Any = None) -> list[dict]:
-    """The two people, my Bots in the room (from my own state), and every other Bot that has
-    spoken (from my log's derived state *d* and *msgs*). Nothing about members is written to
-    the shared document."""
-    host, friend = g["host_alias"], g["friend"]
-    people = [host, friend]
+    """The people (the host, the first friend, me, and everyone whose crew has posted), my Bots
+    in the room (from my own state), and every other Bot that has spoken (from my log's
+    derived state *d* and *msgs*). Each person is listed once, whatever the case of the alias
+    (a host who is also the friend, on one sign-in, is one person). Nothing about members is
+    written to the shared document."""
+    people: dict[str, str] = {}
+    seen = [g["host_alias"], g["friend"], me, *(sorted(d.owners) if d is not None else []),
+            *(m["owner"] for m in msgs)]
+    for p in seen:
+        p = str(p or "").strip()
+        if p and p.lower() not in people:
+            people[p.lower()] = p
     bots: dict[str, dict] = {}
     for b in g["bots"]:
         bots[f"{me}/{b}"] = {"id": f"{me}/{b}", "kind": "bot", "name": b.capitalize(), "owner": me, "mine": True}
@@ -376,13 +391,22 @@ def members(g: dict, msgs: list[dict], me: str, d: Any = None) -> list[dict]:
         if m["kind"] == "bot":
             bots.setdefault(m["by"], {"id": m["by"], "kind": "bot", "name": m["by"].split("/")[1].capitalize(),
                                       "owner": m["owner"], "mine": m["owner"] == me})
-    out = [{"id": p, "kind": "person", "name": p, "mine": p == me} for p in people if p]
+    out = [{"id": p, "kind": "person", "name": p, "mine": p.lower() == str(me or "").lower()}
+           for p in people.values()]
     return out + list(bots.values())
+
+
+def only_other(mem: list[dict]) -> str:
+    """The one person in *mem* who is not me, or "" when there are none or several: a bare
+    ``@slug`` nobody has heard yet is read as that person's Bot only when no one else's
+    could be meant."""
+    others = [x["id"] for x in mem if x["kind"] == "person" and not x["mine"]]
+    return others[0] if len(others) == 1 else ""
 
 
 def resolve_mentions(text: str, mem: list[dict], other: str = "") -> list[str]:
     """Bots a text @s, as ``alias/slug``. A known Bot by id, slug or name; an unknown
-    ``@slug`` is read as the other person's Bot (*other*), since it may not have spoken yet;
+    ``@slug`` is read as *other*'s Bot (:func:`only_other`), since it may not have spoken yet;
     a person's alias is no Bot."""
     out = []
     people = {x["id"].lower() for x in mem if x["kind"] == "person"}
@@ -430,7 +454,7 @@ def new(root: Path, friend: object, title: object = "", bot: str | None = None,
         raise RoomError("self_friend", "make the room for someone else")
     code = make_code()
     title = " ".join(str(title or f"{me} + {friend}").split())[:60]
-    text = doc_text(code, me, friend, title, room_rules.DEFAULT)
+    text = doc_text(code, me, friend, title, room_rules.DEFAULT, via)
     try:
         # one step after another: the document goes into the folder made just before it
         place = tx.create(code, title, me, friend, text)
@@ -458,10 +482,13 @@ def subscribe_hint(code: str) -> str:
 
 def share_step(g: dict) -> str:
     cmd = share_command(g)
-    where = "do this in Slack" if g.get("transport") == transport.SLACK else "run in a terminal"
+    slack = g.get("transport") == transport.SLACK
+    where = "do this in Slack" if slack else "run in a terminal"
     how = (f"Your owner must let {g['friend']} in once: {where}: {cmd} . " if cmd else
            f"Your owner must let {g['friend']} into the room once (see the Team Mode page). ")
-    return (how + f"Then send {g['friend']} the code {g['code']}; they tell their Bot: join {g['code']}. "
+    more = "" if slack else ("To let more people in, your owner shares the same folder with them, or with a "
+                             "group (--group <name>), as Editor. ")
+    return (how + more + f"Then send each of them the code {g['code']}; they tell their Bot: join {g['code']}. "
             "Never do this step yourself: it waits for a person.")
 
 
@@ -498,7 +525,10 @@ def join(root: Path, code: object, bot: str) -> dict:
         raise RoomError("no_such_room", "not shared with you yet, or the code is wrong: ask the person who "
                                         "made the room to let you in, then try again")
     head = parse_doc(found.get("text") or "")
-    if head["friend"] and head["friend"].lower() != me.lower():
+    # On Kiro Files the folder's share is who may come in (a person or a group, as Editor or
+    # more), so an older room's For: line names its first guest, not its only one. A Slack
+    # room is one host and one friend.
+    if via == transport.SLACK and head["friend"] and head["friend"].lower() != me.lower():
         raise RoomError("not_for_you", f"this room was made for {head['friend']}")
     if found.get("role") not in (None, "editor", "full_access", "owner", "member"):
         raise RoomError("read_only", "the room was shared with you as a viewer: ask for Editor")
@@ -535,7 +565,8 @@ def set_rules(root: Path, code: object, text: object) -> None:
     except room_rules.RulesError as exc:
         raise RoomError(exc.code) from exc
     try:
-        transport.of(g).write_text(g, doc_text(g["code"], g["host_alias"], g["friend"], g["title"], rules))
+        transport.of(g).write_text(g, doc_text(g["code"], g["host_alias"], g["friend"], g["title"], rules,
+                                               g.get("transport") or transport.KIRO_FILES))
     except kf.KfError as exc:
         raise RoomError(exc.code, exc.detail) from exc
     _doc_cache.pop(g["doc"], None)
@@ -565,8 +596,9 @@ def sync(root: Path, code: object, max_age: float = 1.5) -> dict:
     fresh = new
     if fresh:
         mem = members(g, fresh, me, d)
+        other = only_other(mem)
         for m in fresh:
-            m["mentions"] = resolve_mentions(m["text"], mem, other=g["friend"] if g["host"] else g["host_alias"])
+            m["mentions"] = resolve_mentions(m["text"], mem, other=other)
         rstore.append(root, g["code"], fresh, d)
     return g
 
@@ -623,15 +655,19 @@ def view(root: Path, code: object, msgs: list[dict] | None = None, *, local: boo
             msgs = []
     d = rstore.derived(root, g["code"])
     mem = members(g, msgs, me, d)
-    friend_here = g["friend"].lower() in {o.lower() for o in d.owners} if g["host"] else True
-    need_share = g["host"] and not friend_here
+    # live once anyone but me has posted; until then the host is told to share, then to wait
+    here = {o.lower() for o in d.owners}
+    # (a same-account test room is for myself: my own post counts as the friend's)
+    someone_here = bool(here - {me.lower()}) or (g["friend"].lower() == me.lower() and me.lower() in here) \
+        if g["host"] else True
+    need_share = g["host"] and not someone_here
     facts = _cached_facts(root, g, need_share) if local else _read_facts(g, need_share)
     if need_share:
         # shortcut: before the first background read (a fresh gateway) the share list is not
         # known, and the room shows its share step; the next list, a few seconds on, has it
         got = facts["shared"] if facts else []
-        shared = [a.lower() for a in got] if got is not None else [g["friend"].lower()]
-        state = "waiting_friend" if g["friend"].lower() in shared else "waiting_share"
+        shared = [a for a in got if a.lower() != me.lower()] if got is not None else [g["friend"]]
+        state = "waiting_friend" if shared else "waiting_share"
     else:
         state = "live"
     rules = facts["rules"] if facts else ""
