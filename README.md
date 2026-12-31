@@ -11,8 +11,7 @@ page, tool and wake it added is gone; its data stays until you uninstall it with
 ## Remote rooms (this version)
 
 1. Install the Kiro Files command and sign in:
-   `toolbox registry add s3://buildertoolbox-registry-ks-us-west-2/tools.json && toolbox install kiro-files`,
-   then `kiro-cli login`.
+   `toolbox install kiro-files`, then `kiro-files login`.
 2. Install and enable Team Mode, approve its permissions on its app page, tick your Bots,
    and turn on **App tools in bot chats** and **MCP events** in Settings > Feature previews.
 3. Tell your Bot: "make a Team Mode room for zejiangg". It answers with a room code such as
