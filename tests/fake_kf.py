@@ -45,10 +45,29 @@ def doc_of(db, ref):
     return None
 
 
+def my_groups():
+    """$FAKE_KF_GROUPS: ``group=user,user;group=user`` -- the POSIX groups each user is in."""
+    out = set()
+    for part in os.environ.get("FAKE_KF_GROUPS", "").split(";"):
+        g, _, users = part.partition("=")
+        if g and me in users.split(","):
+            out.add(g)
+    return out
+
+
+def role_in(f):
+    """My role on folder *f*: shared with me by alias, else through a group I am in."""
+    if not f:
+        return None
+    if me in f["shared"]:
+        return f["shared"][me]
+    return next((r for k, r in f["shared"].items() if k.startswith("group:") and k[6:] in my_groups()), None)
+
+
 def can_read(db, aid):
     d = db["docs"][aid]
     f = db["folders"].get(d["folder"])
-    return d["owner"] == me or (f and me in f["shared"])
+    return d["owner"] == me or role_in(f) is not None
 
 
 args = sys.argv[1:]
@@ -90,9 +109,9 @@ elif cmd == "ls":
     path = args[-1]
     if path == "/.shared":
         for fid, f in db["folders"].items():
-            if me in f["shared"]:
+            if role_in(f) is not None:
                 out({"path": f"/.shared/{f['path'].rsplit('/', 1)[1]}", "name": f["path"].rsplit("/", 1)[1],
-                     "type": "folder", "id": fid, "owner": f["owner"], "role": f["shared"][me]})
+                     "type": "folder", "id": fid, "owner": f["owner"], "role": role_in(f)})
     else:
         fid = folder_of_path(db, path)
         if fid is None:
@@ -124,7 +143,7 @@ elif cmd == "put":
     folder = args[args.index("--folder") + 1]
     fid = folder_of_path(db, folder) or (folder if folder in db["folders"] else None)
     f = db["folders"].get(fid)
-    if f is None or (f["owner"] != me and f["shared"].get(me) != "editor"):
+    if f is None or (f["owner"] != me and role_in(f) != "editor"):
         sys.exit("kiro-files put: permission denied")
     aid = "art_" + secrets.token_hex(16)
     db["docs"][aid] = {"path": f"{f['path']}/{local.name}", "owner": me, "folder": fid, "text": local.read_text()}
@@ -134,11 +153,15 @@ elif cmd == "put":
 elif cmd == "share":
     if args[1] == "ls":
         fid = folder_of_path(db, args[-1])
-        entries = [{"alias": u, "role": r} for u, r in (db["folders"].get(fid, {}).get("shared") or {}).items()]
+        # a group comes back the way the real CLI says it: a principal object
+        entries = [{"principal": {"kind": "group", "groupId": u[6:], "groupType": "posix"}, "role": r}
+                   if u.startswith("group:") else {"alias": u, "role": r}
+                   for u, r in (db["folders"].get(fid, {}).get("shared") or {}).items()]
         out({"path": args[-1], "entries": entries, "effective": []})
     else:
         fid = folder_of_path(db, args[1])
-        db["folders"][fid]["shared"][args[2]] = args[args.index("--role") + 1]
+        who = "group:" + args[args.index("--group") + 1] if "--group" in args else args[2]
+        db["folders"][fid]["shared"][who] = args[args.index("--role") + 1]
         save(db)
 else:
     sys.exit(f"fake kiro-files: {cmd} not faked")

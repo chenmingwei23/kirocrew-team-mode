@@ -1,10 +1,11 @@
 // Room list words (UI-REVIEW S1, S4): what each row in the left column is called, when it
 // shows its room code, and how its unread count reads. Pure, so node --test covers it.
 
-/** The other person in the room, from the members list, else from friend / host_alias. */
+/** The other people in the room, from the members list ("bob", "bob, carol", "bob, carol +2"),
+ *  else from friend / host_alias. */
 export function otherPerson(room, me) {
-  const p = (room?.members || []).find((m) => m.kind === 'person' && !m.mine)
-  if (p?.name) return p.name
+  const names = (room?.members || []).filter((m) => m.kind === 'person' && !m.mine && m.name).map((m) => m.name)
+  if (names.length) return names.length > 2 ? `${names.slice(0, 2).join(', ')} +${names.length - 2}` : names.join(', ')
   const alias = room?.host === false ? room?.host_alias : room?.friend
   return alias || ''
 }

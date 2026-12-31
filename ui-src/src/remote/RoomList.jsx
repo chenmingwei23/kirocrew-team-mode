@@ -51,7 +51,7 @@ export default function RoomList({ rooms, current, pick, api, reload, slack, onC
         {!rooms.length && <div className="rr-rail-empty" data-testid="rr-rail-empty">
           <span className="rr-rail-empty-icon" aria-hidden="true"><Hash size={18} /></span>
           <b>No rooms yet</b>
-          <span>A room is you and a friend, each with one Bot.</span>
+          <span>A room is you and the people you share it with, each with their Bots.</span>
           <span className="rr-rail-empty-acts">
             <button type="button" className="rr-link" onClick={() => setForm('new')}>New room</button>
             <span aria-hidden="true">·</span>
@@ -90,7 +90,7 @@ function RoomForm({ kind, api, slack, onDone, onClose }) {
       onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); onClose() } }} data-testid={`rr-form-${kind}`}>
       <div className="rr-row rr-form-head"><b>{isNew ? 'New room' : 'Join room'}</b><span className="rr-spacer" />
         <button type="button" className="rr-icon is-sm" aria-label="Close" onClick={onClose}><X size={14} /></button></div>
-      <span className="rr-form-hint">{isNew ? 'You and a friend, each with one Bot.' : 'Paste the code your friend sent you.'}</span>
+      <span className="rr-form-hint">{isNew ? 'Start with one person; share it with more later.' : 'Paste the code you were sent.'}</span>
       {isNew && <label className="rr-field"><span>Room name <i>(optional)</i></span>
         <Input value={title} onChange={(e) => setTitle(e.target.value)} autoFocus maxLength={80}
           placeholder="Release notes" aria-label="Room name" data-testid="rr-form-title" /></label>}

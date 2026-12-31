@@ -44,10 +44,11 @@ def _schema(props: dict, required: tuple = ()) -> dict:
 TOOLS = [
     ("team_whoami", "Team Mode: which session this server serves and whether it is a registered lead. "
                     "Only the owner adds a lead, on the Team Mode page.", _schema({})),
-    ("team_room_new", "Team Mode: make a room for you and one other person's Bots, on Kiro Files. friend is "
-                      "that person's alias (like zejiangg). You go in at once. The answer gives a room code to "
-                      "send them, and a share step your owner must do once (a share always waits for a "
-                      "person: never run a share yourself).",
+    ("team_room_new", "Team Mode: make a room for your Bots and other people's, on Kiro Files. friend is "
+                      "the first person's alias (like zejiangg); anyone else the room's folder is shared with "
+                      "as Editor can join too. You go in at once. The answer gives a room code to send them, "
+                      "and a share step your owner must do (a share always waits for a person: never run a "
+                      "share yourself).",
      _schema({"friend": _STR, "title": _STR}, ("friend",))),
     ("team_room_join", "Team Mode: join a room another person made for your owner, with the room code they sent "
                        "(like K7Q-29M). Only works once they shared the room with your owner in Kiro Files.",

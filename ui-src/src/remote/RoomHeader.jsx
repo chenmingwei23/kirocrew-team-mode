@@ -42,7 +42,8 @@ export default function RoomHeader({ room, stopped, api, reload, narrow, openRai
         <span className="rr-banner-sub">Messages still reach people.</span><span className="rr-spacer" />
         {stopped && <button type="button" className="rr-banner-btn" disabled={busy} onClick={resume} data-testid="rr-banner-resume">Resume</button>}</div>}
       {room.state === 'waiting_share' && <ShareStep room={room} say={say} />}
-      {room.state === 'waiting_friend' && <div className="rr-banner is-quiet" data-testid="rr-waiting">Waiting for {room.friend} to join.</div>}
+      {room.state === 'waiting_friend' && <div className="rr-banner is-quiet" data-testid="rr-waiting">
+        {room.transport === 'slack' ? `Waiting for ${room.friend} to join.` : 'Shared. Waiting for someone to join with the room code.'}</div>}
     </>
   )
 }
@@ -67,7 +68,7 @@ function ShareStep({ room, say }) {
     .then((ok) => say?.(ok ? 'Share command copied' : "Couldn't copy. Hover the button to see the command"))
   return (
     <div className="rr-banner is-warn" data-testid="rr-share">
-      <span>Share this room with <b>{room.friend}</b> in {where}, then send them the room code.</span>
+      <span>Share this room with <b>{room.friend}</b> in {where}{room.transport === 'slack' ? '' : ' (and anyone else, or a group, as Editor)'}, then send them the room code.</span>
       <span className="rr-spacer" />
       {room.doc_url && <a className="rr-link" href={room.doc_url} target="_blank" rel="noreferrer">Open in {where} <ExternalLink size={12} /></a>}
       {room.share_command && <button type="button" className="rr-banner-btn is-quiet" onClick={copy} title={room.share_command}

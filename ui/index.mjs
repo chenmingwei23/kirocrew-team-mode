@@ -560,8 +560,8 @@ function fitCount(widths, room, gap, moreW) {
   return n;
 }
 function otherPerson(room, me) {
-  const p = (room?.members || []).find((m) => m.kind === "person" && !m.mine);
-  if (p?.name) return p.name;
+  const names = (room?.members || []).filter((m) => m.kind === "person" && !m.mine && m.name).map((m) => m.name);
+  if (names.length) return names.length > 2 ? `${names.slice(0, 2).join(", ")} +${names.length - 2}` : names.join(", ");
   const alias = room?.host === false ? room?.host_alias : room?.friend;
   return alias || "";
 }
@@ -999,7 +999,7 @@ function RoomList({ rooms, current, pick, api, reload, slack, onClose }) {
       !rooms.length && /* @__PURE__ */ jsxs("div", { className: "rr-rail-empty", "data-testid": "rr-rail-empty", children: [
         /* @__PURE__ */ jsx("span", { className: "rr-rail-empty-icon", "aria-hidden": "true", children: /* @__PURE__ */ jsx(Hash, { size: 18 }) }),
         /* @__PURE__ */ jsx("b", { children: "No rooms yet" }),
-        /* @__PURE__ */ jsx("span", { children: "A room is you and a friend, each with one Bot." }),
+        /* @__PURE__ */ jsx("span", { children: "A room is you and the people you share it with, each with their Bots." }),
         /* @__PURE__ */ jsxs("span", { className: "rr-rail-empty-acts", children: [
           /* @__PURE__ */ jsx("button", { type: "button", className: "rr-link", onClick: () => setForm("new"), children: "New room" }),
           /* @__PURE__ */ jsx("span", { "aria-hidden": "true", children: "·" }),
@@ -1064,7 +1064,7 @@ function RoomForm({ kind, api, slack, onDone, onClose }) {
           /* @__PURE__ */ jsx("span", { className: "rr-spacer" }),
           /* @__PURE__ */ jsx("button", { type: "button", className: "rr-icon is-sm", "aria-label": "Close", onClick: onClose, children: /* @__PURE__ */ jsx(X, { size: 14 }) })
         ] }),
-        /* @__PURE__ */ jsx("span", { className: "rr-form-hint", children: isNew ? "You and a friend, each with one Bot." : "Paste the code your friend sent you." }),
+        /* @__PURE__ */ jsx("span", { className: "rr-form-hint", children: isNew ? "Start with one person; share it with more later." : "Paste the code you were sent." }),
         isNew && /* @__PURE__ */ jsxs("label", { className: "rr-field", children: [
           /* @__PURE__ */ jsxs("span", { children: [
             "Room name ",
@@ -1184,11 +1184,7 @@ function RoomHeader({ room, stopped, api, reload, narrow, openRail, say }) {
       stopped && /* @__PURE__ */ jsx("button", { type: "button", className: "rr-banner-btn", disabled: busy, onClick: resume, "data-testid": "rr-banner-resume", children: "Resume" })
     ] }),
     room.state === "waiting_share" && /* @__PURE__ */ jsx(ShareStep, { room, say }),
-    room.state === "waiting_friend" && /* @__PURE__ */ jsxs("div", { className: "rr-banner is-quiet", "data-testid": "rr-waiting", children: [
-      "Waiting for ",
-      room.friend,
-      " to join."
-    ] })
+    room.state === "waiting_friend" && /* @__PURE__ */ jsx("div", { className: "rr-banner is-quiet", "data-testid": "rr-waiting", children: room.transport === "slack" ? `Waiting for ${room.friend} to join.` : "Shared. Waiting for someone to join with the room code." })
   ] });
 }
 function Heads({ room, onClick }) {
@@ -1207,6 +1203,7 @@ function ShareStep({ room, say }) {
       /* @__PURE__ */ jsx("b", { children: room.friend }),
       " in ",
       where,
+      room.transport === "slack" ? "" : " (and anyone else, or a group, as Editor)",
       ", then send them the room code."
     ] }),
     /* @__PURE__ */ jsx("span", { className: "rr-spacer" }),
@@ -2124,7 +2121,7 @@ function NoRooms({ narrow, openRail }) {
     /* @__PURE__ */ jsxs("div", { className: "rr-state", "data-testid": "rr-none", children: [
       /* @__PURE__ */ jsx("div", { className: "rr-state-icon", children: /* @__PURE__ */ jsx(Hash, { size: 22 }) }),
       /* @__PURE__ */ jsx("b", { children: "No rooms yet." }),
-      /* @__PURE__ */ jsx("span", { className: "rr-muted", children: "Start a room with a friend, or join one with the code they sent you." })
+      /* @__PURE__ */ jsx("span", { className: "rr-muted", children: "Start a room with other people, or join one with the code you were sent." })
     ] })
   ] });
 }

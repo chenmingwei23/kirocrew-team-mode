@@ -128,7 +128,7 @@ function NoRooms({ narrow, openRail }) {
       <div className="rr-state" data-testid="rr-none">
         <div className="rr-state-icon"><Hash size={22} /></div>
         <b>No rooms yet.</b>
-        <span className="rr-muted">Start a room with a friend, or join one with the code they sent you.</span>
+        <span className="rr-muted">Start a room with other people, or join one with the code you were sent.</span>
       </div>
     </>
   )
