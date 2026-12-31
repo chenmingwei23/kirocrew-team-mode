@@ -20,6 +20,7 @@
 .rr-empty { margin: auto; color: var(--rr-muted); padding: 24px; text-align: center; }
 .rr-err { color: var(--rr-danger-text); font-size: var(--rr-fs-sm); }
 .rr-ok { color: var(--rr-ok-text); }
+.rr-bad { color: var(--rr-danger-text); }
 
 .rr-icon { display: inline-grid; place-items: center; flex-shrink: 0; width: 30px; height: 30px; padding: 0; border: 0; border-radius: var(--rr-r);
   background: none; color: var(--rr-muted); cursor: pointer; transition: background-color var(--rr-fast), color var(--rr-fast); }

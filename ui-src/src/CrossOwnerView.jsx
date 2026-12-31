@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { useAppApi, useNotify } from '@kirocrew/app-sdk'
 import { Btn, Badge, Input } from '@kirocrew/app-sdk/ui'
 import { Check, Copy, KeyRound, Link2, LogOut, ShieldAlert, ShieldCheck, UserMinus, UserPlus, Users } from 'lucide-react'
+import { useCopy } from './remote/shared.jsx'
 
 const BASE = '/api/apps/team-mode'
 
@@ -106,6 +107,11 @@ function HostCard({ cross, groups, busy, act, api }) {
   const [room, setRoom] = useState('')
   const [code, setCode] = useState('')
   const [doc, setDoc] = useState('')
+  const notify = useNotify()
+  const [shown, copyIt] = useCopy()
+  const copied = shown?.ok === true
+  const copyCode = (s) => copyIt('invite', s)
+    .then((ok) => { if (!ok) notify?.("Couldn't copy. Select the code and copy it yourself", { type: 'error' }) })
   const hosted = new Map(cross.hosted.map((h) => [h.room, h]))
   return (
     <div className="tm-card" data-testid="tm-cross-host">
@@ -123,7 +129,7 @@ function HostCard({ cross, groups, busy, act, api }) {
           {doc && <div>1. In Kiro Space, share the <DocLink cross={cross} doc={doc} /> with the other owner as <b>Editor</b> (Share button on the document).</div>}
           <div>{doc ? '2. ' : ''}Send this one-time code to the other owner yourself (not through a Bot). It works once, for 24 hours.</div>
           <code className="tm-mono tm-break" style={{ display: 'block', marginTop: 6 }}>{code}</code>
-          <Btn onClick={() => navigator.clipboard?.writeText(code)}><Copy size={13} />Copy</Btn>
+          <Btn onClick={() => copyCode(code)} data-testid="tm-cross-copy">{copied ? <Check size={13} /> : <Copy size={13} />}{copied ? 'Copied' : 'Copy'}</Btn>
         </div>
       )}
       {[...hosted.values()].map((h) => (

@@ -20,6 +20,7 @@ import { Rich } from './rich.js'
 import { atBottom, draftId, mentionOptions, mentionQuery, moveIndex, onNewRows, rollback, sendError, visiblePending } from './chatModel.js'
 import { progressRows, threadOf } from './remoteModel.js'
 import FileCard from './FileCard.jsx'
+import { useCopy } from './remote/shared.jsx'
 
 const BASE = '/api/apps/team-mode'
 
@@ -270,8 +271,11 @@ function RoomView({ room, v, state, leads, api, act, busy, poll }) {
   const shown = useMemo(() => visiblePending(pending, folded.messages), [pending, folded])
   const [menu, setMenu] = useState(false)
   const [thread, setThread] = useState(null)
-  const [copied, setCopied] = useState(false)
-  const copy = () => { navigator.clipboard?.writeText(room.code).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500) }).catch(() => {}) }
+  const notify = useNotify()
+  const [shown, copyIt] = useCopy()
+  const copied = shown?.ok === true
+  const copy = () => copyIt('code', room.code)
+    .then((ok) => { if (!ok) notify?.(`Couldn't copy. The room code is ${room.code}`, { type: 'error' }) })
   const landed = (id) => folded.messages.some((m) => m.client_id === id)
   const waiting = room.host && room.friend && !room.people.some((p) => !p.you)
   return (

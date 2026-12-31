@@ -4,17 +4,18 @@ import { useEffect, useRef, useState } from 'react'
 import { Btn } from '@kirocrew/app-sdk/ui'
 import { Check, ChevronDown, Copy, ExternalLink, Hash, Menu, Plus, Settings as Gear, Square, X } from 'lucide-react'
 import { errorWords, whoLine } from '../remoteModel.js'
-import { Avatar, BASE } from './shared.jsx'
+import { Avatar, BASE, copyText, useCopy } from './shared.jsx'
 
 // H1: `#` name ⌄, a base pill, then members (3 faces + count), the room code, the gear.
 // H2: the code button copies, its icon turns into a check for 1.5 s and a note says so.
 // H3: a stopped room says so under the bar, with Resume at the end.
 export default function RoomHeader({ room, stopped, api, reload, narrow, openRail, say }) {
   const [menu, setMenu] = useState(false)
-  const [copied, setCopied] = useState(false)
+  const [shown, copyIt] = useCopy()
+  const copied = shown?.ok === true
   const [busy, setBusy] = useState(false)
-  const copy = () => navigator.clipboard?.writeText(room.code)
-    .then(() => { setCopied(true); say?.('Room code copied'); setTimeout(() => setCopied(false), 1500) }).catch(() => {})
+  const copy = () => copyIt('code', room.code)
+    .then((ok) => say?.(ok ? 'Room code copied' : `Couldn't copy. The room code is ${room.code}`))
   const resume = async () => {
     setBusy(true)
     try { await api.post(`${BASE}/resume`, {}); await reload() } catch (e) { say?.(errorWords(e)) } finally { setBusy(false) }
@@ -62,7 +63,8 @@ function Heads({ room, onClick }) {
 // in the tooltip), so nobody has to read a command line to get going.
 function ShareStep({ room, say }) {
   const where = room.transport === 'slack' ? 'Slack' : 'Kiro Files'
-  const copy = () => navigator.clipboard?.writeText(room.share_command).then(() => say?.('Share command copied')).catch(() => {})
+  const copy = () => copyText(room.share_command)
+    .then((ok) => say?.(ok ? 'Share command copied' : "Couldn't copy. Hover the button to see the command"))
   return (
     <div className="rr-banner is-warn" data-testid="rr-share">
       <span>Share this room with <b>{room.friend}</b> in {where}, then send them the room code.</span>
