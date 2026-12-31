@@ -2,11 +2,11 @@
 // Rows are grouped (one author close in time shows one name), with day lines, a "New" line,
 // hover actions, file cards and the thread link.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { ArrowDown, Check, ChevronRight, CircleCheck, Copy, ExternalLink, FileText, Hash, Link2, MessageSquare } from 'lucide-react'
+import { ArrowDown, Check, ChevronRight, CircleCheck, Copy, ExternalLink, FileText, Hash, Link2, MessageSquare, X } from 'lucide-react'
 import { memberOf, mentionParts } from '../remoteModel.js'
 import { botLine, fileKind, fullTime, isMyAt, jumpLabel, layout, mentionsMe, messageLink, startsBlock, timeLabel } from '../chatView.js'
 import { bottom, canDown, canUp, down, olderCursor, shown, up } from '../pageModel.js'
-import { Avatar, SkeletonRows } from './shared.jsx'
+import { Avatar, SkeletonRows, useCopy } from './shared.jsx'
 
 // A scrolled list that renders only its window of pages (pageModel.js). Near the top it moves
 // the window up, loading an older page when none is held; near the bottom it moves it down.
@@ -181,8 +181,9 @@ const shortTime = (ms) => timeLabel(ms).replace(/ [AP]M$/, '')
 export function Message({ r, room, me, onThread, active }) {
   const { m, day, unread } = r
   const who = memberOf(room, m.by)
-  const [copied, setCopied] = useState('')
-  const copy = (what, s) => navigator.clipboard?.writeText(s).then(() => { setCopied(what); setTimeout(() => setCopied(''), 1200) }).catch(() => {})
+  const [copyState, copy] = useCopy(1200)
+  const copied = copyState?.ok ? copyState.key : ''
+  const failed = copyState && !copyState.ok ? copyState.key : ''
   const copyText = () => copy('text', m.text || '')
   const copyLink = () => copy('link', messageLink(window.location.href, room.code, m.id))
   const lit = mentionsMe(m, room, me)
@@ -216,10 +217,10 @@ export function Message({ r, room, me, onThread, active }) {
         </div>
         <div className="rr-tools" role="toolbar" aria-label="Message actions">
           {onThread && <Tool label="Reply in thread" keys="R" onClick={() => onThread(m.id)} testid="rr-reply"><MessageSquare size={16} /></Tool>}
-          <Tool label={copied === 'text' ? 'Copied' : 'Copy text'} keys="C" onClick={copyText} testid="rr-copy">
-            {copied === 'text' ? <Check size={16} className="rr-ok" /> : <Copy size={16} />}</Tool>
-          <Tool label={copied === 'link' ? 'Link copied' : 'Copy link'} onClick={copyLink} testid="rr-copy-link">
-            {copied === 'link' ? <Check size={16} className="rr-ok" /> : <Link2 size={16} />}</Tool>
+          <Tool label={copied === 'text' ? 'Copied' : failed === 'text' ? "Couldn't copy" : 'Copy text'} keys="C" onClick={copyText} testid="rr-copy">
+            {copied === 'text' ? <Check size={16} className="rr-ok" /> : failed === 'text' ? <X size={16} className="rr-bad" /> : <Copy size={16} />}</Tool>
+          <Tool label={copied === 'link' ? 'Link copied' : failed === 'link' ? "Couldn't copy" : 'Copy link'} onClick={copyLink} testid="rr-copy-link">
+            {copied === 'link' ? <Check size={16} className="rr-ok" /> : failed === 'link' ? <X size={16} className="rr-bad" /> : <Link2 size={16} />}</Tool>
         </div>
       </div>
     </>

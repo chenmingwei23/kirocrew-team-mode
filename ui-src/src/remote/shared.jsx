@@ -1,9 +1,10 @@
-// Small pieces every part of the room page uses: the app's API base, the poll and media
+// Small pieces every part of the room page uses: the app's API base, the poll, media and copy
 // hooks, the avatar, and the loading rows.
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Bot, Globe } from 'lucide-react'
 import { whoLine } from '../remoteModel.js'
 import { hue, initials } from '../chatView.js'
+import { copyText } from '../copyText.js'
 
 export const BASE = '/api/apps/team-mode'
 
@@ -58,6 +59,25 @@ export function useNote() {
 }
 export function Note({ text }) {
   return <div className="rr-note-wrap" aria-live="polite">{text && <div className="rr-note" role="status" data-testid="rr-note">{text}</div>}</div>
+}
+
+export { copyText }
+
+/** `[shown, copy]`: `copy(key, text)` copies (with the plain-http fallback) and resolves true
+ *  or false; `shown` is `{ key, ok }` for `ms`, then null, so a button can show a check or a
+ *  "Couldn't copy" for the right thing. */
+export function useCopy(ms = 1500) {
+  const [shown, setShown] = useState(null)
+  const timer = useRef(null)
+  const copy = useCallback(async (key, text) => {
+    const ok = await copyText(text)
+    clearTimeout(timer.current)
+    setShown({ key, ok })
+    timer.current = setTimeout(() => setShown(null), ms)
+    return ok
+  }, [ms])
+  useEffect(() => () => clearTimeout(timer.current), [])
+  return [shown, copy]
 }
 
 export function SkeletonRows() {
